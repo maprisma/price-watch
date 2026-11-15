@@ -12,7 +12,9 @@ import 'package:sqlite3/sqlite3.dart';
 import 'domains.dart';
 import 'models.dart';
 import 'permissions.dart';
+import 'shop_search.dart' show cleanSearchTemplate;
 import 'shops.dart';
+import 'starter_shops.dart';
 
 /// Each step brings the schema from version i to i + 1; never edit a released one.
 const _migrations = <String>[
@@ -336,6 +338,29 @@ const _migrations = <String>[
   CREATE INDEX search_offers_product ON search_offers(product_id, position);
   CREATE INDEX search_offers_shop ON search_offers(shop_id);
   ''',
+  // 7 (Find shops): a vendor's own search page (a URL template with {q}, where it came from and
+  // when it was looked for) and the countries it serves; the starter shops' list kind; on a
+  // watch how many pages Find shops added by itself and when; each shop search's result.
+  '''
+  ALTER TABLE vendors ADD COLUMN search_url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE vendors ADD COLUMN search_source TEXT NOT NULL DEFAULT '';
+  ALTER TABLE vendors ADD COLUMN search_checked_at TEXT;
+  ALTER TABLE vendors ADD COLUMN countries TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE vendor_lists ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+  ALTER TABLE watches ADD COLUMN shops_found INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE watches ADD COLUMN shops_found_at TEXT;
+  CREATE TABLE shop_searches (
+    id INTEGER PRIMARY KEY,
+    watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    status TEXT NOT NULL DEFAULT 'running',
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    added INTEGER NOT NULL DEFAULT 0,
+    result TEXT NOT NULL DEFAULT '{}'
+  );
+  CREATE INDEX shop_searches_watch ON shop_searches(watch_id, id);
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -656,7 +681,7 @@ final class PriceStore {
     }
     return [
       for (final r in db.select('SELECT * FROM vendor_lists ORDER BY position, id'))
-        VendorList(id: r['id'] as int, name: r['name'] as String, mode: r['mode'] as String, position: r['position'] as int, vendors: vendors[r['id']] ?? const []),
+        VendorList(id: r['id'] as int, name: r['name'] as String, mode: r['mode'] as String, position: r['position'] as int, vendors: vendors[r['id']] ?? const [], kind: r['kind'] as String? ?? ''),
     ];
   }
 
@@ -675,13 +700,17 @@ final class PriceStore {
     note: r['note'] as String,
     linkOnly: r['link_only'] == 1,
     position: r['position'] as int,
+    searchUrl: r['search_url'] as String? ?? '',
+    searchSource: r['search_source'] as String? ?? '',
+    searchCheckedAt: _date(r['search_checked_at']),
+    countries: _strings(r['countries']),
   );
 
-  VendorList addVendorList(String name, {String mode = 'prefer'}) {
+  VendorList addVendorList(String name, {String mode = 'prefer', String kind = ''}) {
     if (name.trim().isEmpty) throw StoreError('invalid', 'a list needs a name');
     if (mode != 'prefer' && mode != 'only') throw StoreError('invalid', 'mode is prefer or only');
     final next = db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM vendor_lists').first['n'] as int;
-    db.execute('INSERT INTO vendor_lists (name, mode, position) VALUES (?, ?, ?)', [name.trim(), mode, next]);
+    db.execute('INSERT INTO vendor_lists (name, mode, position, kind) VALUES (?, ?, ?, ?)', [name.trim(), mode, next, kind]);
     return vendorList(db.lastInsertRowId)!;
   }
 
@@ -712,15 +741,30 @@ final class PriceStore {
     return out;
   }
 
+  /// A vendor's search template and countries as given: the template must be one
+  /// ([cleanSearchTemplate]: https on the vendor's domain with `{q}` once), the countries ISO codes.
+  static (String, List<String>) _checkSearch(Vendor v, List<String> domains) {
+    final t = v.searchUrl.trim();
+    if (t.isNotEmpty && cleanSearchTemplate(t, domain: domains.first) == null) throw StoreError('invalid', 'not a search address: $t');
+    final countries = [for (final c in v.countries) c.trim().toUpperCase()].where((c) => c.isNotEmpty).toSet().toList();
+    if (countries.any((c) => !RegExp(r'^[A-Z]{2}$').hasMatch(c))) throw StoreError('invalid', 'countries must be ISO 3166 alpha-2 codes');
+    return (t, countries);
+  }
+
   Vendor addVendor(int listId, Vendor v) {
     if (v.name.trim().isEmpty) throw StoreError('invalid', 'a vendor needs a name');
     final domains = cleanDomains(v.domains);
     if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
+    final (template, countries) = _checkSearch(v, domains);
+    final source = template.isEmpty ? (v.searchSource == 'none' ? 'none' : '') : (v.searchSource.isEmpty ? 'user' : v.searchSource);
     return transaction(() {
       if (vendorList(listId) == null) throw StoreError('not_found', 'vendor list $listId');
       final next = db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM vendors WHERE list_id = ?', [listId]).first['n'] as int;
       final shop = ensureShop(registrableDomain(domains.first), name: v.name.trim());
-      db.execute('INSERT INTO vendors (list_id, position, name, domains, note, link_only, shop_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [listId, next, v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, shop.id]);
+      db.execute(
+        'INSERT INTO vendors (list_id, position, name, domains, note, link_only, shop_id, search_url, search_source, search_checked_at, countries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [listId, next, v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, shop.id, template, source, v.searchCheckedAt == null ? null : stamp(v.searchCheckedAt!), jsonEncode(countries)],
+      );
       return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [db.lastInsertRowId]).first);
     });
   }
@@ -729,11 +773,52 @@ final class PriceStore {
     if (v.name.trim().isEmpty) throw StoreError('invalid', 'a vendor needs a name');
     final domains = cleanDomains(v.domains);
     if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
+    final (template, countries) = _checkSearch(v, domains);
     return transaction(() {
+      final old = db.select('SELECT search_url, search_source FROM vendors WHERE id = ?', [v.id]);
+      if (old.isEmpty) throw StoreError('not_found', 'vendor ${v.id}');
+      // a template the user typed is theirs; one unchanged keeps where it came from
+      final same = old.first['search_url'] == template;
+      final source = same ? old.first['search_source'] as String : (template.isEmpty ? '' : 'user');
       final shop = ensureShop(registrableDomain(domains.first), name: v.name.trim());
-      db.execute('UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ?, shop_id = ? WHERE id = ?', [v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, shop.id, v.id]);
+      db.execute(
+        'UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ?, shop_id = ?, search_url = ?, search_source = ?, countries = ? WHERE id = ?',
+        [v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, shop.id, template, source, jsonEncode(countries), v.id],
+      );
       if (db.updatedRows == 0) throw StoreError('not_found', 'vendor ${v.id}');
       return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [v.id]).first);
+    });
+  }
+
+  /// Records what looking for a vendor's search page found: [template] ('' with source 'none':
+  /// not found) at [at]. A template the user set is never replaced by a detected one.
+  void setVendorSearch(int id, String template, String source, DateTime at) {
+    db.execute(
+      "UPDATE vendors SET search_url = ?, search_source = ?, search_checked_at = ? WHERE id = ? AND NOT (search_source = 'user' AND search_url != '' AND ? != 'user')",
+      [template, source, stamp(at), id, source],
+    );
+  }
+
+  /// Every vendor of every list with one of [domain]'s hosts (by registrable domain).
+  List<Vendor> vendorsForDomain(String domain) {
+    final d = registrableDomain(domain);
+    return [for (final l in vendorLists()) for (final v in l.vendors) if (v.domains.any((x) => registrableDomain(x) == d)) v];
+  }
+
+  /// The starter shops' list ([starterShops], built in): made the first time Find shops needs it
+  /// (meta `starter_shops` then holds its version), never again once the user deleted it.
+  /// [restore]: make it again (Vendor lists › Restore the starter shops).
+  VendorList? starterList({bool restore = false}) {
+    final existing = vendorLists().where((l) => l.starter).firstOrNull;
+    if (existing != null) return existing;
+    if (!restore && meta('starter_shops') != null) return null;
+    return transaction(() {
+      final l = addVendorList('Starter shops', kind: 'starter');
+      for (final s in starterShops()) {
+        addVendor(l.id, s);
+      }
+      setMeta('starter_shops', '${starterShopsVersion()}');
+      return vendorList(l.id);
     });
   }
 
@@ -851,6 +936,8 @@ final class PriceStore {
     updatedAt: _date(r['updated_at']) ?? DateTime.now(),
     lastCheckAt: _date(r['last_check_at']),
     lastCheckStatus: r['last_check_status'] as String,
+    shopsFound: r['shops_found'] as int? ?? 0,
+    shopsFoundAt: _date(r['shops_found_at']),
   );
 
   void _checkWatch(Watch w) {
@@ -910,6 +997,75 @@ final class PriceStore {
   void removeWatch(int id) {
     db.execute('DELETE FROM watches WHERE id = ?', [id]);
     if (db.updatedRows == 0) throw StoreError('not_found', 'watch $id');
+  }
+
+  /// Adds product pages Find shops confirmed to the watch (each once, up to its seller limit) and
+  /// notes how many it found by itself ([auto]); returns the pages added.
+  List<String> addFoundPages(int watchId, List<String> urls, {required DateTime at, bool note = true}) => transaction(() {
+    final w = watch(watchId);
+    if (w == null) return const <String>[];
+    final seeds = [...w.seedUrls];
+    final added = <String>[];
+    for (final u in urls) {
+      if (seeds.length >= w.sellerLimit) break;
+      if (seeds.contains(u)) continue;
+      seeds.add(u);
+      added.add(u);
+    }
+    if (added.isEmpty) return added;
+    db.execute('UPDATE watches SET seed_urls = ? WHERE id = ?', [jsonEncode(seeds), watchId]);
+    if (note) db.execute('UPDATE watches SET shops_found = shops_found + ?, shops_found_at = ? WHERE id = ?', [added.length, stamp(at), watchId]);
+    return added;
+  });
+
+  /// Takes one product page out of a watch (a vendor card's Remove), with its offer.
+  void removeSeedUrl(int watchId, String url) => transaction(() {
+    final w = watch(watchId);
+    if (w == null) return;
+    final seeds = [for (final u in w.seedUrls) if (u != url) u];
+    db.execute('UPDATE watches SET seed_urls = ? WHERE id = ?', [jsonEncode(seeds), watchId]);
+    pruneOffers(watchId, seeds);
+  });
+
+  // --- shop searches (Find shops) --------------------------------------------------------
+
+  int startShopSearch(int watchId, {required String trigger, required DateTime at}) {
+    db.execute('INSERT INTO shop_searches (watch_id, trigger, status, started_at) VALUES (?, ?, ?, ?)', [watchId, trigger, 'running', stamp(at)]);
+    final id = db.lastInsertRowId;
+    // the newest few are kept per watch
+    db.execute('DELETE FROM shop_searches WHERE watch_id = ? AND id NOT IN (SELECT id FROM shop_searches WHERE watch_id = ? ORDER BY id DESC LIMIT 5)', [watchId, watchId]);
+    return id;
+  }
+
+  void finishShopSearch(int id, {required String status, required int added, required Map<String, Object?> result, required DateTime at}) =>
+      db.execute('UPDATE shop_searches SET status = ?, added = ?, result = ?, finished_at = ? WHERE id = ?', [status, added, jsonEncode(result), stamp(at), id]);
+
+  /// The newest shop search of [watchId] (null: never): id, trigger, status, times, result.
+  Map<String, Object?>? lastShopSearch(int watchId, {bool autoOnly = false}) {
+    final r = db.select('SELECT * FROM shop_searches WHERE watch_id = ?${autoOnly ? " AND trigger IN ('auto', 'timer')" : ''} ORDER BY id DESC LIMIT 1', [watchId]);
+    if (r.isEmpty) return null;
+    final row = r.first;
+    return {
+      'id': row['id'],
+      'trigger': row['trigger'],
+      'status': row['status'],
+      'started_at': _date(row['started_at']),
+      'finished_at': _date(row['finished_at']),
+      'added': row['added'],
+      'result': _json(row['result']),
+    };
+  }
+
+  /// Marks a candidate of a shop search as added (the result's "Add").
+  void markCandidateAdded(int searchId, String url) {
+    final r = db.select('SELECT result FROM shop_searches WHERE id = ?', [searchId]);
+    if (r.isEmpty) return;
+    final j = _json(r.first['result']);
+    if (j is! Map) return;
+    for (final c in (j['pages'] as List? ?? const [])) {
+      if (c is Map && c['url'] == url) c['added'] = true;
+    }
+    db.execute('UPDATE shop_searches SET result = ? WHERE id = ?', [jsonEncode(j), searchId]);
   }
 
   void setLastCheck(int watchId, DateTime at, String status) =>

@@ -302,8 +302,8 @@ void main() {
       db.execute("INSERT INTO offers (watch_id, url, domain, shop_name, price_minor, currency, status) VALUES (1, 'https://www.thomann.de/p', 'www.thomann.de', 'Thomann', 94900, 'EUR', 'ok')");
       db.execute("INSERT INTO shops (key, domain, notes, created_at, updated_at) VALUES ('thomann.de', 'thomann.de', 'fast', '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
       old.migrate();
-      expect(db.userVersion, 6);
-      expect(schemaVersion, 6);
+      expect(db.userVersion, schemaVersion);
+      expect(schemaVersion, greaterThanOrEqualTo(6));
       expect(old.watches().single.title, 'Guitar');
       expect(old.offers(1).single.priceMinor, 94900);
       expect(old.shopByKey('thomann.de')!.notes, 'fast');

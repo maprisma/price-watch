@@ -231,7 +231,7 @@ final class PriceSearch {
   /// session's id at once (the window shows it while it runs). Throws [SearchUnavailable] before
   /// a session exists; afterwards every failure is recorded in the session.
   Future<SearchSession> search(String query, SearchConstraints constraints, {void Function(int sessionId)? onSession}) async {
-    if (_job != null) throw SearchUnavailable(tr('Another search is still running.'));
+    if (_job != null || _pagesRunning) throw SearchUnavailable(tr('Another search is still running.'));
     final q = clipLine(query, 600);
     if (q.isEmpty) throw SearchUnavailable(tr('Type what you are looking for.'));
     // the slot first, so a second click can't start another one while the helper is looked up
@@ -480,6 +480,76 @@ final class PriceSearch {
     final out = await verifyOffer(s, p, o, await core.rates(), automated: false);
     _changed();
     return out;
+  }
+
+  // --- Find shops: the helper's product pages for one watch --------------------------------
+
+  bool _pagesRunning = false;
+
+  /// Find shops' AI part (shop_finder.dart [AiPages]): with web search allowed (Maprisma
+  /// Settings › AI) and a helper that can, the helper is asked once for shops' product pages of
+  /// [w] in [area], exactly as Ask AI asks (the same frame and closed schema); only addresses
+  /// come back, the finder reads every page itself. Otherwise why not: off (web search not
+  /// allowed) · no_helper · no_web (the helper can't search the web) · busy · failed.
+  Future<({List<String> urls, String reason})> pagesFor(Watch w, Area area, Duration timeout) async {
+    const none = <String>[];
+    if (_job != null || _pagesRunning) return (urls: none, reason: 'busy');
+    if (!webSearchAllowed) return (urls: none, reason: 'off');
+    _pagesRunning = true;
+    try {
+      SearchHelper h;
+      try {
+        h = await helper();
+      } on SearchUnavailable {
+        return (urls: none, reason: 'no_helper');
+      }
+      if (!h.web) return (urls: none, reason: 'no_web');
+      final lists = store.vendorLists();
+      final list = w.vendorListId == null ? null : lists.where((l) => l.id == w.vendorListId).firstOrNull;
+      final identity = [
+        if (w.model.isNotEmpty) 'model ${w.model}',
+        if (w.variant.isNotEmpty) 'variant ${w.variant}',
+        if (w.gtin.isNotEmpty) 'GTIN ${w.gtin}',
+      ].join(', ');
+      final request = clipLine('Shops\' product pages of exactly this product: ${w.title}${identity.isEmpty ? '' : ' ($identity)'}', 600);
+      final c = SearchConstraints(category: clipLine(w.title, 120), areaId: area.id, areaName: area.name, countries: area.countries, currency: area.currency, condition: w.condition, vendorListId: list?.id);
+      final prompt = discoveryPrompt(
+        request: request,
+        constraints: c,
+        web: true,
+        tag: frameTag(),
+        preferredShops: [for (final v in list?.vendors ?? const <Vendor>[]) if (!v.linkOnly) ...v.domains],
+        onlyPreferred: list?.mode == 'only',
+      );
+      final entry = SearchAiLog(helperId: h.id, helperName: h.name, prompt: prompt, web: true, sessionId: 0, time: _clock());
+      log.insert(0, entry);
+      if (log.length > logMax) log.removeRange(logMax, log.length);
+      _changed();
+      String answer;
+      try {
+        final t = timeout < const Duration(minutes: 6) ? timeout : const Duration(minutes: 6);
+        answer = askOverride != null ? await askOverride!(h.id, prompt, true) : await runner.run(h.id, prompt, web: true, timeout: t);
+        entry
+          ..result = 'done'
+          ..answerBytes = utf8.encode(answer).length;
+      } on AskError catch (e) {
+        entry.result = e.message == 'cancelled' ? 'cancelled' : 'failed';
+        return (urls: none, reason: 'failed');
+      } finally {
+        _writeDebug(entry);
+        _changed();
+      }
+      final d = parseDiscovery(answer, web: true, condition: w.condition, lists: lists);
+      if (d == null) return (urls: none, reason: 'failed');
+      return (urls: [for (final p in d.products) for (final o in p.offers) if (!o.linkOnly) o.url], reason: '');
+    } finally {
+      _pagesRunning = false;
+    }
+  }
+
+  /// Stops [pagesFor]'s helper (Find shops' Cancel).
+  void cancelPages() {
+    if (_pagesRunning) runner.cancel();
   }
 
   // --- the debug log ------------------------------------------------------------------------
