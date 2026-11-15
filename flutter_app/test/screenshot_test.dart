@@ -56,6 +56,13 @@ void main() {
     configureLanguage('en');
   });
 
+  testWidgets('shots: the whole parameter dialog', (tester) async {
+    await openWindow(tester, size: const Size(1280, 2000));
+    await tester.tap(find.byKey(const ValueKey('watch-params-1')));
+    await settle(tester);
+    await saveShot(tester, 'dark-12-parameters-whole');
+  });
+
   testWidgets('shots: first start', (tester) async {
     await openWindow(tester, demo: false, size: const Size(1000, 640));
     await saveShot(tester, 'dark-11-first-start');

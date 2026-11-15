@@ -3,13 +3,13 @@
 #
 #   tools/install-local [--no-build]
 #
-# ~/.local/lib/maprisma-price-watch          the Flutter bundle, with bin/omamail (the backend, built from
-#                                     omamail's source unchanged by tools/build-backend)
-# ~/.local/bin/maprisma-price-watch          link
-# ~/.local/share/applications         com.maprisma.PriceWatch.desktop; the icon under icons/hicolor
+# ~/.local/lib/maprisma-price-watch            the Flutter bundle, with bin/maprisma-price-watch-core
+#                                              (the core's CLI, compiled with dart compile exe)
+# ~/.local/bin/maprisma-price-watch            link
+# ~/.local/bin/maprisma-price-watch-core       link
+# ~/.local/share/applications                  com.maprisma.PriceWatch.desktop; the icons under icons/hicolor
 #
-# A running copy is stopped first (found by its real program path); mail still waiting in its
-# outbox is then not sent (the backend cancels it), so close the window after sending first.
+# A running copy is stopped first (found by its real program path). No systemd units yet (step 2).
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 lib="$HOME/.local/lib/maprisma-price-watch"
@@ -37,11 +37,12 @@ if (( build )); then
   # changed (Maprisma Settings, 2026-11-13: new icons drew blank): start that folder fresh.
   rm -rf "$root/flutter_app/build/flutter_assets"
   (cd "$root/flutter_app" && flutter build linux --release >/dev/null)
-  "$root/tools/build-backend" "$bundle"
+  mkdir -p "$bundle/bin" "$bundle/share/maprisma-price-watch"
+  (cd "$root/packages/maprisma_price_watch_core" && dart pub get >/dev/null &&
+    dart compile exe bin/maprisma_price_watch_core.dart -o "$bundle/bin/maprisma-price-watch-core" >/dev/null)
   install -m644 "$root/LICENSE" "$bundle/share/maprisma-price-watch/LICENSE"
-  install -m644 "$root/THIRD_PARTY_NOTICES.md" "$bundle/share/maprisma-price-watch/THIRD_PARTY_NOTICES.md"
 fi
-for f in maprisma-price-watch lib/libapp.so data/flutter_assets/version.json bin/omamail share/maprisma-price-watch/omamail-LICENSE; do
+for f in maprisma-price-watch lib/libapp.so data/flutter_assets/version.json bin/maprisma-price-watch-core; do
   [[ -e $bundle/$f ]] || { echo "missing in the build: $f (run without --no-build)" >&2; exit 1; }
 done
 
@@ -64,12 +65,14 @@ if ! mv -- "$new" "$lib"; then
 fi
 trap - EXIT
 [[ -n $old ]] && rm -rf -- "$old"
-icons="$data/icons/hicolor/scalable/apps"
-mkdir -p "$bin" "$data/applications" "$icons"
+icons="$data/icons/hicolor"
+mkdir -p "$bin" "$data/applications" "$icons/scalable/apps" "$icons/symbolic/apps"
 ln -sfn "$lib/maprisma-price-watch" "$bin/maprisma-price-watch"
+ln -sfn "$lib/bin/maprisma-price-watch-core" "$bin/maprisma-price-watch-core"
 { grep -v '^Exec=' "$root/packaging/com.maprisma.PriceWatch.desktop"; printf 'Exec=%s\n' "$(exec_of "$bin/maprisma-price-watch")"; } > "$data/applications/com.maprisma.PriceWatch.desktop.tmp.$$"
 mv -f "$data/applications/com.maprisma.PriceWatch.desktop.tmp.$$" "$data/applications/com.maprisma.PriceWatch.desktop"
-install -m644 "$root/packaging/com.maprisma.PriceWatch.svg" "$icons/com.maprisma.PriceWatch.svg"
-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$data/icons/hicolor" >/dev/null 2>&1 || true
+install -m644 "$root/packaging/com.maprisma.PriceWatch.svg" "$icons/scalable/apps/com.maprisma.PriceWatch.svg"
+install -m644 "$root/packaging/com.maprisma.PriceWatch-symbolic.svg" "$icons/symbolic/apps/com.maprisma.PriceWatch-symbolic.svg"
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$icons" >/dev/null 2>&1 || true
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" >/dev/null 2>&1 || true
 echo "Installed Maprisma Price Watch into $lib"

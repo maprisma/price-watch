@@ -1,4 +1,4 @@
-# Sourced by tools/install-local, and tools/uninstall-local: Maprisma Price Watch's running
+# Sourced by tools/install-local: Maprisma Price Watch's running
 # copies found by their real program path (never by name: process names are cut to 15 characters),
 # identified by pid and start time, and signalled only after that identity is checked again.
 #
