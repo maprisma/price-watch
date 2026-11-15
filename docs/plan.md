@@ -6,7 +6,7 @@ described in [architecture.md](architecture.md).
 | # | Step | State |
 |---|---|---|
 | 1 | Family shell, settings, SQLite, URL watches with the JSON-LD preview, areas (EUR + destination, America, Japan; ECB rates), unknowns; vendor lists, parameter sets, pin a vendor, three-part window, appearance | **done** (main, 7be710c; two Codex reviews) |
-| 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`**, not installed, not reviewed by Codex yet |
+| 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`** (Codex review: [codex-review-step2.md](research/codex-review-step2.md), 9 findings fixed), not installed |
 | 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | open |
 | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | open |
 | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
@@ -29,4 +29,6 @@ described in [architecture.md](architecture.md).
 - [x] 8 languages, tests (core, Rust unit + private-bus, Flutter)
 - [ ] on the real desktops: install, the applet in the COSMIC panel, the tray on KDE and in
       Maprisma Shell, a real notification through each desktop's server and Maprisma Notifier
-- [ ] Codex review of step 2
+- [x] Codex review of step 2: relay caller policy and sender check, notification queue with
+      retries, per-watch re-read and isolation, mute read at commit and delivery, FX-only changes,
+      upgrade (alertable, legacy times), server restart, settings reload in the window

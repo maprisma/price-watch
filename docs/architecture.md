@@ -140,9 +140,12 @@ Every check is part of a **batch** (schema version 3: `batches`, `runs.batch_id`
 `blocked`): a timer tick, Check all now (window or bar menu), or Check now on one watch.
 `PriceWatchCore.runWatches(pick)` takes the runner lock first (busy: nothing written, status
 `busy`), then asks `pick` which watches to check (so two runs never check the same due watch),
-checks them one after the other and closes the batch with its totals. `check(id)`, `checkAll()`
-and `runDue()` are all `runWatches`; the window, the CLI and the timer share this code. A tick with
-nothing due writes nothing.
+checks them one after the other and closes the batch with its totals. Each watch is **read again
+right before its check** (deleted → skipped; paused, over, without pages or no longer due →
+skipped), the run row is only started while the watch exists, and one watch's failure is recorded
+as its own failed run while the batch goes on (Codex review 2, findings 3–4). `check(id)`,
+`checkAll()` and `runDue()` are all `runWatches`; the window, the CLI and the timer share this
+code. A tick with nothing due writes nothing.
 
 The lock holder writes its pid into `runner.lock` (emptied on release); `RunnerLock.holder()` (and
 the bar's `lock.rs`) read that pid and look for its exclusive flock in `/proc/locks`, so "a run is
@@ -157,8 +160,10 @@ After sleep (`Persistent=true` fires the missed tick at resume) an overdue watch
 **once**; its next check counts from that one, missed intervals are never replayed. Most overdue
 first. `nextDue` gives the window's "Next check".
 
-Times are stored in UTC with a `Z` from step 2 on (step 1's local times without an offset are still
-read) and read back as local times: a change of time zone never moves a stored moment. Periods are
+Times are stored in UTC with a `Z` and read back as local times: a change of time zone never moves
+a stored moment. Migration 3 converts step 1's local times without an offset once, in the zone of
+the upgrade (recorded in meta `legacy_times_zone`; an hour repeated by a DST change can't be told
+apart). Periods are
 local dates. A daily interval is 24 h, so it moves by an hour across a DST change.
 
 ### Drops (`drops.dart`)
@@ -167,24 +172,37 @@ local dates. A daily interval is 24 h, so it moves by an hour across a DST chang
   is unknown: delivery days (when the watch has a maximum), payment (when it names methods), the
   exact variant (an AggregateOffer's lowPrice). Unknown *shipping* alone doesn't stop it (the
   compared price is item + known shipping, the same way at every check). With unknown handling
-  `accept` unknowns count as fine; `exclude` already leaves the offer out.
+  `accept` unknowns count as fine; `exclude` already leaves the offer out. Step 1's samples are not
+  alertable (it counted flagged unknowns as eligible): the first check after the upgrade is a
+  fresh baseline.
 - After a successful check (ok or partial) its best alertable price is compared with the best
   alertable price of the newest earlier successful run of the watch that had one (a failed check
   or one without an alertable offer is skipped; the first one is the **baseline**; another
   currency, e.g. after changing the area, starts a new baseline). No hidden minimum, no all-time
   anchor: a fall after a rebound counts.
+- **Exchange rates:** the earlier best is taken as its shop asked for it (item + known shipping in
+  the shop's currency) and converted at today's rate, so both sides are compared at one rate; a
+  change that only comes from the rate is never a drop. The event's old price is that converted
+  one. An earlier price that can't be converted today starts a new baseline.
 - Rules: `any` (lower), `below` (lower and ≤ the target), `percent` (at least N % lower).
 - A drop is an `alert_events` row: watch, run, batch, old → new, currency, the offer, its shop and
-  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off:
-  kept and shown, never notified), `notified`.
+  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off
+  when the event is committed — read again at that moment — or before delivery: kept and shown,
+  never notified), `notified`, `attempts`, `last_attempt_at`, `gave_up`.
 - **Snooze** = `snoozed_until` (alerts muted, checks go on). **Pause** = the watch's `paused` (no
   checks). **Pause all** = the `checks_paused` setting (the timer's `run --due` does nothing; asked
   checks still run).
 
 ### Notifications (`notify.dart`)
 
-After `run` (timer or the bar's Check all now) the batch's drops that are neither muted nor
-notified become **one** notification: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
+Notifications come from a **persistent queue**: every drop that is neither muted, notified nor
+given up. After every `run` (also a tick with nothing due, or with Pause all on), and with
+`deliver` (the bar process runs it once a minute while `status` reports `pending_notifications`),
+the queue is delivered under the runner lock (so two processes never show a drop twice). Each
+watch is read again first (deleted → given up, snoozed or alerts off → muted). A failed send is
+recorded and retried after 1, 2, 4, … minutes (at most an hour), given up after 8 attempts or
+24 h. So a failed send or a killed batch never loses a drop. The queue becomes **one**
+notification: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
 body "Before: €289.00"; several → "3 products dropped in price" and the top three by percent, then
 "and N more". App name "Maprisma Price Watch", icon and `desktop-entry` hint
 `com.maprisma.PriceWatch`, category `x-maprisma.price-drop`. Sent with `gdbus call` (GLib, argv
@@ -198,7 +216,17 @@ only, the JSON as a GVariant string literal):
 2. else straight to `org.freedesktop.Notifications` without actions (a oneshot run can't hear a
    click). Maprisma Notifier receives both when it owns the name.
 
-The window's own Check now / Check all now don't notify (the window shows the drops).
+The window's own Check now / Check all now don't notify: their drops are shown there and marked
+notified.
+
+The relay (Codex review 2, findings 1 and 8) accepts `Notify` only from this user's processes that
+are the installed core or a `gdbus` whose parent is the core (`GetConnectionUnixUser`,
+`GetConnectionUnixProcessID`, `/proc/<pid>/exe` and its parent's; `MAPRISMA_PRICE_WATCH_RELAY_CALLER`
+names one more program, for the private-bus tests). Watch ids must be positive, at most 100, each
+once, and Open one of them; texts at most 4096 characters. A notification remembers the unique
+bus name of the server that showed it, and only that sender's `ActionInvoked`/`NotificationClosed`
+count; when `org.freedesktop.Notifications` changes owner every pending notification is forgotten
+(ids are reused after a restart).
 
 ### The timer (`background.dart`, packaging/systemd)
 
@@ -215,6 +243,7 @@ states on · off · not_installed · unavailable.
 
 ```
 maprisma-price-watch-core run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+maprisma-price-watch-core deliver         # the notification queue (the bar's retry)
 maprisma-price-watch-core status          # what the bar icon shows (JSON, ~5 ms)
 maprisma-price-watch-core background on | off | status
 maprisma-price-watch-core alerts list [--unread] [--watch <id>] | read [--watch <id>]
@@ -224,7 +253,7 @@ maprisma-price-watch-core pause-all on | off
 
 `status`: `running` (lock holder), `unread`, `attention` (active watches with a page that failed or
 was blocked at their last check), `paused`, `background`, `watches` (active), `last_batch`,
-`next_due`.
+`next_due`, `pending_notifications`.
 
 ### Bar icon (`bar/`, Rust, zbus 5 + libcosmic)
 
@@ -250,7 +279,8 @@ was blocked at their last check), `paused`, `background`, `watches` (active), `l
 - `--show-watch <id>`, `--page settings|runs|…` at start or from a second start (the runner's
   "open").
 - Every 3 s `PRAGMA data_version`: when another process (timer, tray, CLI) committed, the lists are
-  read again.
+  read again; settings.json too (the bar's Pause all, the CLI's background on/off), and then the
+  timer's state.
 
 ### Tests (step 2)
 
@@ -270,6 +300,10 @@ was blocked at their last check), `paused`, `background`, `watches` (active), `l
   `gdbus` as the core calls it (buttons, act once, others' ids ignored, closed forgotten, bad
   payload refused); the real tray program with a fake StatusNotifierWatcher and a fake window/core
   in a temporary home (registration, icon from status, click/menu commands, notification + Snooze).
+- Codex review 2 (`test/review2_test.dart`, Rust `relay.rs` tests, the extended `relay_bus`):
+  queue retry/give-up and the CLI tick, deleted and failing watches in a batch, pause/snooze
+  during a run and before delivery, FX-only changes, the upgrade (alertable, legacy times), caller
+  policy, id checks, spoofed signals, server restart.
 - Flutter `test/step2_window_test.dart`: unread on sidebar/card/rail, dropped shop, mark read; Runs;
   Check all now is one batch; Background checks with a fake systemctl (on/off, state, next check,
   Pause all, not installed); `--show-watch`/`--page`; reload after another connection wrote.

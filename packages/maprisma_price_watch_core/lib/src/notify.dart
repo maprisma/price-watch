@@ -169,18 +169,37 @@ final class Notifier {
   }
 }
 
-/// After a batch: one notification for its drops that aren't muted (snoozed, alerts off) and
-/// weren't shown yet; they are marked notified when it went out. Returns how it went: none ·
-/// tray · plain · failed.
-Future<String> notifyDrops(PriceStore store, Iterable<AlertEvent> drops, Notifier notifier) async {
-  final fresh = [for (final d in drops) if (!d.muted && !d.notified && d.newMinor != null) d];
-  final named = [
-    for (final d in fresh)
-      if (store.watch(d.watchId) case final w?) NamedDrop(d, w.title),
-  ];
-  final text = notificationFor(named);
-  if (text == null) return 'none';
+/// Delivery gives up on a drop after this many failed attempts or when it is this old.
+const maxAttempts = 8;
+const maxAge = Duration(hours: 24);
+
+/// When a drop that failed [attempts] times may be tried again: 1, 2, 4, … minutes, at most an hour.
+Duration retryAfter(int attempts) => Duration(minutes: attempts <= 0 ? 0 : (1 << (attempts - 1)).clamp(1, 60));
+
+/// The notification queue: every drop that is neither muted, nor notified, nor given up
+/// (from this run or an earlier one that failed or was killed) is shown in one notification.
+/// Each watch is read again first: deleted → given up, snoozed or alerts off now → muted. A
+/// failed send is recorded and retried later (retryAfter), given up after [maxAttempts] or
+/// [maxAge]. Returns: none · tray · plain · failed · waiting (a retry isn't due yet).
+Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now) async {
+  final ready = <NamedDrop>[];
+  var waiting = false;
+  for (final d in store.pendingAlerts()) {
+    final w = store.watch(d.watchId);
+    if (w == null || d.newMinor == null || now.difference(d.at) > maxAge || d.attempts >= maxAttempts) {
+      store.giveUp([d.id]);
+    } else if (w.snoozed(now) || !w.notify) {
+      store.mute([d.id]);
+    } else if (d.lastAttemptAt != null && now.isBefore(d.lastAttemptAt!.add(retryAfter(d.attempts)))) {
+      waiting = true;
+    } else {
+      ready.add(NamedDrop(d, w.title));
+    }
+  }
+  final text = notificationFor(ready);
+  if (text == null) return waiting ? 'waiting' : 'none';
+  final ids = [for (final d in ready) d.event.id];
   final how = await notifier.send(text);
-  if (how != 'failed') store.markNotified([for (final d in named) d.event.id]);
+  how == 'failed' ? store.recordAttempts(ids, now) : store.markNotified(ids);
   return how;
 }

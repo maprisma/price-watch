@@ -194,7 +194,8 @@ const _migrations = <String>[
   CREATE INDEX runs_batch ON runs(batch_id);
   CREATE INDEX runs_watch ON runs(watch_id, id);
   ALTER TABLE samples ADD COLUMN alertable INTEGER NOT NULL DEFAULT 0;
-  UPDATE samples SET alertable = eligible;
+  -- step 1's samples stay not alertable: it counted flagged unknowns as eligible, so they can't
+  -- be a baseline for alerts; the first check after the upgrade sets a fresh one
   CREATE INDEX samples_run ON samples(run_id);
   ALTER TABLE alert_events ADD COLUMN offer_id INTEGER REFERENCES offers(id) ON DELETE SET NULL;
   ALTER TABLE alert_events ADD COLUMN shop TEXT NOT NULL DEFAULT '';
@@ -203,6 +204,9 @@ const _migrations = <String>[
   ALTER TABLE alert_events ADD COLUMN batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
   ALTER TABLE alert_events ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE alert_events ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE alert_events ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE alert_events ADD COLUMN last_attempt_at TEXT;
+  ALTER TABLE alert_events ADD COLUMN gave_up INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX alert_events_watch ON alert_events(watch_id, seen);
   ''',
 ];
@@ -211,6 +215,14 @@ const _migrations = <String>[
 int get schemaVersion => _migrations.length;
 
 /// A store problem the CLI and the window can name: not_found, newer_schema, invalid.
+/// A best price as a drop is judged: in the area's currency ([compared], at that check's rate)
+/// and as the shop asked for it ([shopTotal] = item + known shipping, in [shopCurrency]).
+final class AlertPrice {
+  AlertPrice({required this.compared, required this.comparedCurrency, required this.offerId, required this.shopTotal, required this.shopCurrency});
+  final int compared, offerId, shopTotal;
+  final String comparedCurrency, shopCurrency;
+}
+
 final class StoreError implements Exception {
   StoreError(this.code, [this.message = '']);
   final String code, message;
@@ -245,6 +257,14 @@ final class PriceStore {
   /// An in-memory store (tests).
   static PriceStore memory() => PriceStore._(sqlite3.openInMemory()).._prepare(wal: false);
 
+  /// An in-memory store at an older schema [version] (migration tests); [migrate] brings it up.
+  static PriceStore memoryAt(int version) {
+    final s = PriceStore._(sqlite3.openInMemory());
+    s.db.execute('PRAGMA foreign_keys = ON');
+    s.migrate(upTo: version);
+    return s;
+  }
+
   void _prepare({required bool wal}) {
     db.execute('PRAGMA busy_timeout = 5000');
     db.execute('PRAGMA foreign_keys = ON');
@@ -269,20 +289,58 @@ final class PriceStore {
 
   /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
   /// database made by a newer build (it would not know its tables).
-  void migrate() {
+  void migrate({int? upTo}) {
     // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
     // new database at once must not both see version 0 and both run step 1.
     while (true) {
       final done = transaction(() {
         final v = db.userVersion;
         if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
-        if (v == _migrations.length) return true;
+        if (v == (upTo ?? _migrations.length)) return true;
         db.execute(_migrations[v]);
         if (v == 0) _seed();
+        if (v == 2) _legacyTimesToUtc();
         db.userVersion = v + 1;
         return false;
       });
       if (done) return;
+    }
+  }
+
+  /// The moments step 1 stored, as columns.
+  static const _momentColumns = {
+    'watches': ['snoozed_until', 'created_at', 'updated_at', 'last_check_at'],
+    'offers': ['last_checked_at'],
+    'runs': ['started_at', 'finished_at'],
+    'samples': ['at'],
+    'alert_events': ['at'],
+    'http_cache': ['fetched_at'],
+    'robots': ['fetched_at'],
+  };
+
+  /// Step 1 stored local times without an offset. Migration 3 converts them once, in the time
+  /// zone of this moment (the one they were most likely written in; an hour repeated by a DST
+  /// change can't be told apart), and records that zone in meta `legacy_times_zone`. From then
+  /// on every moment is UTC, so moving to another time zone never shifts a stored one.
+  void _legacyTimesToUtc() {
+    var converted = 0;
+    for (final MapEntry(key: table, value: columns) in _momentColumns.entries) {
+      for (final column in columns) {
+        for (final r in db.select('SELECT rowid AS id, $column AS v FROM $table WHERE $column IS NOT NULL')) {
+          final v = r['v'];
+          final t = v is String ? DateTime.tryParse(v) : null;
+          if (t == null || t.isUtc) continue;
+          db.execute('UPDATE $table SET $column = ? WHERE rowid = ?', [stamp(t), r['id']]);
+          converted++;
+        }
+      }
+    }
+    if (converted > 0) {
+      final now = DateTime.now();
+      final offset = now.timeZoneOffset;
+      final sign = offset.isNegative ? '-' : '+';
+      final hhmm = '${offset.inHours.abs().toString().padLeft(2, '0')}:${(offset.inMinutes.abs() % 60).toString().padLeft(2, '0')}';
+      setMeta('legacy_times_zone', '${now.timeZoneName} (UTC$sign$hhmm), $converted values');
     }
   }
 
@@ -770,7 +828,7 @@ final class PriceStore {
 
   void putCachedPage(String url, {String? etag, String? lastModified, required String contentType, required String finalUrl, required List<int> body, required DateTime at}) => db.execute(
     'INSERT OR REPLACE INTO http_cache (url, etag, last_modified, content_type, final_url, body, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [url, etag, lastModified, contentType, finalUrl, body, at.toIso8601String()],
+    [url, etag, lastModified, contentType, finalUrl, body, stamp(at)],
   );
 
   Row? robotsRow(String host) {
@@ -779,7 +837,7 @@ final class PriceStore {
   }
 
   void putRobots(String host, int status, String body, DateTime at) =>
-      db.execute('INSERT OR REPLACE INTO robots (host, fetched_at, status, body) VALUES (?, ?, ?, ?)', [host, at.toIso8601String(), status, body]);
+      db.execute('INSERT OR REPLACE INTO robots (host, fetched_at, status, body) VALUES (?, ?, ?, ?)', [host, stamp(at), status, body]);
 
   // --- runs and batches ------------------------------------------------------------------
 
@@ -840,29 +898,37 @@ final class PriceStore {
 
   // --- drops ------------------------------------------------------------------------------
 
-  /// The lowest compared price of run [runId] among the samples that may raise an alert:
-  /// (minor, currency, offer id), or null.
-  (int, String, int)? alertBest(int runId) {
+  static AlertPrice _alertPrice(Row r) => AlertPrice(
+    compared: r['compared_minor'] as int,
+    comparedCurrency: r['compared_currency'] as String,
+    offerId: r['offer_id'] as int,
+    shopTotal: (r['price_minor'] as int) + ((r['shipping_minor'] as int?) ?? 0),
+    shopCurrency: r['currency'] as String,
+  );
+
+  /// The lowest compared price of run [runId] among the samples that may raise an alert, or null.
+  AlertPrice? alertBest(int runId) {
     final r = db.select(
-      '''SELECT compared_minor, compared_currency, offer_id FROM samples
+      '''SELECT compared_minor, compared_currency, offer_id, price_minor, shipping_minor, currency FROM samples
          WHERE run_id = ? AND alertable = 1 AND compared_minor IS NOT NULL AND compared_currency IS NOT NULL
          ORDER BY compared_minor, id LIMIT 1''',
       [runId],
     );
-    return r.isEmpty ? null : (r.first['compared_minor'] as int, r.first['compared_currency'] as String, r.first['offer_id'] as int);
+    return r.isEmpty ? null : _alertPrice(r.first);
   }
 
   /// What a drop is compared with: the best alertable price of [watchId]'s newest successful
   /// run (ok or partial) before [runId] that had one. Null: no baseline yet.
-  (int, String, int)? previousAlertBest(int watchId, int runId) {
+  AlertPrice? previousAlertBest(int watchId, int runId) {
     final r = db.select(
-      '''SELECT s.compared_minor, s.compared_currency, s.offer_id FROM samples s JOIN runs r ON r.id = s.run_id
+      '''SELECT s.compared_minor, s.compared_currency, s.offer_id, s.price_minor, s.shipping_minor, s.currency
+         FROM samples s JOIN runs r ON r.id = s.run_id
          WHERE s.watch_id = ? AND s.run_id < ? AND s.alertable = 1 AND s.compared_minor IS NOT NULL
            AND s.compared_currency IS NOT NULL AND r.status IN ('ok', 'partial')
          ORDER BY s.run_id DESC, s.compared_minor, s.id LIMIT 1''',
       [watchId, runId],
     );
-    return r.isEmpty ? null : (r.first['compared_minor'] as int, r.first['compared_currency'] as String, r.first['offer_id'] as int);
+    return r.isEmpty ? null : _alertPrice(r.first);
   }
 
   AlertEvent addAlert(AlertEvent e) {
@@ -905,6 +971,31 @@ final class PriceStore {
     }
   });
 
+  /// The notification queue: drops neither muted, nor notified, nor given up, oldest first.
+  List<AlertEvent> pendingAlerts() => [
+    for (final r in db.select('SELECT * FROM alert_events WHERE muted = 0 AND notified = 0 AND gave_up = 0 ORDER BY id')) _alert(r),
+  ];
+
+  /// A delivery attempt that failed.
+  void recordAttempts(Iterable<int> ids, DateTime at) => transaction(() {
+    for (final id in ids) {
+      db.execute('UPDATE alert_events SET attempts = attempts + 1, last_attempt_at = ? WHERE id = ?', [stamp(at), id]);
+    }
+  });
+
+  void giveUp(Iterable<int> ids) => transaction(() {
+    for (final id in ids) {
+      db.execute('UPDATE alert_events SET gave_up = 1 WHERE id = ?', [id]);
+    }
+  });
+
+  /// Muted after the fact (the watch was snoozed or its alerts turned off before delivery).
+  void mute(Iterable<int> ids) => transaction(() {
+    for (final id in ids) {
+      db.execute('UPDATE alert_events SET muted = 1 WHERE id = ?', [id]);
+    }
+  });
+
   static AlertEvent _alert(Row r) => AlertEvent(
     id: r['id'] as int,
     watchId: r['watch_id'] as int,
@@ -922,6 +1013,9 @@ final class PriceStore {
     muted: r['muted'] == 1,
     notified: r['notified'] == 1,
     seen: r['seen'] == 1,
+    attempts: r['attempts'] as int,
+    lastAttemptAt: _date(r['last_attempt_at']),
+    gaveUp: r['gave_up'] == 1,
   );
 
   /// Alerts of these watches muted until [until] (null: not snoozed); checks go on.
@@ -930,6 +1024,8 @@ final class PriceStore {
       db.execute('UPDATE watches SET snoozed_until = ? WHERE id = ?', [until == null ? null : stamp(until), id]);
     }
   });
+
+  void removeBatch(int id) => db.execute('DELETE FROM batches WHERE id = ?', [id]);
 
   /// Paused: no checks at all.
   void setPaused(int id, bool paused) => db.execute('UPDATE watches SET paused = ? WHERE id = ?', [paused ? 1 : 0, id]);
@@ -954,8 +1050,8 @@ final class PriceStore {
     }
   }
 
-  /// Stored times: new ones in UTC (with a Z), step 1's in local time without an offset; read
-  /// back as local times, so a change of time zone never moves a stored moment.
+  /// Stored times are UTC (with a Z; step 1's were converted by migration 3) and read back as
+  /// local times, so a change of time zone never moves a stored moment.
   static DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
 
   /// A moment as stored: UTC, ISO 8601 with a Z.

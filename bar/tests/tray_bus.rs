@@ -103,6 +103,8 @@ async fn the_tray_end_to_end() {
         .env_remove("LC_MESSAGES")
         .env("PW_LOG", root.join("log"))
         .env("PW_STATUS", &status)
+        // the gdbus below is started by this test program, standing in for the core
+        .env("MAPRISMA_PRICE_WATCH_RELAY_CALLER", std::env::current_exe().unwrap())
         .spawn()
         .unwrap();
     let home = Home { root, tray };

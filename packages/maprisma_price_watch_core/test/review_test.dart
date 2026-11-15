@@ -242,7 +242,9 @@ void main() {
     test('an unexpected error still closes the run row', () async {
       final w = store.addWatch(Watch(title: 'x', areaId: 1, seedUrls: ['https://shop.example/boom']));
       pages['https://shop.example/boom'] = (Map<String, String> _) => throw StateError('boom');
-      await expectLater(core.check(w.id), throwsStateError);
+      // step 2: one watch's failure is its own (the batch goes on), and the run row is closed
+      final r = await core.check(w.id);
+      expect([r.status, r.error], ['failed', contains('boom')]);
       expect(store.runs(watchId: w.id).single['status'], 'failed');
     });
   });

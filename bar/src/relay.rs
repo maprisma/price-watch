@@ -37,8 +37,29 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
     let s = |k: &str, d: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or(d).to_string();
     let summary = v.get("summary")?.as_str()?.to_string();
-    let watches: Vec<i64> = v.get("watches").and_then(|w| w.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
-    let open = v.get("open").and_then(|x| x.as_i64()).or_else(|| watches.first().copied())?;
+    let body = s("body", "");
+    if summary.is_empty() || summary.chars().count() > MAX_TEXT || body.chars().count() > MAX_TEXT {
+        return None;
+    }
+    // watch ids: positive, at most MAX_WATCHES, each once; Open must be one of them
+    let list = v.get("watches")?.as_array()?;
+    if list.is_empty() || list.len() > MAX_WATCHES {
+        return None;
+    }
+    let mut watches: Vec<i64> = vec![];
+    for x in list {
+        let id = x.as_i64().filter(|id| *id > 0)?;
+        if !watches.contains(&id) {
+            watches.push(id);
+        }
+    }
+    let open = match v.get("open") {
+        Some(x) => x.as_i64()?,
+        None => watches[0],
+    };
+    if !watches.contains(&open) {
+        return None;
+    }
     let mut actions: Vec<(String, String)> = v
         .get("actions")
         .and_then(|a| a.as_array())
@@ -60,18 +81,77 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
         icon: s("icon", "com.maprisma.PriceWatch"),
         desktop_entry: s("desktop_entry", "com.maprisma.PriceWatch"),
         summary,
-        body: s("body", ""),
+        body,
         watches,
         open,
         actions,
     })
 }
 
-/// What a shown notification's buttons act on.
+/// At most this many watches in one notification, and this many characters in its texts.
+pub const MAX_WATCHES: usize = 100;
+pub const MAX_TEXT: usize = 4096;
+
+/// What a shown notification's buttons act on, and the notification server (its unique bus
+/// name) that showed it: only that server's signals count for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pending {
     pub watches: Vec<i64>,
     pub open: i64,
+    pub server: String,
+}
+
+/// Whether a signal from [sender] may act on [pending]: it must come from the server that showed it.
+pub fn from_its_server(sender: Option<&str>, pending: &Pending) -> bool {
+    sender.is_some_and(|s| !s.is_empty() && s == pending.server)
+}
+
+/// Who may hand the relay a notification: a process of this user that is the installed core,
+/// or `gdbus` started by it (the core sends with `gdbus call`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub uid: u32,
+    /// The core's program, resolved (links followed).
+    pub cores: Vec<std::path::PathBuf>,
+}
+
+/// The program a pid runs (`/proc/<pid>/exe`, " (deleted)" cut off: an install replaced it).
+pub fn exe_of(pid: u32) -> Option<std::path::PathBuf> {
+    let link = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    let text = link.to_string_lossy();
+    Some(std::path::PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text)))
+}
+
+/// A pid's parent (`/proc/<pid>/stat`, the field after the state).
+pub fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(") ")?.1.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// [program] as a resolved path: as given when it has a slash, else found on PATH.
+pub fn resolve(program: &std::path::Path) -> Option<std::path::PathBuf> {
+    if program.components().count() > 1 {
+        return std::fs::canonicalize(program).ok();
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file()).and_then(|p| std::fs::canonicalize(p).ok())
+}
+
+impl Policy {
+    /// This user and the core the bar starts; `MAPRISMA_PRICE_WATCH_RELAY_CALLER` names one more
+    /// allowed program (tests on a private bus).
+    pub fn session(programs: &Programs) -> Self {
+        let mut cores: Vec<_> = resolve(&programs.core).into_iter().collect();
+        if let Some(extra) = std::env::var_os("MAPRISMA_PRICE_WATCH_RELAY_CALLER").and_then(|p| std::fs::canonicalize(p).ok()) {
+            cores.push(extra);
+        }
+        Policy { uid: unsafe { libc::getuid() }, cores }
+    }
+
+    /// The decision, from the caller's uid, program and its parent's program.
+    pub fn allows(&self, uid: u32, exe: Option<&std::path::Path>, parent: Option<&std::path::Path>) -> bool {
+        let ours = |p: Option<&std::path::Path>| p.is_some_and(|p| self.cores.iter().any(|c| c == p));
+        uid == self.uid && (ours(exe) || (exe.and_then(|e| e.file_name()).is_some_and(|n| n == "gdbus") && ours(parent)))
+    }
 }
 
 /// The command a click on [key] starts (None: not ours to act on).
@@ -99,30 +179,55 @@ pub fn notify_args(p: &Payload) -> (String, u32, String, String, String, Vec<Str
 
 struct Relay {
     shown: Shown,
+    policy: Policy,
+}
+
+/// The caller of a method: its uid and pid from the bus daemon.
+async fn caller(connection: &Connection, sender: &str) -> Option<(u32, u32)> {
+    let dbus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+    let name = zbus::names::BusName::try_from(sender).ok()?;
+    let uid = dbus.get_connection_unix_user(name.clone()).await.ok()?;
+    let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
+    Some((uid, pid))
 }
 
 #[zbus::interface(name = "com.maprisma.PriceWatch.Tray")]
 impl Relay {
     /// Shows the core's notification with its buttons; returns the notification server's id.
-    async fn notify(&self, #[zbus(connection)] connection: &Connection, payload: String) -> zbus::fdo::Result<u32> {
+    async fn notify(&self, #[zbus(connection)] connection: &Connection, #[zbus(header)] header: zbus::message::Header<'_>, payload: String) -> zbus::fdo::Result<u32> {
+        // only the core (or the gdbus it started), as this user
+        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
+        let allowed = match caller(connection, &sender).await {
+            Some((uid, pid)) => {
+                let exe = exe_of(pid);
+                let parent = parent_of(pid).and_then(exe_of);
+                self.policy.allows(uid, exe.as_deref(), parent.as_deref())
+            }
+            None => false,
+        };
+        if !allowed {
+            return Err(zbus::fdo::Error::AccessDenied("only maprisma-price-watch-core may send Price Watch notifications".into()));
+        }
         let p = parse_payload(&payload).ok_or_else(|| zbus::fdo::Error::InvalidArgs("not a Price Watch notification".into()))?;
         let reply = connection
             .call_method(Some(NOTIFICATIONS), NOTIFICATIONS_PATH, Some(NOTIFICATIONS), "Notify", &notify_args(&p))
             .await
             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
         let id: u32 = reply.body().deserialize().map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+        // the server that answered: only its ActionInvoked counts for this id
+        let server = reply.header().sender().map(|s| s.to_string()).unwrap_or_default();
         let mut shown = self.shown.lock().unwrap();
         if shown.len() >= KEEP {
             shown.clear();
         }
-        shown.insert(id, Pending { watches: p.watches, open: p.open });
+        shown.insert(id, Pending { watches: p.watches, open: p.open, server });
         Ok(id)
     }
 }
 
 /// Puts the relay on [connection] and claims its name. Ok(false): another bar process has it.
-pub async fn serve(connection: &Connection, shown: Shown) -> zbus::Result<bool> {
-    connection.object_server().at(PATH, Relay { shown }).await?;
+pub async fn serve(connection: &Connection, shown: Shown, policy: Policy) -> zbus::Result<bool> {
+    connection.object_server().at(PATH, Relay { shown, policy }).await?;
     match connection.request_name_with_flags(NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into()).await {
         Ok(_) => Ok(true),
         Err(zbus::Error::NameTaken) => Ok(false),
@@ -140,8 +245,10 @@ pub fn decode(message: &zbus::Message) -> Option<(u32, Option<String>)> {
     }
 }
 
-/// Acts on the clicks of the notifications this relay showed (others' are ignored); returns
-/// only when the bus fails.
+/// Acts on the clicks of the notifications this relay showed: only signals from the server
+/// that showed them count (anyone on the bus can send a signal); when the notification server
+/// changes owner (a restart), every pending notification is forgotten, as its ids may be
+/// reused. Returns only when the bus fails.
 pub async fn listen(connection: &Connection, shown: Shown, programs: Programs, spawn: impl Fn(Command)) -> zbus::Result<()> {
     use zbus::{MatchRule, MessageStream, message::Type};
     let mut streams = vec![];
@@ -149,11 +256,29 @@ pub async fn listen(connection: &Connection, shown: Shown, programs: Programs, s
         let rule = MatchRule::builder().msg_type(Type::Signal).interface(NOTIFICATIONS)?.path(NOTIFICATIONS_PATH)?.member(member)?.build();
         streams.push(MessageStream::for_match_rule(rule, connection, Some(32)).await?);
     }
+    let owner_rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender("org.freedesktop.DBus")?
+        .interface("org.freedesktop.DBus")?
+        .member("NameOwnerChanged")?
+        .add_arg(NOTIFICATIONS)?
+        .build();
+    streams.push(MessageStream::for_match_rule(owner_rule, connection, Some(8)).await?);
     let mut messages = futures_util::stream::select_all(streams);
     while let Some(message) = messages.next().await {
-        let Some((id, key)) = decode(&message?) else { continue };
+        let message = message?;
+        let header = message.header();
+        if header.member().is_some_and(|m| m.as_str() == "NameOwnerChanged") {
+            shown.lock().unwrap().clear();
+            continue;
+        }
+        let sender = header.sender().map(|s| s.to_string());
+        let Some((id, key)) = decode(&message) else { continue };
         let pending = shown.lock().unwrap().get(&id).cloned();
         let Some(pending) = pending else { continue };
+        if !from_its_server(sender.as_deref(), &pending) {
+            continue;
+        }
         match key {
             // a button: act once; the server closes the notification itself
             Some(key) => {
@@ -204,13 +329,53 @@ mod tests {
     }
 
     #[test]
+    fn watch_ids_are_checked() {
+        assert_eq!(parse_payload(r#"{"summary":"x","watches":[3,3,5],"open":5}"#).unwrap().watches, [3, 5], "each once");
+        assert!(parse_payload(r#"{"summary":"x","watches":[3],"open":9}"#).is_none(), "Open must be one of them");
+        assert!(parse_payload(r#"{"summary":"x","watches":[0]}"#).is_none());
+        assert!(parse_payload(r#"{"summary":"x","watches":[-4]}"#).is_none());
+        assert!(parse_payload(r#"{"summary":"x","watches":["1"]}"#).is_none());
+        assert!(parse_payload(r#"{"summary":"x","watches":[]}"#).is_none());
+        let many: Vec<String> = (1..=101).map(|i| i.to_string()).collect();
+        assert!(parse_payload(&format!(r#"{{"summary":"x","watches":[{}]}}"#, many.join(","))).is_none());
+        assert!(parse_payload(&format!(r#"{{"summary":"{}","watches":[1]}}"#, "x".repeat(5000))).is_none());
+    }
+
+    #[test]
+    fn caller_policy() {
+        let p = Policy { uid: 1000, cores: vec!["/opt/pw/bin/maprisma-price-watch-core".into()] };
+        let core = std::path::Path::new("/opt/pw/bin/maprisma-price-watch-core");
+        let gdbus = std::path::Path::new("/usr/bin/gdbus");
+        let other = std::path::Path::new("/usr/bin/python3");
+        assert!(p.allows(1000, Some(core), None));
+        assert!(p.allows(1000, Some(gdbus), Some(core)), "the core's gdbus call");
+        assert!(!p.allows(1000, Some(gdbus), Some(other)), "gdbus from anything else");
+        assert!(!p.allows(1000, Some(other), Some(core)));
+        assert!(!p.allows(1001, Some(core), None), "another user");
+        assert!(!p.allows(1000, None, None));
+        // this process's own program and parent, read from /proc
+        let me = std::process::id();
+        assert_eq!(exe_of(me), std::env::current_exe().ok());
+        assert_eq!(parent_of(me), Some(std::os::unix::process::parent_id()));
+    }
+
+    #[test]
+    fn signals_only_from_the_server_that_showed_it() {
+        let pending = Pending { watches: vec![1], open: 1, server: ":1.7".into() };
+        assert!(from_its_server(Some(":1.7"), &pending));
+        assert!(!from_its_server(Some(":1.99"), &pending), "anyone else on the bus");
+        assert!(!from_its_server(None, &pending));
+        assert!(!from_its_server(Some(""), &Pending { server: String::new(), ..pending.clone() }));
+    }
+
+    #[test]
     fn buttons_to_commands() {
         let programs = Programs { window: "w".into(), core: "c".into() };
-        let pending = Pending { watches: vec![4, 2], open: 4 };
+        let pending = Pending { watches: vec![4, 2], open: 4, server: ":1.2".into() };
         assert_eq!(action_command("open", &pending, &programs), Some(programs.show_watch(4)));
         assert_eq!(action_command("default", &pending, &programs), Some(programs.show_watch(4)));
         assert_eq!(action_command("snooze", &pending, &programs), Some(programs.snooze(&[4, 2])));
-        assert_eq!(action_command("snooze", &Pending { watches: vec![], open: 1 }, &programs), None);
+        assert_eq!(action_command("snooze", &Pending { watches: vec![], open: 1, server: String::new() }, &programs), None);
         assert_eq!(action_command("inline-reply", &pending, &programs), None);
     }
 }

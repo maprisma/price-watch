@@ -18,6 +18,8 @@ pub struct Status {
     pub paused: bool,
     pub background: bool,
     pub watches: u64,
+    /// Drops waiting for their notification.
+    pub pending: u64,
 }
 
 /// The JSON `maprisma-price-watch-core status` writes ({"ok": true, "status": {...}}).
@@ -37,6 +39,7 @@ pub fn parse_status(text: &str) -> Option<Status> {
         paused: flag("paused"),
         background: flag("background"),
         watches: count("watches"),
+        pending: count("pending_notifications"),
     })
 }
 
@@ -132,6 +135,12 @@ pub fn status_lines(s: &Status) -> Vec<String> {
     lines
 }
 
+/// Whether the bar process runs `deliver` now: drops are waiting, no run goes on (it delivers
+/// itself), and the last time was at least a minute ago.
+pub fn should_deliver(s: &Status, last: Option<Instant>, now: Instant) -> bool {
+    s.known && s.pending > 0 && !s.running && last.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(60))
+}
+
 /// Decides when to ask the core again: a watched file changed, or a minute went by.
 pub struct Poller {
     paths: Paths,
@@ -189,7 +198,8 @@ mod tests {
     #[test]
     fn parsing() {
         let s = parse_status(r#"{"ok": true, "status": {"running": false, "unread": 2, "attention": 1, "paused": true, "background": true, "watches": 4, "last_batch": null}}"#).unwrap();
-        assert_eq!(s, Status { known: true, running: false, unread: 2, attention: 1, paused: true, background: true, watches: 4 });
+        assert_eq!(s, Status { known: true, running: false, unread: 2, attention: 1, paused: true, background: true, watches: 4, pending: 0 });
+        assert_eq!(parse_status(r#"{"ok": true, "status": {"pending_notifications": 2}}"#).unwrap().pending, 2);
         assert!(parse_status(r#"{"ok": false, "error": "newer_schema"}"#).is_none());
         assert!(parse_status("garbage").is_none());
         assert_eq!(parse_status(r#"{"ok": true, "status": {}}"#).unwrap(), Status { known: true, ..Default::default() });
@@ -216,6 +226,21 @@ mod tests {
         assert_eq!(names.len(), 5);
         assert!(icon(Look::Running).ends_with("-active-symbolic"));
         assert!(ALL_ICONS.iter().all(|l| icon(*l).starts_with(crate::APP_ID) && icon(*l).ends_with("-symbolic")));
+    }
+
+    #[test]
+    fn delivering_the_queue() {
+        let t = Instant::now();
+        let waiting = status(|s| s.pending = 1);
+        assert!(should_deliver(&waiting, None, t));
+        assert!(!should_deliver(&waiting, Some(t), t + Duration::from_secs(30)));
+        assert!(should_deliver(&waiting, Some(t), t + Duration::from_secs(61)));
+        assert!(!should_deliver(&status(|_| {}), None, t), "nothing waits");
+        assert!(!should_deliver(&status(|s| {
+            s.pending = 1;
+            s.running = true
+        }), None, t), "the run delivers itself");
+        assert!(!should_deliver(&Status { pending: 1, ..Default::default() }, None, t), "no core");
     }
 
     #[test]

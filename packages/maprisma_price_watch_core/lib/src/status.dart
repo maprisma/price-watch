@@ -33,5 +33,7 @@ Map<String, Object?> statusOf(PriceStore store, {required String lockPath, requi
     'watches': activeWatches(watches, now).length,
     'last_batch': last?.toJson(),
     'next_due': next?.toUtc().toIso8601String(),
+    // drops waiting for their notification (the bar process runs `deliver` then)
+    'pending_notifications': store.pendingAlerts().length,
   };
 }

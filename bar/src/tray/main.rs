@@ -312,7 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The notification relay: shows the core's notifications with buttons and acts on them.
     let shown = relay::Shown::default();
-    if relay::serve(&connection, shown.clone()).await? {
+    if relay::serve(&connection, shown.clone(), relay::Policy::session(&programs)).await? {
         let (relay_connection, relay_programs) = (connection.clone(), programs.clone());
         tokio::spawn(async move {
             loop {
@@ -346,6 +346,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut poller = Poller::new(paths.clone());
     let mut tick = tokio::time::interval(Duration::from_secs(3));
     let mut known = Status::default();
+    let mut delivered = None;
     loop {
         tokio::select! {
             _ = tick.tick() => {
@@ -355,6 +356,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 let mut status = known.clone();
                 status.running = poller.running();
+                // drops a run couldn't deliver: retried from here (the core waits between tries)
+                if state::should_deliver(&status, delivered, std::time::Instant::now()) {
+                    delivered = Some(std::time::Instant::now());
+                    relay::spawn_logged(programs.deliver());
+                }
                 refresh(&state, &connection, status).await?;
             }
             Some(action) = rx.recv() => {

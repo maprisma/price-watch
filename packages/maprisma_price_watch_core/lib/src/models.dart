@@ -542,9 +542,17 @@ final class AlertEvent {
     this.muted = false,
     this.notified = false,
     this.seen = false,
+    this.attempts = 0,
+    this.lastAttemptAt,
+    this.gaveUp = false,
   });
   final int id, watchId;
   final int? runId, batchId, offerId;
+
+  /// Failed notification attempts, the last one, and whether delivery was given up.
+  final int attempts;
+  final DateTime? lastAttemptAt;
+  final bool gaveUp;
   final DateTime at;
 
   /// 'drop'.
@@ -590,6 +598,8 @@ final class AlertEvent {
     'muted': muted,
     'notified': notified,
     'seen': seen,
+    'attempts': attempts,
+    'gave_up': gaveUp,
   };
 }
 

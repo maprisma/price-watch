@@ -175,6 +175,8 @@ final class PriceModel extends ChangeNotifier {
     try {
       final r = await services.core.check(id);
       if (r.status == 'busy') notice = 'busy';
+      // the window shows its own drops: they are not for the notification queue
+      if (r.drop != null) store.markNotified([r.drop!.id]);
       return r;
     } finally {
       checking.remove(id);
@@ -197,6 +199,7 @@ final class PriceModel extends ChangeNotifier {
         },
       );
       if (r.status == 'busy') notice = 'busy';
+      store.markNotified([for (final d in r.drops) d.id]);
     } finally {
       checking.clear();
       checkingAll = false;

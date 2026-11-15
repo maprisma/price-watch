@@ -48,7 +48,7 @@ fn watch() -> Subscription<Message> {
                 loop {
                     if let Ok(connection) = zbus::Connection::session().await {
                         let shown = relay::Shown::default();
-                        if let Ok(true) = relay::serve(&connection, shown.clone()).await {
+                        if let Ok(true) = relay::serve(&connection, shown.clone(), relay::Policy::session(&relay_programs)).await {
                             let _ = relay::listen(&connection, shown, relay_programs.clone(), relay::spawn_logged).await;
                         } else {
                             // another bar process has it: keep the connection, look again later
@@ -60,6 +60,7 @@ fn watch() -> Subscription<Message> {
             });
             let mut poller = Poller::new(paths.clone());
             let mut known = Status::default();
+            let mut delivered = None;
             loop {
                 price_watch_bar::i18n::set_language(&paths.language());
                 if poller.due(std::time::Instant::now()) {
@@ -67,6 +68,10 @@ fn watch() -> Subscription<Message> {
                 }
                 let mut status = known.clone();
                 status.running = poller.running();
+                if state::should_deliver(&status, delivered, std::time::Instant::now()) {
+                    delivered = Some(std::time::Instant::now());
+                    relay::spawn_logged(programs.deliver());
+                }
                 let _ = output.try_send(Message::Status(status));
                 tokio::time::sleep(Duration::from_secs(3)).await;
             }

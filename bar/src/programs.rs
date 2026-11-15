@@ -96,6 +96,11 @@ impl Programs {
         self.core_with(args)
     }
 
+    /// The notification queue: drops a run couldn't deliver (no bar process then, a failure).
+    pub fn deliver(&self) -> Command {
+        self.core_with(vec!["deliver".into()])
+    }
+
     pub fn status(&self) -> Command {
         self.core_with(vec!["status".into()])
     }
@@ -135,5 +140,6 @@ mod tests {
         assert_eq!(args(p.pause_all(false)), ("c".into(), "pause-all off".into()));
         assert_eq!(args(p.snooze(&[3, 5])), ("c".into(), "snooze 3 5 --for 1d".into()));
         assert_eq!(args(p.status()), ("c".into(), "status".into()));
+        assert_eq!(args(p.deliver()), ("c".into(), "deliver".into()));
     }
 }

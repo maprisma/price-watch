@@ -10,6 +10,7 @@
 ///           | edit <vendor-id> [same] | remove <vendor-id> | move <vendor-id> <position>
 ///   params list | add --name N [watch parameter flags] [--default] | edit <id> [...] | remove <id> | default <id>
 ///   run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+///   deliver                 (the notification queue: drops not shown yet)
 ///   status
 ///   background on | off | status
 ///   alerts list [--unread] [--watch <id>] | read [--watch <id>]
@@ -37,6 +38,7 @@ import 'money.dart';
 import 'models.dart';
 import 'notify.dart';
 import 'paths.dart';
+import 'runner_lock.dart';
 import 'service.dart';
 import 'settings.dart';
 import 'status.dart';
@@ -202,6 +204,18 @@ Future<int> runCli(
   }
 }
 
+/// The notification queue under the runner lock, so two processes never show the same drop
+/// twice; when a run holds the lock it delivers itself ('busy').
+Future<String> _deliver(PriceStore store, _Context ctx) async {
+  final lock = RunnerLock.tryAcquire(ctx.paths.runnerLock);
+  if (lock == null) return 'busy';
+  try {
+    return await deliverPending(store, ctx.notifier, ctx.clock());
+  } finally {
+    lock.release();
+  }
+}
+
 final class _Context {
   _Context(this.paths, this.settings, this.notifier, this.background, this.clock);
   final PricePaths paths;
@@ -260,17 +274,24 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       RunSummary r;
       if (a.has('due')) {
         // Pause all: the timer does nothing (Check all now still works when asked)
-        if (ctx.settings.read()['checks_paused'] == true) return {'run': {'status': 'paused'}};
+        if (ctx.settings.read()['checks_paused'] == true) {
+          // nothing is checked, but drops still waiting for their notification go out
+          final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+          return {'run': {'status': 'paused', 'notification': notified}};
+        }
         r = await core.runDue(trigger: trigger);
       } else if (a.has('all')) {
         r = await core.checkAll(trigger: trigger);
       } else {
         final watchId = id(1, 'watch id (or --due, --all)');
         if (store.watch(watchId) == null) throw StoreError('not_found', 'watch');
-        r = await core.runWatches(() => [?store.watch(watchId)], trigger: trigger);
+        r = await core.runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
       }
-      final notified = a.has('no-notify') || r.drops.isEmpty ? 'none' : await notifyDrops(store, r.drops, ctx.notifier);
+      // the queue: this run's drops and any an earlier run couldn't deliver
+      final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
       return {'run': {...r.toJson(), 'notification': notified}};
+    case 'deliver':
+      return {'notification': await _deliver(store, ctx)};
     case 'status':
       return {'status': statusOf(store, lockPath: ctx.paths.runnerLock, settings: ctx.settings.read(), now: ctx.clock())};
     case 'background':

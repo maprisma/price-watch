@@ -88,8 +88,11 @@ final class Preview {
 
 /// A check's result.
 final class CheckReport {
-  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0});
+  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0, this.error = ''});
   final int watchId;
+
+  /// What went wrong when the check itself failed (not a page).
+  final String error;
 
   /// The drop this check found (null: none, or the baseline).
   final AlertEvent? drop;
@@ -241,43 +244,59 @@ final class PriceWatchCore {
   Future<CheckReport> check(int watchId, {String trigger = 'manual'}) async {
     final w = store.watch(watchId);
     if (w == null) return CheckReport(watchId: watchId, status: 'not_found');
-    final r = await runWatches(() => [?store.watch(watchId)], trigger: trigger);
+    final r = await runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
     if (r.status == 'busy') return CheckReport(watchId: watchId, status: 'busy');
     return r.reports.firstOrNull ?? CheckReport(watchId: watchId, status: 'not_found');
   }
 
   /// Checks the watches [pick] names (asked for once the lock is held, so two runs never check
-  /// the same due watch), one after the other, as one batch. [onWatch]: a watch's check starts
-  /// (the window shows it busy). Another run holding the lock: status busy, nothing written.
-  Future<RunSummary> runWatches(List<Watch> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch}) async {
+  /// the same due watch), one after the other, as one batch. Each watch is read again right
+  /// before its check: deleted ones are skipped, and [still] decides again whether it is to be
+  /// checked (pause, period, pages, due), so a change made in the window during a long batch
+  /// counts. One watch's failure never stops the others. [onWatch]: a watch's check starts (the
+  /// window shows it busy). Another run holding the lock: status busy, nothing written.
+  Future<RunSummary> runWatches(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still}) async {
     final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
     if (lockPath != null && lock == null) return RunSummary.busy();
     try {
-      final watches = pick();
-      if (watches.isEmpty) return RunSummary(status: 'empty');
+      final ids = pick();
+      if (ids.isEmpty) return RunSummary(status: 'empty');
       final batchId = store.startBatch(trigger: trigger, at: _clock());
       final reports = <CheckReport>[];
       try {
-        for (final w in watches) {
-          onWatch?.call(w.id);
-          reports.add(await _check(w, trigger, batchId));
+        for (final id in ids) {
+          final w = store.watch(id);
+          if (w == null || !still(w, _clock())) continue;
+          onWatch?.call(id);
+          try {
+            reports.add(await _check(w, trigger, batchId));
+          } on Object catch (e) {
+            // the run row is closed as failed by _check; the batch goes on
+            reports.add(CheckReport(watchId: id, status: 'failed', error: '$e'));
+          }
         }
       } finally {
-        final checked = reports.where((r) => r.status != 'deleted').toList();
-        final failed = checked.where((r) => r.status == 'failed').length;
-        final status = checked.isEmpty || failed == checked.length
-            ? 'failed'
-            : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
-        store.finishBatch(
-          batchId,
-          reports.length < watches.length ? 'failed' : status,
-          watches: checked.length,
-          drops: reports.where((r) => r.drop != null).length,
-          errors: reports.fold<int>(0, (n, r) => n + r.errors),
-          blocked: reports.fold<int>(0, (n, r) => n + r.blocked),
-          at: _clock(),
-        );
+        if (reports.isEmpty) {
+          // every picked watch went away or stopped being due meanwhile: no batch to show
+          store.removeBatch(batchId);
+        } else {
+          final checked = reports.where((r) => r.status != 'deleted').toList();
+          final failed = checked.where((r) => r.status == 'failed').length;
+          final status = checked.isEmpty || failed == checked.length
+              ? 'failed'
+              : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
+          store.finishBatch(
+            batchId,
+            status,
+            watches: checked.length,
+            drops: reports.where((r) => r.drop != null).length,
+            errors: reports.fold<int>(0, (n, r) => n + r.errors),
+            blocked: reports.fold<int>(0, (n, r) => n + r.blocked),
+            at: _clock(),
+          );
+        }
       }
+      if (reports.isEmpty) return RunSummary(status: 'empty');
       return RunSummary(status: store.batch(batchId)!.status, batchId: batchId, reports: reports);
     } finally {
       lock?.release();
@@ -285,7 +304,8 @@ final class PriceWatchCore {
   }
 
   /// The timer's tick: every watch that is due now (schedule.dart), each checked once.
-  Future<RunSummary> runDue({String trigger = 'timer'}) => runWatches(() => dueWatches(store.watches(), _clock()), trigger: trigger);
+  Future<RunSummary> runDue({String trigger = 'timer'}) =>
+      runWatches(() => [for (final w in dueWatches(store.watches(), _clock())) w.id], trigger: trigger, still: isDue);
 
   String _shopName(String host, VendorList? list, List<VendorList> all) =>
       list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
@@ -303,7 +323,10 @@ final class PriceWatchCore {
     final area = store.area(w.areaId)!;
     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
     final allLists = store.vendorLists();
-    final runId = store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId);
+    // the watch may have gone since it was read: then no run row (its foreign key would fail)
+    final started = store.transaction(() => store.watch(w.id) == null ? null : store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId));
+    if (started == null) return CheckReport(watchId: w.id, status: 'deleted');
+    final runId = started;
     var finished = false;
     var samples = 0, failed = 0, blocked = 0;
     // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
@@ -379,11 +402,12 @@ final class PriceWatchCore {
       }
       final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
       final drop = store.transaction(() {
-        if (store.watch(w.id) == null) return null;
+        final current = store.watch(w.id);
+        if (current == null) return null;
         store.pruneOffers(w.id, w.seedUrls);
         store.setLastCheck(w.id, _clock(), status);
         finish(status, '$samples samples, $failed failed');
-        return status == 'failed' ? null : _drop(w, runId, batchId);
+        return status == 'failed' ? null : _drop(current, runId, batchId, fx);
       });
       finish(status, '$samples samples, $failed failed');
       return CheckReport(
@@ -405,15 +429,23 @@ final class PriceWatchCore {
 
   /// After a successful check: its best alertable price against the previous successful
   /// check's, by the watch's rule; a drop becomes an alert event (muted while snoozed or with
-  /// the watch's alerts off: kept and shown, but no notification).
-  AlertEvent? _drop(Watch w, int runId, int? batchId) {
+  /// the watch's alerts off — read again here, at commit time, so a change made during the
+  /// check counts: kept and shown, but no notification).
+  ///
+  /// Exchange rates: the earlier best is taken as its shop asked for it and converted at
+  /// today's rate, so both sides are compared at one rate. A change that only comes from the
+  /// rate is not a drop; an earlier price that can't be converted today starts a new baseline.
+  AlertEvent? _drop(Watch w, int runId, int? batchId, FxRates? fx) {
     final now = store.alertBest(runId);
     if (now == null) return null;
     final before = store.previousAlertBest(w.id, runId);
-    // another currency (the area changed): this check is the new baseline
-    final old = before != null && before.$2 == now.$2 ? before.$1 : null;
-    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.$1) != DropOutcome.drop) return null;
-    final offer = store.offers(w.id).where((o) => o.id == now.$3).firstOrNull;
+    int? old;
+    // another area currency (the area changed): this check is the new baseline
+    if (before != null && before.comparedCurrency == now.comparedCurrency) {
+      old = before.shopCurrency == now.comparedCurrency ? before.shopTotal : fx?.convert(before.shopTotal, before.shopCurrency, now.comparedCurrency);
+    }
+    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.compared) != DropOutcome.drop) return null;
+    final offer = store.offers(w.id).where((o) => o.id == now.offerId).firstOrNull;
     final at = _clock();
     return store.addAlert(AlertEvent(
       watchId: w.id,
@@ -421,9 +453,9 @@ final class PriceWatchCore {
       batchId: batchId,
       at: at,
       oldMinor: old,
-      newMinor: now.$1,
-      currency: now.$2,
-      offerId: now.$3,
+      newMinor: now.compared,
+      currency: now.comparedCurrency,
+      offerId: now.offerId,
       shop: offer == null ? '' : (offer.shopName.isEmpty ? offer.domain : offer.shopName),
       url: offer == null ? '' : (offer.finalUrl.isEmpty ? offer.url : offer.finalUrl),
       rule: w.dropRule.kind,
@@ -539,8 +571,8 @@ final class PriceWatchCore {
 
   /// Check all now: every watch that is neither paused nor over (due or not), one batch.
   Future<RunSummary> checkAll({String trigger = 'manual', void Function(int watchId)? onWatch}) {
-    final now = _clock();
-    return runWatches(() => [for (final w in store.watches()) if (!w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty) w], trigger: trigger, onWatch: onWatch);
+    bool active(Watch w, DateTime now) => !w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty;
+    return runWatches(() => [for (final w in store.watches()) if (active(w, _clock())) w.id], trigger: trigger, onWatch: onWatch, still: active);
   }
 }
 

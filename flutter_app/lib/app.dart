@@ -94,7 +94,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
       _relook = Timer.periodic(every, (_) => _reloadLook());
       _windowStyle = WindowStyleWatcher();
       // the timer's runs, the tray's Check all now and the CLI write the database too
-      _poll = Timer.periodic(const Duration(seconds: 3), (_) => model.pollExternal());
+      _poll = Timer.periodic(const Duration(seconds: 3), (_) => pollExternal());
     }
     if (widget.words.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => openWords(widget.words));
     _titlebar();
@@ -155,6 +155,21 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   void _titlebar() {
     final platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     AppWindow.titlebar(theme(platform, 12).brightness == Brightness.dark);
+  }
+
+  /// What other processes changed: the database (the timer's run, the CLI) and settings.json
+  /// (the bar's Pause all, the CLI's background on/off): read again, and the timer's state with
+  /// the settings.
+  void pollExternal() {
+    model.pollExternal();
+    final fresh = widget.services.settings.read();
+    if (jsonEncode(fresh) == jsonEncode(settings)) return;
+    final language = fresh['language'] != settings['language'];
+    setState(() {
+      settings = fresh;
+      if (language) configureLanguage(settings['language'] as String?);
+    });
+    unawaited(model.refreshTimer());
   }
 
   /// `--show-watch <id>` (a notification's Open) or `--page <name>`: the window shows it.

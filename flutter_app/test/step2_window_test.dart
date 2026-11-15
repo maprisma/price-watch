@@ -30,6 +30,13 @@ void main() {
     expect(find.byKey(const ValueKey('unread-1')), findsNothing);
     expect(find.byKey(const ValueKey('dropped-$shop')), findsNothing);
     expect(find.byKey(const ValueKey('nav-watches-alert')), findsNothing);
+    // a drop found by the window's own Check now is shown here, not queued for a notification
+    w.pages[shop] = Canned(200, body: fixture('jsonld_graph.html').replaceAll('"949.00"', '"899.00"'));
+    await tester.tap(find.byKey(const ValueKey('check-now')));
+    await settle(tester);
+    final mine = w.store.alerts().first;
+    expect([mine.newMinor, mine.notified], [89900, true]);
+    expect(w.store.pendingAlerts().map((e) => e.id), isNot(contains(mine.id)));
   });
 
   testWidgets('collapsed sidebar: a dot on the Watches icon while drops are unread', (tester) async {
@@ -126,6 +133,29 @@ void main() {
     await settle(tester);
     expect(home.section, Section.watches);
     expect(w.state(tester).model.selected, 2, reason: 'an unknown watch changes nothing');
+  });
+
+  testWidgets('Pause all from the bar (settings.json written by another process) shows in the open window', (tester) async {
+    final w = await openWindow(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await settle(tester);
+    final pause = find.byKey(const ValueKey('settings-pause-all'));
+    await tester.ensureVisible(pause);
+    await settle(tester);
+    expect(tester.widget<Switch>(find.descendant(of: pause, matching: find.byType(Switch))).value, isFalse);
+    final asked = w.systemctl.calls.length;
+    // `maprisma-price-watch-core pause-all on` from the tray: another writer of the same file
+    SettingsStore(w.services.settings.file).set('checks_paused', true);
+    w.state(tester).pollExternal();
+    await settle(tester);
+    expect(tester.widget<Switch>(find.descendant(of: pause, matching: find.byType(Switch))).value, isTrue);
+    expect(find.descendant(of: find.byKey(const ValueKey('settings-next-due')), matching: find.text('Paused')), findsOneWidget);
+    expect(w.systemctl.calls.length, greaterThan(asked), reason: 'the timer state is asked again');
+    // nothing changed: nothing happens
+    final again = w.systemctl.calls.length;
+    w.state(tester).pollExternal();
+    await settle(tester);
+    expect(w.systemctl.calls.length, again);
   });
 
   test('the window reads what another process wrote (the timer\'s run)', () async {

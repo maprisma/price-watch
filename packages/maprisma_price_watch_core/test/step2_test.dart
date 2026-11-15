@@ -234,14 +234,14 @@ void main() {
       final r = await core.runDue();
       expect(r.reports.single.drop!.muted, isTrue);
       final fake = FakeRunner();
-      expect(await notifyDrops(store, r.drops, Notifier(run: fake.call)), 'none');
+      expect(await deliverPending(store, Notifier(run: fake.call), now), 'none');
       expect(fake.calls, isEmpty);
       // the snooze is over: the next drop notifies
       now = now.add(const Duration(days: 1));
       t.answers[shopUrl] = Canned(200, body: guitar('850.00'));
       final r2 = await core.runDue();
       expect(r2.drops.single.muted, isFalse);
-      expect(await notifyDrops(store, r2.drops, Notifier(run: fake.call)), 'tray');
+      expect(await deliverPending(store, Notifier(run: fake.call), now), 'tray');
       expect(store.alert(r2.drops.single.id)!.notified, isTrue);
       // paused
       store.setPaused(w.id, true);
