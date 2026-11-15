@@ -258,10 +258,16 @@ class WatchCard extends StatelessWidget {
                           style: (best == null ? text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant) : text.titleMedium?.copyWith(fontWeight: FontWeight.w700))?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                         ),
                         if (change != null && best != null)
-                          Text(
-                            change == 0 ? tr('no change') : (change < 0 ? '↓ ${money(-change, best.currency)}' : '↑ ${money(change, best.currency)}'),
+                          Row(
                             key: ValueKey('change-${watch.id}'),
-                            style: text.bodySmall?.copyWith(color: change < 0 ? marks.running : (change > 0 ? scheme.error : scheme.onSurfaceVariant), fontWeight: FontWeight.w600),
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (change != 0) Icon(change < 0 ? Icons.arrow_downward : Icons.arrow_upward, size: 14, color: change < 0 ? marks.running : scheme.error),
+                              Text(
+                                change == 0 ? tr('no change') : money(change.abs(), best.currency),
+                                style: text.bodySmall?.copyWith(color: change < 0 ? marks.running : (change > 0 ? scheme.error : scheme.onSurfaceVariant), fontWeight: FontWeight.w600),
+                              ),
+                            ],
                           ),
                       ],
                     ),

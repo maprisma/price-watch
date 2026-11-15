@@ -35,7 +35,8 @@ void main() {
     // best price with its change (the US shop dropped from $219 to $199)
     expect(find.text('€184.26'), findsWidgets);
     expect(find.byKey(const ValueKey('change-1')), findsOneWidget);
-    expect(find.textContaining('↓'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('change-1')), matching: find.byIcon(Icons.arrow_downward)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('change-1')), matching: find.text('€18.52')), findsOneWidget);
     expect(find.byKey(const ValueKey('period-1')), findsOneWidget);
     expect(find.textContaining('Day 11 of 30'), findsOneWidget);
     expect(find.textContaining('Every 6 hours'), findsOneWidget);
