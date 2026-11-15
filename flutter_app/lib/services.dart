@@ -17,8 +17,12 @@ final class PriceServices {
     this.trust,
     this.copyText,
     this.search,
+    this.finder,
     BackgroundControl? background,
   }) : background = background ?? BackgroundControl();
+
+  /// Find shops (null: none, tests of other parts); also the core's, so checks search first.
+  final ShopFinder? finder;
 
   /// Ask AI's search (step 4; null: no Ask AI, tests of other parts).
   final PriceSearch? search;
@@ -65,7 +69,10 @@ final class PriceServices {
       stateDir: where.state,
       debugLog: () => settings.read()['ai_debug_log'] == true,
     )..pruneDebugLog();
+    final finder = ShopFinder(store: store, core: core, ai: search.pagesFor)..aiCancel = search.cancelPages;
+    core.finder = finder;
     return PriceServices(
+      finder: finder,
       store: store,
       core: core,
       settings: settings,
@@ -115,7 +122,95 @@ final class PriceServices {
 final class PriceModel extends ChangeNotifier {
   PriceModel(this.services) {
     services.search?.onChange = _searchChanged;
+    services.finder?.onChange = _findChanged;
     reload();
+  }
+
+  bool _finding = false;
+
+  /// Find shops changed: redraw; when it ended, read everything again (the pages it added).
+  void _findChanged() {
+    final running = services.finder?.job != null;
+    if (_finding && !running) {
+      _finding = false;
+      reload();
+      return;
+    }
+    _finding = running;
+    notifyListeners();
+  }
+
+  /// The running Find shops (null: none); its watch id is 0 for the watch dialog's draft.
+  ShopFindJob? get findJob => services.finder?.job;
+
+  /// Each watch's newest Find shops result (null: never searched).
+  final lastFind = <int, ShopFindResult?>{};
+
+  /// Find shops now for [watchId]: searched under the runner lock, the confirmed pages added and
+  /// then checked. Another run holding the lock: [notice] busy.
+  Future<ShopFindResult?> findShops(int watchId) async {
+    final f = services.finder;
+    if (f == null || f.job != null) return null;
+    checking.add(watchId);
+    notifyListeners();
+    try {
+      final r = await services.core.findShops(watchId);
+      if (r == null) {
+        notice = 'busy';
+        return null;
+      }
+      if (r.check?.drop != null) store.markNotified([r.check!.drop!.id]);
+      return r.result;
+    } finally {
+      checking.remove(watchId);
+      reload();
+    }
+  }
+
+  void cancelFind() => services.finder?.cancel();
+
+  /// "Add" on a page Find shops offered (not confirmed): it joins the watch's pages.
+  void addFoundPage(int watchId, String url, {int? searchId}) {
+    services.finder?.addPage(watchId, url, searchId: searchId);
+    reload();
+  }
+
+  /// A product page pasted in the empty vendor view: a shop page address, added to the watch.
+  /// Returns why not, or null when it was added.
+  String? pastePage(int watchId, String text) {
+    final c = checkCandidateUrl(text.trim(), lists: vendorLists);
+    if (c.url == null) {
+      return switch (c.reject) {
+        'not_https' => tr('Only https:// addresses can be read.'),
+        'search_page' => tr('That is a search page, not a product page.'),
+        _ => tr('That is not the address of a shop page.'),
+      };
+    }
+    final w = store.watch(watchId);
+    if (w == null) return null;
+    if (w.seedUrls.length >= w.sellerLimit) return trf('The watch already has {0} shops (“Shops to check”).', [w.sellerLimit]);
+    store.addFoundPages(watchId, [c.url!], at: now, note: false);
+    reload();
+    return null;
+  }
+
+  /// A vendor card's Remove: the page leaves the watch, with its offer.
+  void removePage(int watchId, String url) {
+    store.removeSeedUrl(watchId, url);
+    reload();
+  }
+
+  /// Vendor lists › Restore the starter shops.
+  void restoreStarter() {
+    store.starterList(restore: true);
+    reload();
+  }
+
+  /// Detects a shop's search page from its home page now (the vendor dialog's Detect).
+  Future<({String? template, String how, String error})> detectSearch(String domain) async {
+    final f = services.finder;
+    if (f == null) return (template: null, how: '', error: 'unavailable');
+    return f.detectTemplate(registrableDomain(domain));
   }
 
   bool _searching = false;
@@ -183,7 +278,7 @@ final class PriceModel extends ChangeNotifier {
   String? notice;
 
   /// A check or an Ask AI search runs (the close button hides then).
-  bool get busy => checking.isNotEmpty || checkingAll || services.search?.job != null;
+  bool get busy => checking.isNotEmpty || checkingAll || services.search?.job != null || services.finder?.job != null;
 
   Watch? get selectedWatch => watches.where((w) => w.id == selected).firstOrNull;
 
@@ -196,9 +291,11 @@ final class PriceModel extends ChangeNotifier {
     paramSets = store.paramSets();
     offers.clear();
     best.clear();
+    lastFind.clear();
     for (final w in watches) {
       offers[w.id] = store.offers(w.id);
       best[w.id] = store.bestPrice(w.id);
+      lastFind[w.id] = services.finder?.lastResult(w.id);
     }
     unread = store.unreadCounts();
     latestDrop.clear();

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
+import 'find_shops_view.dart';
 import 'labels.dart';
 import 'services.dart';
 import 'theme.dart';
@@ -280,7 +281,10 @@ class WatchCard extends StatelessWidget {
     final unread = model.unread[watch.id] ?? 0;
     final drop = model.latestDrop[watch.id];
     final badges = <Widget>[
-      if (checking) Badge2(tr('Checking…'), color: scheme.primary, icon: Icons.sync),
+      if (model.findJob?.watchId == watch.id && watch.id != 0)
+        Badge2(tr('Looking for shops…'), key: ValueKey('finding-${watch.id}'), color: scheme.primary, icon: Icons.travel_explore)
+      else if (checking)
+        Badge2(tr('Checking…'), color: scheme.primary, icon: Icons.sync),
       if (unread > 0)
         Badge2(
           key: ValueKey('unread-${watch.id}'),
@@ -418,6 +422,9 @@ class _VendorColumnState extends State<VendorColumn> {
     });
     final pending = [for (final u in w.seedUrls) if (!offers.any((o) => o.url == u)) u];
     final checking = model.checking.contains(w.id);
+    final job = model.findJob;
+    final finding = job != null && job.watchId == w.id;
+    final found = model.lastFind[w.id];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -437,10 +444,25 @@ class _VendorColumnState extends State<VendorColumn> {
                       ].join(' · '),
                       style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
+                    if (w.shopsFound > 0 && w.shopsFoundAt != null)
+                      Text(
+                        w.shopsFound == 1 ? trf('1 shop found automatically on {0}', [day(w.shopsFoundAt!)]) : trf('{0} shops found automatically on {1}', [w.shopsFound, day(w.shopsFoundAt!)]),
+                        key: ValueKey('shops-found-${w.id}'),
+                        style: text.bodySmall?.copyWith(color: markColors(context).running),
+                      ),
                   ],
                 ),
               ),
               const SizedBox(width: AppSpace.sm),
+              if (w.seedUrls.isNotEmpty) ...[
+                IconButton(
+                  key: const ValueKey('header-find-shops'),
+                  tooltip: tr('Find shops'),
+                  onPressed: job != null || checking || model.checkingAll ? null : () => unawaited(model.findShops(w.id)),
+                  icon: const Icon(Icons.travel_explore),
+                ),
+                const SizedBox(width: AppSpace.xs),
+              ],
               FilledButton.icon(
                 key: const ValueKey('check-now'),
                 onPressed: checking || model.checkingAll ? null : () => unawaited(model.check(w.id)),
@@ -456,10 +478,11 @@ class _VendorColumnState extends State<VendorColumn> {
         ),
         Expanded(
           child: offers.isEmpty && pending.isEmpty
-              ? EmptyState(icon: Icons.link_off, title: tr('No product pages'), text: tr('Add the pages of the shops in the watch’s parameters.'))
+              ? FindShopsView(key: ValueKey('find-${w.id}'), model: model, watch: w)
               : ListView(
                   padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.lg, AppSpace.lg),
                   children: [
+                    if (finding) ...[FindingCard(model: model, job: job), const SizedBox(height: AppSpace.md)],
                     for (final o in offers) ...[
                       VendorCard(
                         key: ValueKey('vendor-${o.url}'),
@@ -484,6 +507,8 @@ class _VendorColumnState extends State<VendorColumn> {
                       ),
                       const SizedBox(height: AppSpace.md),
                     ],
+                    // pages Find shops offered but couldn't confirm
+                    if (found != null && !finding) FindResultSummary(model: model, watch: w, result: found, onlyOffered: true),
                   ],
                 ),
         ),
@@ -577,7 +602,7 @@ class VendorCard extends StatelessWidget {
                     key: ValueKey('vendor-price-${o.url}'),
                     style: (o.status == 'ok' ? text.titleSmall?.copyWith(fontWeight: FontWeight.w700) : muted)?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                   ),
-                  PinButton(model: model, offer: o, onNewList: onNewList),
+                  PinButton(model: model, offer: o, onNewList: onNewList, onRemove: watch.seedUrls.contains(o.url) ? () => model.removePage(watch.id, o.url) : null),
                 ],
               ),
             ),
@@ -660,7 +685,15 @@ class VendorCard extends StatelessWidget {
         rows.add(line(Icons.error_outline, problemText(o.error), color: scheme.error));
     }
     if (o.lastCheckedAt != null) rows.add(Padding(padding: const EdgeInsets.only(bottom: AppSpace.xs), child: Text(trf('Checked {0}', [stamp(o.lastCheckedAt!)]), style: muted)));
-    rows.add(Align(
+    rows.add(_link(context));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+
+  Widget _link(BuildContext context) {
+    final o = offer;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return (Align(
       alignment: Alignment.centerLeft,
       child: InkWell(
         key: ValueKey('vendor-link-${o.url}'),
@@ -671,17 +704,19 @@ class VendorCard extends StatelessWidget {
         ),
       ),
     ));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
   }
 }
 
 /// The pin: puts the shop into a vendor list (or takes it out); the menu has every list and
 /// "New list…".
 class PinButton extends StatelessWidget {
-  const PinButton({super.key, required this.model, required this.offer, required this.onNewList});
+  const PinButton({super.key, required this.model, required this.offer, required this.onNewList, this.onRemove});
   final PriceModel model;
   final Offer offer;
   final Future<void> Function() onNewList;
+
+  /// Takes the page out of the watch (the menu's last item; null: not offered).
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -691,6 +726,10 @@ class PinButton extends StatelessWidget {
       tooltip: tr('Pin to a vendor list'),
       icon: Icon(inLists.isEmpty ? Icons.push_pin_outlined : Icons.push_pin, size: 18, color: inLists.isEmpty ? null : Theme.of(context).colorScheme.primary),
       onSelected: (id) async {
+        if (id == -2) {
+          onRemove?.call();
+          return;
+        }
         if (id == -1) {
           final before = model.vendorLists.map((l) => l.id).toSet();
           await onNewList();
@@ -705,6 +744,14 @@ class PinButton extends StatelessWidget {
           CheckedPopupMenuItem<int>(key: ValueKey('pin-list-${l.id}'), value: l.id, checked: inLists.contains(l.id), child: Text(l.name)),
         if (model.vendorLists.isNotEmpty) const PopupMenuDivider(),
         PopupMenuItem<int>(key: const ValueKey('pin-new-list'), value: -1, child: Text(tr('New list…'))),
+        if (onRemove != null) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<int>(
+            key: ValueKey('vendor-remove-${offer.url}'),
+            value: -2,
+            child: Text(tr('Remove from this watch'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+        ],
       ],
     );
   }

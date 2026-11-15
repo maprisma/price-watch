@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
+import 'find_shops_view.dart' show foundReasonText;
+import 'theme.dart';
 import 'home.dart' show confirmDelete;
 import 'labels.dart';
 import 'services.dart';
@@ -89,6 +91,10 @@ class _WatchDialogState extends State<WatchDialog> {
   bool previewing = false;
   String? error;
 
+  /// Find shops in the dialog: what it found (null: not asked), whether it runs.
+  ShopFindResult? found;
+  bool finding = false;
+
   PriceModel get model => widget.model;
   bool get isNew => widget.watch == null;
 
@@ -107,8 +113,49 @@ class _WatchDialogState extends State<WatchDialog> {
     }
   }
 
+  /// Find shops for the product as typed (nothing is saved): confirmed pages go into the
+  /// product pages field (up to the seller limit), the others are listed with Add.
+  Future<void> _findShops() async {
+    final f = model.services.finder;
+    if (f == null || f.job != null) return;
+    if (title.text.trim().isEmpty) {
+      setState(() => error = tr('The watch needs a name.'));
+      return;
+    }
+    final g = gtin.text.replaceAll(RegExp(r'[\s-]'), '');
+    final w = draft.copyWith(id: widget.watch?.id ?? 0, title: title.text.trim(), seedUrls: _urls, gtin: RegExp(r'^\d{8,14}$').hasMatch(g) ? g : '', model: modelName.text.trim(), variant: variant.text.trim());
+    setState(() {
+      finding = true;
+      error = null;
+      found = null;
+    });
+    try {
+      final r = await f.find(w);
+      if (!mounted) return;
+      setState(() {
+        found = r;
+        for (final p in r.confirmed) {
+          if (_addUrl(p.url)) p.added = true;
+        }
+      });
+    } on StateError {
+      // another Find shops runs
+    } finally {
+      if (mounted) setState(() => finding = false);
+    }
+  }
+
+  /// Puts [url] into the product pages field (once, up to the seller limit).
+  bool _addUrl(String url) {
+    final list = _urls;
+    if (list.contains(url) || list.length >= draft.sellerLimit) return false;
+    urls.text = [...list, url].join('\n');
+    return true;
+  }
+
   @override
   void dispose() {
+    if (finding) model.services.finder?.cancel();
     for (final c in [title, urls, gtin, modelName, variant]) {
       c.dispose();
     }
@@ -234,6 +281,42 @@ class _WatchDialogState extends State<WatchDialog> {
                   : OutlinedButton.icon(key: const ValueKey('watch-preview'), onPressed: _preview, icon: const Icon(Icons.travel_explore, size: 18), label: Text(tr('Preview'))),
             ),
             for (final p in previews ?? const <Preview>[]) PreviewRow(preview: p),
+            if (model.services.finder != null)
+              SettingsItem(
+                title: tr('Find shops'),
+                description: found == null
+                    ? tr('Looks for the product below in the shops’ own search pages and adds the pages that are surely it.')
+                    : (found!.confirmed.isEmpty ? tr('Nothing confirmed.') : trf('{0} pages added above.', [found!.confirmed.where((p) => p.added).length])),
+                trailing: finding
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                          const SizedBox(width: AppSpace.sm),
+                          TextButton(key: const ValueKey('dialog-find-cancel'), onPressed: model.cancelFind, child: Text(tr('Cancel'))),
+                        ],
+                      )
+                    : OutlinedButton.icon(
+                        key: const ValueKey('dialog-find-shops'),
+                        onPressed: model.findJob != null ? null : _findShops,
+                        icon: const Icon(Icons.travel_explore, size: 18),
+                        label: Text(tr('Find shops')),
+                      ),
+              ),
+            for (final p in found?.offered ?? const <FoundPage>[])
+              SettingsItem(
+                key: ValueKey('dialog-offered-${p.url}'),
+                leading: Icon(Icons.help_outline, size: 20, color: markColors(context).fresh),
+                title: [p.shop, if (p.comparedMinor != null && p.comparedCurrency != null) money(p.comparedMinor!, p.comparedCurrency!)].join(' · '),
+                description: '${p.title}\n${foundReasonText(p.reason)}',
+                trailing: p.added || _urls.contains(p.url)
+                    ? Text(tr('Added'))
+                    : OutlinedButton(
+                        key: ValueKey('dialog-offered-add-${p.url}'),
+                        onPressed: () => setState(() => p.added = _addUrl(p.url)),
+                        child: Text(tr('Add')),
+                      ),
+              ),
           ],
         ),
         SettingsSection(
