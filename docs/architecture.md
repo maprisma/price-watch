@@ -22,7 +22,7 @@ packaging/                           desktop entry, app icon, symbolic icon (cur
 | F12 screenshots (+ note) | `~/Pictures/Maprisma Price Watch/` |
 
 Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `screenshot_key`,
-`sidebar_collapsed`, `watch_column_width` (260–900), `politeness_seconds` (2–60, default 5),
+`sidebar_collapsed`, `vendors_collapsed`, `watch_column_width` (260–900), `politeness_seconds` (2–60, default 5),
 `background_checks` (placeholder, step 2), `window_size`, `window_position`.
 
 ## Core (`packages/maprisma_price_watch_core`)
@@ -78,8 +78,8 @@ the GTK runner (`linux/`, single instance `com.maprisma.PriceWatch`, `--toggle`,
 
 | File | Part |
 |---|---|
-| `home.dart` | Three parts like Maprisma Settings: `PriceSidebar` (collapsible to a 56 px rail, remembered; actions New watch / Check all now; pages Watches, Vendor lists with every list under it and "New list…", Areas, Default parameters; at the bottom the sun/moon Appearance button — tap: Light ↔ Dark, long press: follow the desktop — and Settings), then the page. Ctrl+N, F5, Ctrl+,. |
-| `watches_page.dart` | Watch cards (title, parameters button, best price + change, period progress, interval, next check, area, badges) · a draggable `ColumnDivider` (width saved) · vendor cards of the selected watch (collapsible; shop, pinned lists, compared price, pin menu; picture fetched through the core's fetcher, price + shipping, ECB conversion with its date, delivery, payment claims, availability, flags, "Checked …", the URL as a link → `xdg-open`). |
+| `home.dart` | Three parts like Maprisma Settings: `PriceSidebar` (collapsible to a 56 px rail, remembered; actions New watch / Check all now; pages Watches, Vendor lists with every list under it and "New list…", Areas, Default parameters; at the bottom the sun/moon Appearance button — tap: Light ↔ Dark, long press: follow the desktop — and Settings), then the page. Ctrl+N, F5, Ctrl+,, `]` (vendor column). |
+| `watches_page.dart` | Watch cards (title, parameters button, best price + change, period progress, interval, next check, area, badges) · a draggable `ColumnDivider` (width saved) · vendor cards of the selected watch. The whole vendor column hides with the button in its header or `]` (remembered as `vendors_collapsed`); then the watch column takes the room and a thin strip at the right brings it back; selecting a watch doesn't reopen it. Each vendor card collapses too ( shop, pinned lists, compared price, pin menu; picture fetched through the core's fetcher, price + shipping, ECB conversion with its date, delivery, payment claims, availability, flags, "Checked …", the URL as a link → `xdg-open`). |
 | `watch_dialog.dart` | `WatchDialog` (Start from a parameter set; product pages + Preview; product identity; `ParamsForm`), `ParamsForm` (area, period days or from–to, interval, delivery, payment chips, unknown handling, seller limit, vendor list, drop rule + value, notify, paused), `ParamSetDialog`. |
 | `vendor_lists_page.dart` | Overview, and a list's editor: rename, Prefer/Only, ordered shops (drag), add/edit/remove a shop (name, domains, note, link only), delete with confirmation. |
 | `areas_page.dart`, `params_page.dart`, `settings_page.dart` | Areas; Default parameters (sets, default star); Settings: Language, Appearance, Corners, F12; politeness; background checks (disabled, step 2); the default set; AI → `maprisma-settings --page ai`; About. |

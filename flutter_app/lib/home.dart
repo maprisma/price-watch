@@ -21,7 +21,8 @@ enum Section { watches, vendorLists, areas, params, settings }
 
 /// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
 /// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
-/// Ctrl+N a new watch, F5 checks the selected watch, Ctrl+, the settings.
+/// Ctrl+N a new watch, F5 checks the selected watch, Ctrl+, the settings, ] hides or shows the
+/// vendor column.
 class PriceHome extends StatefulWidget {
   const PriceHome({super.key, required this.model, required this.settings, required this.onSetting});
   final PriceModel model;
@@ -86,6 +87,13 @@ class PriceHomeState extends State<PriceHome> {
     open(Section.vendorLists, list: l.id);
   }
 
+  void _setVendors(bool collapsed) => widget.onSetting('vendors_collapsed', collapsed);
+
+  /// `]`: the vendor column away or back (on the Watches page).
+  void _toggleVendors() {
+    if (section == Section.watches) _setVendors(widget.settings['vendors_collapsed'] != true);
+  }
+
   void _checkSelected() {
     final w = model.selectedWatch;
     if (w != null && !model.checking.contains(w.id)) unawaited(model.check(w.id));
@@ -97,6 +105,8 @@ class PriceHomeState extends State<PriceHome> {
       model: model,
       columnWidth: (widget.settings['watch_column_width'] as int).toDouble(),
       onColumnWidth: (w) => widget.onSetting('watch_column_width', w),
+      vendorsCollapsed: widget.settings['vendors_collapsed'] == true,
+      onVendorsCollapsed: _setVendors,
       onNewWatch: newWatch,
       onNewList: newList,
     ),
@@ -120,6 +130,7 @@ class PriceHomeState extends State<PriceHome> {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): newWatch,
         const SingleActivator(LogicalKeyboardKey.f5): _checkSelected,
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () => open(Section.settings),
+        const CharacterActivator(']'): _toggleVendors,
       },
       child: Focus(
         autofocus: true,

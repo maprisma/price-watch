@@ -13,8 +13,21 @@ import 'watch_dialog.dart';
 /// The watch cards and, beside them, the selected watch's vendor cards; the divider between
 /// the two columns drags (the watch column's width is remembered).
 class WatchesPage extends StatefulWidget {
-  const WatchesPage({super.key, required this.model, required this.columnWidth, required this.onColumnWidth, required this.onNewWatch, required this.onNewList});
+  const WatchesPage({
+    super.key,
+    required this.model,
+    required this.columnWidth,
+    required this.onColumnWidth,
+    required this.onNewWatch,
+    required this.onNewList,
+    this.vendorsCollapsed = false,
+    this.onVendorsCollapsed,
+  });
   final PriceModel model;
+
+  /// The vendor column is hidden: the watch column takes the room, a thin strip brings it back.
+  final bool vendorsCollapsed;
+  final ValueChanged<bool>? onVendorsCollapsed;
   final double columnWidth;
   final ValueChanged<int> onColumnWidth;
   final VoidCallback onNewWatch;
@@ -39,6 +52,15 @@ class _WatchesPageState extends State<WatchesPage> {
         action: FilledButton.icon(key: const ValueKey('empty-new-watch'), onPressed: widget.onNewWatch, icon: const Icon(Icons.add), label: Text(tr('New watch'))),
       );
     }
+    if (widget.vendorsCollapsed) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: KeyedSubtree(key: const ValueKey('watch-column'), child: _watchColumn(context))),
+          VendorStrip(onShow: () => widget.onVendorsCollapsed?.call(false)),
+        ],
+      );
+    }
     return LayoutBuilder(
       builder: (context, box) {
         final maxWidth = (box.maxWidth - 320).clamp(minWatchColumn.toDouble(), maxWatchColumn.toDouble());
@@ -58,7 +80,13 @@ class _WatchesPageState extends State<WatchesPage> {
             Expanded(
               child: model.selectedWatch == null
                   ? EmptyState(icon: Icons.storefront_outlined, title: tr('Pick a watch'), text: tr('Its shops and their prices show here.'))
-                  : VendorColumn(key: ValueKey('vendors-${model.selected}'), model: model, watch: model.selectedWatch!, onNewList: widget.onNewList),
+                  : VendorColumn(
+                      key: ValueKey('vendors-${model.selected}'),
+                      model: model,
+                      watch: model.selectedWatch!,
+                      onNewList: widget.onNewList,
+                      onHide: widget.onVendorsCollapsed == null ? null : () => widget.onVendorsCollapsed!(true),
+                    ),
             ),
           ],
         );
@@ -108,6 +136,38 @@ class _WatchesPageState extends State<WatchesPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The hidden vendor column's edge: a thin strip whose button brings the column back.
+class VendorStrip extends StatelessWidget {
+  const VendorStrip({super.key, required this.onShow});
+  final VoidCallback onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('vendor-strip'),
+      width: 40,
+      margin: const EdgeInsets.fromLTRB(AppSpace.xs, AppSpace.sm, AppSpace.sm, AppSpace.sm),
+      decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: BorderRadius.circular(cornerSizes(context).control)),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onShow,
+          borderRadius: BorderRadius.circular(cornerSizes(context).control),
+          child: Column(
+            children: [
+              const SizedBox(height: AppSpace.xs),
+              IconButton(key: const ValueKey('vendors-show'), tooltip: tr('Show the shops (])'), onPressed: onShow, icon: const Icon(Icons.chevron_left)),
+              const SizedBox(height: AppSpace.sm),
+              Icon(Icons.storefront_outlined, size: 18, color: scheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -303,10 +363,13 @@ class WatchCard extends StatelessWidget {
 
 /// The selected watch's shops: a header with Check now, then one card per shop.
 class VendorColumn extends StatefulWidget {
-  const VendorColumn({super.key, required this.model, required this.watch, required this.onNewList});
+  const VendorColumn({super.key, required this.model, required this.watch, required this.onNewList, this.onHide});
   final PriceModel model;
   final Watch watch;
   final Future<void> Function() onNewList;
+
+  /// Hides the whole column (null: no button).
+  final VoidCallback? onHide;
   @override
   State<VendorColumn> createState() => _VendorColumnState();
 }
@@ -358,6 +421,10 @@ class _VendorColumnState extends State<VendorColumn> {
                 icon: checking ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
                 label: Text(checking ? tr('Checking…') : tr('Check now')),
               ),
+              if (widget.onHide != null) ...[
+                const SizedBox(width: AppSpace.xs),
+                IconButton(key: const ValueKey('vendors-hide'), tooltip: tr('Hide the shops (])'), onPressed: widget.onHide, icon: const Icon(Icons.chevron_right)),
+              ],
             ],
           ),
         ),

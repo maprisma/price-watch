@@ -63,6 +63,11 @@ void main() {
     await saveShot(tester, 'dark-12-parameters-whole');
   });
 
+  testWidgets('shots: vendor column hidden', (tester) async {
+    await openWindow(tester, settings: {'vendors_collapsed': true});
+    await saveShot(tester, 'dark-13-vendors-hidden');
+  });
+
   testWidgets('shots: first start', (tester) async {
     await openWindow(tester, demo: false, size: const Size(1000, 640));
     await saveShot(tester, 'dark-11-first-start');

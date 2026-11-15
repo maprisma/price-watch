@@ -89,6 +89,38 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('watch-column'))).width, minWatchColumn);
   });
 
+  testWidgets('the vendor column hides and comes back (button, strip, ]); remembered', (tester) async {
+    final w = await openWindow(tester);
+    final narrow = tester.getSize(find.byKey(const ValueKey('watch-column'))).width;
+    await tester.tap(find.byKey(const ValueKey('vendors-hide')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('check-now')), findsNothing);
+    expect(find.byKey(const ValueKey('vendor-strip')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const ValueKey('watch-column'))).width, greaterThan(narrow + 400));
+    expect(w.services.settings.read()['vendors_collapsed'], isTrue);
+    // choosing another watch doesn't bring it back
+    await tester.tap(find.text('Capo deluxe'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('vendor-strip')), findsOneWidget);
+    expect(w.state(tester).model.selected, 2);
+    await tester.tap(find.byKey(const ValueKey('vendors-show')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('vendor-https://capo.example/p')), findsOneWidget);
+    expect(w.services.settings.read()['vendors_collapsed'], isFalse);
+    // ] hides and shows
+    await key(tester, LogicalKeyboardKey.bracketRight, character: ']');
+    expect(find.byKey(const ValueKey('vendor-strip')), findsOneWidget);
+    await key(tester, LogicalKeyboardKey.bracketRight, character: ']');
+    expect(find.byKey(const ValueKey('vendor-strip')), findsNothing);
+    expect(find.byKey(const ValueKey('check-now')), findsOneWidget);
+  });
+
+  testWidgets('a hidden vendor column stays hidden at the next start', (tester) async {
+    await openWindow(tester, settings: {'vendors_collapsed': true});
+    expect(find.byKey(const ValueKey('vendor-strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('column-divider')), findsNothing);
+  });
+
   testWidgets('new watch: paste pages, preview, save; it starts from the default set', (tester) async {
     final w = await openWindow(tester);
     w.state(tester).model.makeDefault(2); // Quick look: 7 days, every 3 hours, delivery within 3 days, PayPal
