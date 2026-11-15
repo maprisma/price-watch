@@ -367,6 +367,24 @@ const _migrations = <String>[
   '''
   ALTER TABLE watches ADD COLUMN quick TEXT NOT NULL DEFAULT '';
   ''',
+  // 9 (Codex review of Quick watch): what each sample was judged by (delivery, payment claims,
+  // delivery to the area, an AggregateOffer), so a later change of the watch's parameters judges
+  // that check again from its own evidence; areas made by a prompt (collected when no watch or
+  // set uses them any more); a prompt's results kept for a while (CLI `watch --session <id> --pick`).
+  '''
+  ALTER TABLE samples ADD COLUMN evidence INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE samples ADD COLUMN delivery_max_days INTEGER;
+  ALTER TABLE samples ADD COLUMN payment_methods TEXT;
+  ALTER TABLE samples ADD COLUMN ships INTEGER;
+  ALTER TABLE samples ADD COLUMN aggregate INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE areas ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE quick_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    prompt TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -653,16 +671,37 @@ final class PriceStore {
     }
   }
 
-  Area addArea(Area a) {
+  /// [provisional]: made by a prompt (Quick watch); it goes again when no watch or parameter set
+  /// uses it ([collectProvisionalAreas]), unless the user edits it.
+  Area addArea(Area a, {bool provisional = false}) {
     _checkArea(a);
     final next = (db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM areas').first['n'] as int);
-    db.execute('INSERT INTO areas (name, countries, currency, builtin, position) VALUES (?, ?, ?, 0, ?)', [a.name.trim(), jsonEncode(a.countries), a.currency, next]);
+    db.execute('INSERT INTO areas (name, countries, currency, builtin, position, provisional) VALUES (?, ?, ?, 0, ?, ?)', [a.name.trim(), jsonEncode(a.countries), a.currency, next, provisional ? 1 : 0]);
     return area(db.lastInsertRowId)!;
+  }
+
+  bool areaProvisional(int id) => db.select('SELECT provisional FROM areas WHERE id = ?', [id]).firstOrNull?['provisional'] == 1;
+
+  /// Areas a prompt made that no watch and no parameter set uses any more: removed.
+  int collectProvisionalAreas() {
+    final used = {
+      for (final r in db.select('SELECT DISTINCT area_id FROM watches')) r['area_id'] as int,
+      for (final set in paramSets()) set.areaId,
+    };
+    var gone = 0;
+    for (final r in db.select('SELECT id FROM areas WHERE provisional = 1')) {
+      final id = r['id'] as int;
+      if (used.contains(id) || (db.select('SELECT COUNT(*) AS n FROM areas').first['n'] as int) <= 1) continue;
+      db.execute('DELETE FROM areas WHERE id = ?', [id]);
+      gone++;
+    }
+    return gone;
   }
 
   Area updateArea(Area a) {
     _checkArea(a);
-    db.execute('UPDATE areas SET name = ?, countries = ?, currency = ? WHERE id = ?', [a.name.trim(), jsonEncode(a.countries), a.currency, a.id]);
+    // edited by the user: it is theirs now
+    db.execute('UPDATE areas SET name = ?, countries = ?, currency = ?, provisional = 0 WHERE id = ?', [a.name.trim(), jsonEncode(a.countries), a.currency, a.id]);
     if (db.updatedRows == 0) throw StoreError('not_found', 'area ${a.id}');
     return area(a.id)!;
   }
@@ -984,11 +1023,19 @@ final class PriceStore {
       'interval_minutes, max_delivery_days, payment_methods, unknown_handling, seller_limit, vendor_list_id, drop_rule, '
       'notify, paused, snoozed_until';
 
+  /// A new watch. Its id is never one a deleted watch had (meta `watch_id_high`): work still
+  /// running for a deleted watch (a check, Find shops, Undo's) can never write into a new one.
   Watch addWatch(Watch w, {DateTime? now}) {
     _checkWatch(w);
     final at = stamp(now ?? DateTime.now());
-    db.execute('INSERT INTO watches ($_watchColumns, created_at, updated_at) VALUES (${List.filled(22, '?').join(', ')})', [..._watchValues(w), at, at]);
-    return watch(db.lastInsertRowId)!;
+    return transaction(() {
+      final high = int.tryParse(meta('watch_id_high') ?? '') ?? 0;
+      final max = db.select('SELECT COALESCE(MAX(id), 0) AS m FROM watches').first['m'] as int;
+      final id = (high > max ? high : max) + 1;
+      db.execute('INSERT INTO watches (id, $_watchColumns, created_at, updated_at) VALUES (${List.filled(23, '?').join(', ')})', [id, ..._watchValues(w), at, at]);
+      setMeta('watch_id_high', '$id');
+      return watch(id)!;
+    });
   }
 
   Watch updateWatch(Watch w, {DateTime? now}) {
@@ -1000,10 +1047,12 @@ final class PriceStore {
   }
 
   /// Removes a watch with its offers, samples, runs and events.
-  void removeWatch(int id) {
+  void removeWatch(int id) => transaction(() {
     db.execute('DELETE FROM watches WHERE id = ?', [id]);
     if (db.updatedRows == 0) throw StoreError('not_found', 'watch $id');
-  }
+    // an area a prompt made for watches that are all gone now goes too
+    collectProvisionalAreas();
+  });
 
   /// Adds product pages Find shops confirmed to the watch (each once, up to its seller limit) and
   /// notes how many it found by itself ([auto]); returns the pages added.
@@ -1168,9 +1217,14 @@ final class PriceStore {
 
   int addSample(PriceSample s) {
     db.execute(
-      'INSERT INTO samples (offer_id, watch_id, run_id, at, price_minor, currency, shipping_minor, compared_minor, compared_currency, fx_rate, fx_date, availability, eligible, alertable) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [s.offerId, s.watchId, s.runId, stamp(s.at), s.priceMinor, s.currency, s.shippingMinor, s.comparedMinor, s.comparedCurrency, s.fxRate, s.fxDate, s.availability, s.eligible ? 1 : 0, s.alertable ? 1 : 0],
+      'INSERT INTO samples (offer_id, watch_id, run_id, at, price_minor, currency, shipping_minor, compared_minor, compared_currency, fx_rate, fx_date, availability, eligible, alertable, '
+      'evidence, delivery_max_days, payment_methods, ships, aggregate) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        s.offerId, s.watchId, s.runId, stamp(s.at), s.priceMinor, s.currency, s.shippingMinor, s.comparedMinor, s.comparedCurrency, s.fxRate, s.fxDate, s.availability,
+        s.eligible ? 1 : 0, s.alertable ? 1 : 0, s.evidence ? 1 : 0, s.deliveryMaxDays, s.paymentMethods == null ? null : jsonEncode(s.paymentMethods),
+        s.ships == null ? null : (s.ships! ? 1 : 0), s.aggregate ? 1 : 0,
+      ],
     );
     return db.lastInsertRowId;
   }
@@ -1193,6 +1247,11 @@ final class PriceStore {
         availability: r['availability'] as String?,
         eligible: r['eligible'] == 1,
         alertable: r['alertable'] == 1,
+        evidence: r['evidence'] == 1,
+        deliveryMaxDays: r['delivery_max_days'] as int?,
+        paymentMethods: _stringsOrNull(r['payment_methods']),
+        ships: r['ships'] == null ? null : r['ships'] == 1,
+        aggregate: r['aggregate'] == 1,
       ),
   ];
 
@@ -1613,6 +1672,11 @@ final class PriceStore {
   static List<String> _strings(Object? v) {
     final j = _json(v);
     return j is List ? [for (final e in j) if (e is String) e] : const [];
+  }
+
+  static List<String>? _stringsOrNull(Object? v) {
+    final j = _json(v);
+    return j is List ? [for (final e in j) if (e is String) e] : null;
   }
 
   static Object? _json(Object? v) {

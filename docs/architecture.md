@@ -912,6 +912,54 @@ picked it). So Price Watch still needs no Ask AI action id and writes nothing to
   app is closed are off" with **Turn them on** (Settings › Background checks' systemctl).
 - A Quick watch's header (vendor column) shows its chips.
 
+### Codex review of Quick watch ([codex-review-quick-watch.md](research/codex-review-quick-watch.md))
+
+All 10 findings held and are fixed; each has a regression test in `test/quick_watch_test.dart`
+("Codex review of Quick watch") that fails on fe003ec:
+
+1. **Undo vs. reused ids:** a watch's id is never one a deleted watch had (`addWatch` takes
+   max(meta `watch_id_high`, MAX(id)) + 1 and records it; no table rebuild), so a check or Find
+   shops still running for an undone watch can never write into a new one (it finds its watch
+   gone). Undo also cancels Find shops (and its helper) running for that watch.
+2. **Destination fingerprint:** on Watch the final area is resolved first (the card's chip, or the
+   prompt's new country); the pages read are reused only when they were read for the same
+   countries and currency, else the first check reads them again. A new area is made only when it
+   is the one taken.
+3. **Target currency:** a target keeps the currency it was written in ("under $300") and is
+   converted to the area's at the ECB rate (exponents too); amounts without a currency are the
+   destination area's (the prompt is read again in it: "unter 20000 in Japan" is ¥20,000). No rate:
+   no target, said so ("No target price set").
+4. **Identity per offer:** when confirmed pages show different GTINs, the pages without one stay
+   possible matches (`gtin_unknown`, Include); every confirmed page is checked against the watch's
+   final GTIN/model/variant (`offerFitsIdentity`) before it is copied; a condition changed on the
+   card reads the pages again.
+5. **Name vs. wish:** capital letters never make a name. A name needs a model identifier (letters
+   and digits) or a known brand (`quickBrands`, a small built-in list) followed by a distinguishing
+   word (not a generic noun, no preference word); else a wish ("Klassische Gitarre unter 900 €" →
+   wish with the budget chip).
+6. **Request words:** "I am looking for / ich suche / je cherche / estoy buscando / vorrei / ik ben
+   op zoek naar / szukam …" are dropped before the identity (step 4's lead phrases, extended); a
+   model identifier beats preference words ("a good Sony WH-1000XM5" → Sony / WH-1000XM5).
+7. **Destinations:** only with destination words ("in/nach/to/into/delivered to/en/em/na/w/do/naar
+   …"), never an origin ("made in Japan", "hergestellt in …" leave the words; "from/aus/de" are no
+   destination cues). Two different destinations: nothing is searched, the user picks one (chips in
+   the window, `--country` in the CLI).
+8. **First shops of an address/EAN:** decided inside the check (`findShops(discovery: true)`):
+   with "any drop" a cheaper shop found then is the baseline (no alert, the batch counts no drop);
+   a target or percent rule it meets alerts as usual.
+9. **Chips judge the stored evidence:** each sample keeps what it was judged by (delivery days,
+   payment claims, delivery to the area, AggregateOffer; schema 9); a chip edit judges the newest
+   check's samples from that, never from the offer as a later check left it.
+10. **Provisional areas:** an area a prompt made is marked (`areas.provisional`) and removed when no
+    watch and no parameter set uses it any more (after any deletion, Undo included); editing it
+    makes it the user's.
+
+Notes: any other scheme (`ftp://`, `javascript:` …) is refused as an address, never read as words;
+the CLI keeps a prompt's result (`quick_results`, newest 20) and `watch --session <id> --pick <n> |
+--yes` makes the watch from it without searching again. Schema 9: `samples.evidence`,
+`delivery_max_days`, `payment_methods`, `ships`, `aggregate`; `areas.provisional`; `quick_results`
+(1–8 untouched).
+
 ### Bar
 
 The tray menu: **New watch…** (`maprisma-price-watch --focus-prompt`, id 7, after Open Price
@@ -920,14 +968,16 @@ Watch). The COSMIC applet stays minimal (a click toggles).
 ### CLI
 
 ```
-maprisma-price-watch-core watch "<prompt>" [--yes | --pick <n>] [--json] [--no-ai]
+maprisma-price-watch-core watch "<prompt>" [--country XX] [--json] [--no-ai]
+maprisma-price-watch-core watch --session <id> (--pick <n> | --yes) [--json]
 ```
 
 Prints how the prompt was read, the parameters (the prompt's in brackets, × where they differ from
 the set), the AI's part, Find shops' shops, the Ready product / choices / products with their
-pages and possible matches. It **makes nothing** for a name or a wish unless `--yes` (the Ready
-product) or `--pick <n>` (one of them); an address or an EAN is watched at once (their own exact
-input), its background search awaited.
+pages and possible matches. It **makes nothing** for a name or a wish: the result is kept as a
+session, and `watch --session <id> --yes` (the Ready product) or `--pick <n>` makes the watch from
+exactly what was shown, without searching again. An address or an EAN is watched at once (their
+own exact input), its background search awaited.
 
 ### Tests
 

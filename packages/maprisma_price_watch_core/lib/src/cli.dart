@@ -22,8 +22,9 @@
 ///   ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]   (Ask AI: discovery + page checks)
 ///   sessions list | show <id> | delete <id>
 ///   find-shops <watch-id> [--json] [--no-ai]   (shops' own search pages, + the helper's web search when allowed)
-///   watch "<prompt>" [--yes | --pick <n>] [--json] [--no-ai]   (Quick watch: one prompt → a watch;
-///         an address or an EAN is watched at once, a name or a wish only with --yes / --pick)
+///   watch "<prompt>" [--country XX] [--json] [--no-ai]   (Quick watch: one prompt → a watch; an
+///         address or an EAN is watched at once; a name or a wish is kept as a session)
+///   watch --session <id> (--pick <n> | --yes) [--json]   (watch one product of that session)
 ///   vendors search-url <domain> [--detect | --set <template>|'']
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
@@ -485,32 +486,46 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       }
     case 'watch':
       final prompt = w.skip(1).join(' ').trim();
-      if (prompt.isEmpty) throw UsageError('watch "<prompt>" [--yes | --pick <n>] [--json] [--no-ai]');
+      const usage = 'watch "<prompt>" [--country XX] [--json] [--no-ai] | watch --session <id> (--pick <n> | --yes) [--json]';
+      if (prompt.isEmpty && !a.has('session')) throw UsageError(usage);
       final f = core.finder!;
       if (a.has('no-ai')) f.ai = null;
       final quick = QuickWatch(store: store, core: core, finder: f, search: a.has('no-ai') ? null : ctx.search, clock: ctx.clock);
-      final r = await quick.run(prompt);
-      // a name or a wish becomes a watch only by the user's own word: --yes (the Ready product)
-      // or --pick <n> (one of the choices)
-      QuickCandidate? chosen;
-      if (a.has('pick')) {
-        final n = intArg(a.one('pick'), '--pick');
-        if (n < 1 || n > r.candidates.length) throw UsageError('--pick 1…${r.candidates.length}');
-        chosen = r.candidates[n - 1];
-      } else if (a.has('yes') && r.view == 'ready') {
-        chosen = r.candidates.firstOrNull;
-      }
-      if (chosen != null && chosen.watchId == null && r.status == 'done') {
-        r.createdWatchId = await quick.createWatch(r, chosen, include: {for (final p in chosen.possible) if (r.input.kind == QuickKind.url) p.url});
+      // a name or a wish becomes a watch only by the user's own word on a result they saw:
+      // `--session <id>` (what an earlier `watch` printed, never searched again) with --pick
+      // <n> or --yes (its Ready product)
+      QuickResult r;
+      int? sessionId;
+      if (a.has('session')) {
+        sessionId = intArg(a.one('session'), '--session');
+        r = quick.loadResult(sessionId) ?? (throw StoreError('not_found', 'session $sessionId'));
+        QuickCandidate? chosen;
+        if (a.has('pick')) {
+          final n = intArg(a.one('pick'), '--pick');
+          if (n < 1 || n > r.candidates.length) throw UsageError('--pick 1…${r.candidates.length}');
+          chosen = r.candidates[n - 1];
+        } else if (a.has('yes') && r.view == 'ready') {
+          chosen = r.candidates.firstOrNull;
+        } else {
+          throw UsageError(usage);
+        }
+        if (chosen != null && chosen.watchId == null) {
+          r.createdWatchId = await quick.createWatch(r, chosen, include: {for (final p in chosen.possible) if (r.input.kind == QuickKind.url) p.url});
+        }
+      } else {
+        final country = a.one('country')?.toUpperCase();
+        if (country != null && !quickCountries.containsKey(country) && country != 'EU') throw UsageError('--country ${quickCountries.keys.join('|')}|EU');
+        r = await quick.run(prompt, country: country);
+        sessionId = r.candidates.isEmpty || r.createdWatchId != null ? null : quick.saveResult(r);
       }
       // the background search of a watch made from an address or an EAN finishes before we end
       for (final b in quick.background.values.toList()) {
         await b;
       }
       if (a.has('json')) {
-        return {'quick': r.toJson(), if (r.createdWatchId != null) 'watch': store.watch(r.createdWatchId!)?.toJson()};
+        return {'quick': r.toJson(), 'session': sessionId, if (r.createdWatchId != null) 'watch': store.watch(r.createdWatchId!)?.toJson()};
       }
-      return {'__text': quickText(r, store), '__exit': r.status == 'failed' ? 1 : 0};
+      return {'__text': quickText(r, store, session: sessionId), '__exit': r.status == 'failed' ? 1 : 0};
     case 'find-shops':
       final watchId = id(1, 'watch id');
       final f = core.finder!;
@@ -662,7 +677,7 @@ String findText(ShopFindResult r, Watch? w) {
 }
 
 /// A Quick watch's result as lines of text (`watch` without --json).
-String quickText(QuickResult r, PriceStore store) {
+String quickText(QuickResult r, PriceStore store, {int? session}) {
   final b = StringBuffer();
   final i = r.input;
   b.writeln('Quick watch: ${i.prompt}');
@@ -691,7 +706,7 @@ String quickText(QuickResult r, PriceStore store) {
 
   final fields = [...r.made, for (final f in quickFields) if (!r.made.contains(f) && f != 'condition') f];
   b.writeln('Parameters: ${fields.map(chip).join(' · ')}   ([…] from the prompt, × goes back to the set’s value; the rest from "${r.set?.name ?? 'the default set'}")');
-  if (r.suggestedTarget != null) b.writeln('Budget: under ${formatMoney(r.suggestedTarget!, i.params.underCurrency ?? r.area.currency)} (a search budget, no target; --pick with "Set target" in the window)');
+  if (r.suggestedTarget != null) b.writeln('Budget: under ${formatMoney(r.suggestedTarget!, r.area.currency)} (a search budget, no target; --pick with "Set target" in the window)');
   final ai = switch (r.aiReason) {
     '' => 'used (web search)',
     'not_needed' => 'not needed',
@@ -707,6 +722,7 @@ String quickText(QuickResult r, PriceStore store) {
     b.writeln('Find shops: ${f.shops.length} shops (${f.shops.where((s) => s.status == 'found').length} found, ${f.shops.where((s) => s.status == 'robots').length} skipped by robots.txt, ${f.shops.where((s) => s.status == 'link_only').length} link only) · ${f.status}');
   }
   if (r.status == 'failed') b.writeln('Failed: ${r.message}');
+  if (r.message == 'no_rate_target') b.writeln('The target price could not be converted to ${r.area.currency} (no exchange rate): no target set.');
   final view = switch (r.view) { 'ready' => 'Ready', 'choices' => 'Choose one', 'wish' => 'Products', 'created' => 'Watching', _ => r.view };
   var n = 0;
   for (final c in r.candidates) {
@@ -743,10 +759,12 @@ String quickText(QuickResult r, PriceStore store) {
   if (id != null) {
     final w = store.watch(id);
     b.writeln('Watching ${w?.title ?? id} (watch $id) · ${(w?.seedUrls.length ?? 0) == 1 ? '1 shop' : '${w?.seedUrls.length ?? 0} shops'}${w?.lastCheckAt == null ? '' : ' · checked now'}. Undo: maprisma-price-watch-core watches remove $id');
-  } else if (r.view == 'ready' && r.status == 'done') {
-    b.writeln('Nothing was created: run it again with --yes to watch it.');
-  } else if ((r.view == 'choices' || r.view == 'wish') && r.candidates.isNotEmpty) {
-    b.writeln('Nothing was created: run it again with --pick <n> to watch one of them.');
+  } else if (r.status == 'ask') {
+    b.writeln('Several destinations: which one? Run it again with --country ${r.countryChoices.join(' or --country ')}.');
+  } else if (r.view == 'ready' && r.status == 'done' && session != null) {
+    b.writeln('Nothing was created. Watch it: maprisma-price-watch-core watch --session $session --yes');
+  } else if ((r.view == 'choices' || r.view == 'wish') && r.candidates.isNotEmpty && session != null) {
+    b.writeln('Nothing was created. Watch one: maprisma-price-watch-core watch --session $session --pick <n>');
   }
   return b.toString();
 }

@@ -409,16 +409,197 @@ void main() {
     expect(text, contains('[pay with paypal ×]'));
     expect(text, contains('[alert below €1,100.00 ×]'));
     expect(text, contains('Ready: Cordoba C9 Crossover'));
-    expect(text, contains('Nothing was created: run it again with --yes'));
+    expect(text, matches(RegExp(r'Nothing was created\. Watch it: maprisma-price-watch-core watch --session \d+ --yes')));
     final (_, list0) = await run(['watches', 'list']);
     expect((jsonDecode(list0) as Map)['watches'], isEmpty);
-    final (yesCode, yes) = await run(['watch', 'Cordoba C9 Crossover mit PayPal', '--yes', '--json']);
+    final (_, shown) = await run(['watch', 'Cordoba C9 Crossover mit PayPal', '--json']);
+    final session = (jsonDecode(shown) as Map)['session'] as int;
+    // the session's product is watched as it was shown: nothing is searched again
+    int pages() => w.transport.urls.where((u) => u.contains('/s?q=') || u.contains('/p/')).length;
+    final requests = pages();
+    final (yesCode, yes) = await run(['watch', '--session', '$session', '--yes', '--json']);
     expect(yesCode, 0, reason: yes);
+    expect(pages(), requests, reason: 'no new search, no second fetch (only the shops\' evidence is looked up)');
     final j = jsonDecode(yes) as Map;
     expect((j['watch'] as Map)['payment_methods'], ['paypal']);
     expect(((j['quick'] as Map)['candidates'] as List).first['shops'], 2);
     // an address is watched without --yes
     final (_, url) = await run(['watch', 'https://u.example/item/77', '--json']);
     expect(((jsonDecode(url) as Map)['quick'] as Map)['created_watch_id'], isNotNull);
+  });
+
+  group('Codex review of Quick watch', () {
+    test('1: a watch id is never used again; Undo stops the work still running for it', () async {
+      final w = World();
+      addTearDown(w.close);
+      final a = w.store.addWatch(Watch(title: 'A', areaId: 1));
+      w.store.removeWatch(a.id);
+      expect(w.store.addWatch(Watch(title: 'B', areaId: 1)).id, greaterThan(a.id));
+      final r = await w.quick.run('https://u.example/item/77');
+      final id = r.createdWatchId!;
+      final job = w.finder.job;
+      final running = w.quick.background[id];
+      expect(job?.watchId, id, reason: 'Find shops runs in the background');
+      w.quick.undo(id);
+      expect(job!.cancelled, isTrue);
+      await running;
+      final next = await w.quick.run('https://u.example/item/77');
+      expect(next.createdWatchId, greaterThan(id));
+      await w.quick.background[next.createdWatchId];
+      expect(w.store.offers(next.createdWatchId!).every((o) => o.watchId == next.createdWatchId), isTrue);
+    });
+
+    test('2: another destination chosen on the card: the pages are read again for it', () async {
+      final w = World();
+      addTearDown(w.close);
+      final r = await w.quick.run('Cordoba C9 Crossover in Österreich');
+      expect([r.area.id, r.area.countries], [0, ['AT']]);
+      r.setDraft('area', 1);
+      final before = w.fetched('https://a.example/p/cordoba-c9-crossover-natural');
+      final id = await w.quick.createWatch(r, r.ready!);
+      expect(w.store.watch(id)!.areaId, 1);
+      expect(w.fetched('https://a.example/p/cordoba-c9-crossover-natural'), before + 1, reason: 'read for Germany, not copied from Austria');
+      expect(w.store.areas().any((a) => a.name == 'Austria'), isFalse, reason: 'no area made for a destination not taken');
+    });
+
+    test('3: a target keeps its currency (converted at the ECB rate); amounts without one are the area’s', () async {
+      final w = World();
+      addTearDown(w.close);
+      final fx = (await w.core.rates())!;
+      final usd = await w.quick.run('Sony WH-1000XM5 under \$300');
+      expect(usd.draft.dropRule, DropRule.below(fx.convert(30000, 'USD', 'EUR')!));
+      expect(usd.draft.dropRule.value, isNot(30000));
+      final yen = await w.quick.run('Yamaha C40 unter 20000 in Japan');
+      expect([yen.area.currency, yen.draft.dropRule], ['JPY', const DropRule.below(20000)]);
+    });
+
+    test('4: GTIN-less pages of a GTIN split stay possible; offers are checked against the final identity; a changed condition reads again', () async {
+      final w = World(variants: true);
+      addTearDown(w.close);
+      final r = await w.quick.run('Cordoba C9 Crossover');
+      final natural = r.candidates.firstWhere((c) => c.gtin == g1);
+      expect([for (final p in natural.confirmed) p.url], ['https://a.example/p/cordoba-c9-crossover-natural']);
+      expect(natural.possible.map((p) => (p.url, p.reason)), contains(('https://b.example/p/cordoba-c9-crossover', 'gtin_unknown')));
+      final other = Offer(watchId: 0, url: 'x', domain: 'x', gtin: g2, title: 'Cordoba C9 Crossover Cutaway', status: 'ok');
+      expect(offerFitsIdentity(other, Watch(title: 't', areaId: 1, gtin: g1, model: 'C9 Crossover')), isFalse);
+      expect(offerFitsIdentity(other, Watch(title: 't', areaId: 1, gtin: g2, model: 'C9 Crossover')), isTrue);
+      expect(offerFitsIdentity(Offer(watchId: 0, url: 'x', domain: 'x', title: 'Cordoba C5', status: 'ok'), Watch(title: 't', areaId: 1, gtin: g1, model: 'C9 Crossover')), isFalse);
+      r.setDraft('condition', 'used');
+      final before = w.fetched('https://a.example/p/cordoba-c9-crossover-natural');
+      await w.quick.createWatch(r, natural);
+      expect(w.fetched('https://a.example/p/cordoba-c9-crossover-natural'), before + 1, reason: 'read for the used condition');
+    });
+
+    test('5: capital letters never make a name; a known brand with a model name does', () {
+      final k = classifyPrompt('Klassische Gitarre unter 900 €');
+      expect([k.kind, k.params.dropRule, k.params.underMinor], [QuickKind.wish, null, 90000]);
+      expect(classifyPrompt('Fender Stratocaster').kind, QuickKind.name);
+      expect(classifyPrompt('Fender Stratocaster').brand, 'Fender');
+      expect(classifyPrompt('Yamaha guitar').kind, QuickKind.wish);
+    });
+
+    test('6: request words are dropped before the identity; a model beats preference words', () {
+      final s = classifyPrompt('a good Sony WH-1000XM5 under 300 €');
+      expect([s.kind, s.brand, s.model, s.rest, s.params.dropRule], [QuickKind.name, 'Sony', 'WH-1000XM5', 'Sony WH-1000XM5', const DropRule.below(30000)]);
+      for (final (text, brand, model) in [
+        ('I am looking for the Cordoba C9', 'Cordoba', 'C9'),
+        ('ich suche eine Cordoba C9 Crossover', 'Cordoba', 'C9 Crossover'),
+        ('je cherche une Yamaha C40', 'Yamaha', 'C40'),
+        ('estoy buscando una Yamaha C40', 'Yamaha', 'C40'),
+        ('vorrei una Yamaha C40', 'Yamaha', 'C40'),
+        ('ik ben op zoek naar een Yamaha C40', 'Yamaha', 'C40'),
+        ('szukam Yamaha C40', 'Yamaha', 'C40'),
+      ]) {
+        final q = classifyPrompt(text);
+        expect([q.kind, q.brand, q.model], [QuickKind.name, brand, model], reason: text);
+      }
+    });
+
+    test('7: a destination only with its words, never an origin; two destinations: the user picks', () async {
+      final made = classifyPrompt('Fender American Professional II made in Japan');
+      expect([made.params.country, made.rest], [null, 'Fender American Professional II']);
+      expect(classifyPrompt('guitar from Germany delivered in Austria').params.country, 'AT');
+      expect(classifyPrompt('Yamaha C40 nach Österreich').params.country, 'AT');
+      expect(classifyPrompt('Yamaha C40 Austria edition').params.country, isNull);
+      final two = classifyPrompt('Yamaha C40 in Österreich oder in Deutschland');
+      expect([two.params.country, two.params.countryChoices.toSet()], [null, {'AT', 'DE'}]);
+      final w = World();
+      addTearDown(w.close);
+      final r = await w.quick.run('Cordoba C9 Crossover in Österreich oder in Deutschland');
+      expect([r.status, r.message, r.countryChoices.toSet()], ['ask', 'country_conflict', {'AT', 'DE'}]);
+      expect(w.transport.requests, isEmpty, reason: 'nothing searched before the user picks');
+      final picked = await w.quick.run('Cordoba C9 Crossover in Österreich oder in Deutschland', country: 'DE');
+      expect([picked.status, picked.area.id], ['done', 1]);
+    });
+
+    test('8: the first shops of an address: "any drop" is the baseline, a target they meet alerts; the batch agrees', () async {
+      final w = World();
+      addTearDown(w.close);
+      final any = await w.quick.run('https://u.example/item/77');
+      await w.quick.background[any.createdWatchId];
+      expect(w.store.alerts(watchId: any.createdWatchId), isEmpty);
+      Map<String, Object?> lastRun(int id) => w.store.runs(watchId: id).first;
+      expect(w.store.batch(lastRun(any.createdWatchId!)['batch_id'] as int)!.drops, 0);
+      w.quick.undo(any.createdWatchId!);
+      final target = await w.quick.run('https://u.example/item/77 unter 900 €');
+      final id = target.createdWatchId!;
+      expect(w.store.watch(id)!.dropRule, const DropRule.below(90000));
+      await w.quick.background[id];
+      expect(w.store.bestPrice(id)!.minor, 89900);
+      final alerts = w.store.alerts(watchId: id);
+      expect([alerts.length, alerts.single.newMinor], [1, 89900], reason: 'the target is met');
+      expect(w.store.batch(lastRun(id)['batch_id'] as int)!.drops, 1);
+    });
+
+    test('9: a chip judges the check again from what its samples kept, not from later offers', () async {
+      final w = World();
+      addTearDown(w.close);
+      final r = await w.quick.run('Cordoba C9 Crossover innerhalb von 3 Tagen');
+      final id = await w.quick.createWatch(r, r.ready!);
+      expect(w.store.bestPrice(id)!.minor, 89900, reason: 'b delivers in 5 days');
+      // a later check that found no price changed b's offer, without samples of its own
+      w.store.db.execute("UPDATE offers SET delivery_max_days = 2 WHERE watch_id = ? AND url LIKE 'https://b.example/%'", [id]);
+      w.quick.setField(id, 'delivery', 4);
+      expect(w.store.bestPrice(id)!.minor, 89900, reason: 'the sample said 5 days');
+      w.quick.setField(id, 'delivery', null);
+      expect(w.store.bestPrice(id)!.minor, 87900);
+    });
+
+    test('10: an area a prompt made goes when the last watch using it goes', () async {
+      final w = World();
+      addTearDown(w.close);
+      final a = await w.quick.run('$g1 in Österreich');
+      await w.quick.background[a.createdWatchId];
+      final b = await w.quick.run('https://u.example/item/77 in Österreich');
+      await w.quick.background[b.createdWatchId];
+      final austria = w.store.watch(b.createdWatchId!)!.areaId;
+      expect(w.store.watch(a.createdWatchId!)!.areaId, austria);
+      w.quick.undo(a.createdWatchId!);
+      expect(w.store.area(austria), isNotNull, reason: 'B still uses it');
+      w.quick.undo(b.createdWatchId!);
+      expect(w.store.area(austria), isNull);
+      // one the user edited is theirs and stays
+      final c = await w.quick.run('$g1 in Österreich');
+      await w.quick.background[c.createdWatchId];
+      final at = w.store.area(w.store.watch(c.createdWatchId!)!.areaId)!;
+      w.store.updateArea(at.copyWith(name: 'Österreich'));
+      w.store.removeWatch(c.createdWatchId!);
+      expect(w.store.area(at.id), isNotNull);
+    });
+
+    test('notes: other schemes are refused as addresses; a kept session can be picked from without searching again', () async {
+      expect([classifyPrompt('ftp://shop.example/p/1').urlReject, classifyPrompt('javascript:alert(1)').kind, classifyPrompt('javascript:alert(1)').urlReject], ['not_https', QuickKind.url, 'bad_url']);
+      final w = World(variants: true);
+      addTearDown(w.close);
+      final r = await w.quick.run('Cordoba C9 Crossover mit PayPal');
+      final session = w.quick.saveResult(r);
+      final kept = w.quick.loadResult(session)!;
+      expect([kept.view, kept.candidates.length, kept.made], [r.view, r.candidates.length, ['payment']]);
+      expect(kept.candidates[1].confirmed.map((p) => p.url), r.candidates[1].confirmed.map((p) => p.url));
+      final requests = w.transport.requests.length;
+      final id = await w.quick.createWatch(kept, kept.candidates[1]);
+      expect(w.transport.requests.length, requests);
+      expect(w.store.watch(id)!.gtin, kept.candidates[1].gtin);
+    });
   });
 }

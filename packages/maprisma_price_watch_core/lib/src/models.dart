@@ -553,8 +553,22 @@ final class PriceSample {
     this.availability,
     this.eligible = true,
     this.alertable = false,
+    this.evidence = false,
+    this.deliveryMaxDays,
+    this.paymentMethods,
+    this.ships,
+    this.aggregate = false,
   });
   final int id, offerId, watchId;
+
+  /// What it was judged by is kept with it ([deliveryMaxDays], [paymentMethods], [ships],
+  /// [aggregate]; schema 9): a change of the watch's parameters judges it again from this, never
+  /// from the offer as it is later. False for samples from before.
+  final bool evidence;
+  final int? deliveryMaxDays;
+  final List<String>? paymentMethods;
+  final bool? ships;
+  final bool aggregate;
 
   /// Met the watch's constraints (delivery, payment, condition, stock) at that check.
   final bool eligible;

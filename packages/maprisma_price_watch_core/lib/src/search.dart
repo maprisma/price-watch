@@ -221,6 +221,14 @@ const _leadPhrases = [
   'ich suche nach', 'ich suche', 'suche nach', 'suche', 'such mir', 'such', 'finde mir', 'finde', 'zeig mir', 'ich brauche', 'ich möchte', 'bitte',
   'je cherche', 'cherche', 'trouve-moi', 'busco', 'buscar', 'cerco', 'sto cercando', 'trovami', 'procuro', 'estou procurando',
   'ik zoek', 'zoek', 'szukam', 'znajdź',
+  "i'd like", 'i would like', 'i am searching for', "i'm searching for", 'can you find', 'please find',
+  'ich hätte gern', 'ich hätte gerne', 'ich will', 'ich würde gern', 'ich suche nach einem', 'gesucht',
+  'je voudrais', 'je veux', 'je recherche', 'recherche',
+  'quiero', 'me gustaría', 'estoy buscando', 'necesito',
+  'vorrei', 'voglio', 'mi serve', 'cerco un', 'sto cercando un',
+  'eu quero', 'quero', 'gostaria de', 'preciso de',
+  'ik wil', 'ik zou graag', 'ik ben op zoek naar', 'op zoek naar',
+  'chcę', 'chciałbym', 'chciałabym', 'potrzebuję', 'szukam czegoś',
 ];
 const _articles = ['a', 'an', 'the', 'some', 'ein', 'eine', 'einen', 'einem', 'einer', 'un', 'une', 'des', 'le', 'la', 'uno', 'una', 'unos', 'unas', 'il', 'lo', 'um', 'uma', 'een', 'het'];
 const _trailing = ['for', 'für', 'pour', 'por', 'para', 'per', 'voor', 'za', 'at', 'with', 'mit', 'in', 'à', 'a', 'of', 'von'];
@@ -259,7 +267,10 @@ String _cut(String s, int start, int end) => '${s.substring(0, start)} ${s.subst
 /// 1000 €", "unter 500", "between 300 and 500"), a country it names (the area then), new/used,
 /// and what is left as the category. A number without a currency or a word like "around" is no
 /// budget ("a 12 string guitar").
-SearchConstraints readRequest(String request, {required Area area, List<Area> areas = const [], int? vendorListId}) {
+///
+/// [countries] false: country words are left in the words (Quick watch reads destinations itself
+/// and leaves origins such as "made in Japan" with the product).
+SearchConstraints readRequest(String request, {required Area area, List<Area> areas = const [], int? vendorListId, bool countries = true}) {
   var text = ' ${request.replaceAll(RegExp(r'\s+'), ' ').trim()} ';
   var chosen = area;
   var condition = 'new';
@@ -308,7 +319,7 @@ SearchConstraints readRequest(String request, {required Area area, List<Area> ar
 
   // a country it names ("in Germany", "in Deutschland")
   final lower = text.toLowerCase();
-  for (final e in (_countryWords.entries.toList()..sort((a, b) => b.key.length.compareTo(a.key.length)))) {
+  for (final e in (countries ? (_countryWords.entries.toList()..sort((a, b) => b.key.length.compareTo(a.key.length))) : const <MapEntry<String, String>>[])) {
     final m = RegExp('(?<![\\p{L}])(?:(?:in|nach|en|na|w|aus|from|de|da|uit|z)\\s+)?(?:the\\s+)?${RegExp.escape(e.key)}(?![\\p{L}])', unicode: true).firstMatch(lower);
     if (m == null) continue;
     final found = areaFor(e.value, areas);

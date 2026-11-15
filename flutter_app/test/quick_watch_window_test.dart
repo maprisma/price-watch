@@ -262,4 +262,18 @@ void main() {
     expect(find.byKey(const ValueKey('no-watches')), findsNothing);
     expect(find.byKey(const ValueKey('quick-created')), findsOneWidget);
   });
+
+  testWidgets('two destinations named: the user picks one, then it is searched', (tester) async {
+    final w = await openWindow(tester, webSearch: false);
+    await quickShops(tester, w);
+    final before = w.transport.requests.length;
+    await prompt(tester, w, 'Cordoba C9 Crossover in Österreich oder in Deutschland');
+    expect(find.byKey(const ValueKey('quick-ask-country')), findsOneWidget);
+    expect(w.transport.requests.length, before, reason: 'nothing searched yet');
+    await tester.tap(find.byKey(const ValueKey('quick-country-DE')));
+    await tester.pump();
+    await quickDone(tester, w);
+    expect(find.byKey(const ValueKey('quick-ready')), findsOneWidget);
+    expect(w.state(tester).model.quickResult!.area.id, 1);
+  });
 }

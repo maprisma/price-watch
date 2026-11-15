@@ -348,7 +348,7 @@ final class PriceWatchCore {
   }
 
   /// [runWatches] with the runner lock already held.
-  Future<RunSummary> _runLocked(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still, Map<String, Offer> prefetched = const {}}) async {
+  Future<RunSummary> _runLocked(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still, Map<String, Offer> prefetched = const {}, bool discovery = false}) async {
     {
       final ids = pick();
       if (ids.isEmpty) return RunSummary(status: 'empty');
@@ -373,7 +373,7 @@ final class PriceWatchCore {
           if (!still(w, _clock())) continue;
           onWatch?.call(id);
           try {
-            reports.add(await _check(w, trigger, batchId, prefetched: prefetched));
+            reports.add(await _check(w, trigger, batchId, prefetched: prefetched, discovery: discovery));
           } on Object catch (e) {
             // the run row is closed as failed by _check; the batch goes on
             reports.add(CheckReport(watchId: id, status: 'failed', error: '$e'));
@@ -411,7 +411,11 @@ final class PriceWatchCore {
   ///
   /// [reuse]: the check takes the offers Find shops just read on the pages it added instead of
   /// fetching them again (a Quick watch).
-  Future<({ShopFindResult result, CheckReport? check})?> findShops(int watchId, {String trigger = 'manual', bool thenCheck = true, bool reuse = false, Map<String, Offer> prefetched = const {}}) async {
+  ///
+  /// [discovery]: the watch was made moments ago (a Quick watch) and the shops found now are part
+  /// of its start: with "any drop" a cheaper new shop is no drop (this check is the baseline with
+  /// all the shops); a target or percent rule it meets still alerts.
+  Future<({ShopFindResult result, CheckReport? check})?> findShops(int watchId, {String trigger = 'manual', bool thenCheck = true, bool reuse = false, Map<String, Offer> prefetched = const {}, bool discovery = false}) async {
     final f = finder;
     if (f == null) throw StateError('no shop finder');
     if (store.watch(watchId) == null) throw StoreError('not_found', 'watch $watchId');
@@ -427,7 +431,7 @@ final class PriceWatchCore {
             for (final p in r.pages)
               if (p.added && p.offer != null) p.url: p.offer!,
         };
-        final s = await _runLocked(() => [watchId], trigger: trigger, still: (_, _) => true, prefetched: pre);
+        final s = await _runLocked(() => [watchId], trigger: trigger, still: (_, _) => true, prefetched: pre, discovery: discovery);
         report = s.reports.firstOrNull;
       }
       return (result: r, check: report);
@@ -463,7 +467,7 @@ final class PriceWatchCore {
     return true;
   }
 
-  Future<CheckReport> _check(Watch w, String trigger, int? batchId, {Map<String, Offer> prefetched = const {}}) async {
+  Future<CheckReport> _check(Watch w, String trigger, int? batchId, {Map<String, Offer> prefetched = const {}, bool discovery = false}) async {
     final area = store.area(w.areaId)!;
     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
     final allLists = store.vendorLists();
@@ -544,6 +548,11 @@ final class PriceWatchCore {
               availability: offer.availability,
               eligible: eligibility(offer, w).counted,
               alertable: alertable(offer, w),
+              evidence: true,
+              deliveryMaxDays: offer.deliveryMaxDays,
+              paymentMethods: offer.paymentMethods,
+              ships: offer.ships,
+              aggregate: offer.aggregate,
             ));
             samples++;
           }
@@ -561,7 +570,10 @@ final class PriceWatchCore {
         store.pruneOffers(w.id, w.seedUrls);
         store.setLastCheck(w.id, _clock(), status);
         finish(status, '$samples samples, $failed failed');
-        return status == 'failed' ? null : _drop(current, runId, batchId, fx);
+        // a Quick watch's first shops with "any drop": the baseline, decided here so the run,
+        // the batch and the alerts agree
+        if (status == 'failed' || discovery && current.dropRule.kind == 'any') return null;
+        return _drop(current, runId, batchId, fx);
       });
       finish(status, '$samples samples, $failed failed');
       // the shops' evidence: never lets the check fail

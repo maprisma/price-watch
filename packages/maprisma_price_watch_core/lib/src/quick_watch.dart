@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'domains.dart';
 import 'drops.dart';
@@ -28,6 +29,7 @@ import 'search_service.dart';
 import 'search_store.dart';
 import 'service.dart';
 import 'shop_finder.dart';
+import 'shop_search.dart';
 import 'store.dart';
 
 /// One product page of a [QuickCandidate], as the app read it.
@@ -188,10 +190,91 @@ final class QuickResult {
   /// The watch made at once (an address, an EAN).
   int? createdWatchId;
 
-  /// A wish's "under N": no target by itself; a chip offers it ("Set target ≤ N").
-  int? get suggestedTarget => input.kind == QuickKind.wish ? input.params.underMinor : null;
+  /// A wish's "under N", in the area's currency: no target by itself; a chip offers it ("Set
+  /// target ≤ N"). Null: none, or its currency can't be converted.
+  int? suggestedTarget;
+
+  /// The condition the pages were read for (a changed one reads them again on Watch).
+  String searchCondition = 'new';
+
+  /// [QuickParams.countryChoices] when the prompt named several destinations: the user picks
+  /// one (`run(prompt, country: …)`); nothing was searched.
+  List<String> get countryChoices => input.params.countryChoices;
 
   QuickCandidate? get ready => view == 'ready' || view == 'created' ? candidates.firstOrNull : null;
+
+  /// Everything needed to make a watch from this result later (kept results).
+  Map<String, Object?> persist() => {
+    'prompt': input.prompt,
+    'country': area.countries.length == 1 ? area.countries.first : null,
+    'draft': draft.toJson(),
+    'made': made,
+    'area': {'id': area.id, 'name': area.name, 'countries': area.countries, 'currency': area.currency, 'new': areaNew},
+    'set_id': set?.id,
+    'status': status,
+    'message': message,
+    'view': view,
+    'ai_reason': aiReason,
+    'ai_message': aiMessage,
+    'session_id': sessionId,
+    'suggested_target': suggestedTarget,
+    'search_condition': searchCondition,
+    'find': find?.toJson(),
+    'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
+    'candidates': [
+      for (final c in candidates)
+        {
+          'title': c.title, 'brand': c.brand, 'model': c.model, 'variant': c.variant, 'gtin': c.gtin, 'condition': c.condition,
+          'product_id': c.productId, 'search_terms': c.searchTerms, 'watch_id': c.watchId,
+          'pages': [for (final p in c.pages) p.toJson()],
+        },
+    ],
+  };
+
+  /// A kept result ([persist]) back.
+  static QuickResult restore(Map<String, Object?> j, PriceStore store, {DateTime? now}) {
+    final a = j['area'] is Map ? j['area'] as Map : const {};
+    final area = Area(id: a['id'] as int? ?? 0, name: '${a['name'] ?? ''}', countries: [for (final c in (a['countries'] as List? ?? const [])) '$c'], currency: '${a['currency'] ?? 'EUR'}');
+    final input = classifyPrompt('${j['prompt'] ?? ''}', now: now, currency: area.currency);
+    final dj = Map<String, Object?>.from(j['draft'] is Map ? j['draft'] as Map : const {});
+    final areaId = dj['area_id'] as int? ?? 0;
+    var draft = Watch.fromJson({...dj, 'area_id': areaId > 0 ? areaId : 1}, base: Watch(title: input.rest, areaId: 1));
+    if (areaId <= 0) draft = draft.copyWith(areaId: 0);
+    final setId = j['set_id'] as int?;
+    final r = QuickResult(input: input, draft: draft, made: [for (final m in (j['made'] as List? ?? const [])) '$m'], area: area, areaNew: a['new'] == true, set: setId == null ? null : store.paramSet(setId))
+      ..status = '${j['status'] ?? 'done'}'
+      ..message = '${j['message'] ?? ''}'
+      ..view = '${j['view'] ?? 'none'}'
+      ..aiReason = '${j['ai_reason'] ?? ''}'
+      ..aiMessage = '${j['ai_message'] ?? ''}'
+      ..sessionId = j['session_id'] as int?
+      ..suggestedTarget = j['suggested_target'] as int?
+      ..searchCondition = '${j['search_condition'] ?? 'new'}'
+      ..find = j['find'] is Map ? ShopFindResult.fromJson(j['find'] as Map) : null;
+    for (final l in (j['browser_links'] as List? ?? const [])) {
+      if (l is Map) r.browserLinks.add((name: '${l['name']}', url: '${l['url']}'));
+    }
+    for (final c in (j['candidates'] as List? ?? const [])) {
+      if (c is! Map) continue;
+      r.candidates.add(QuickCandidate(
+        title: '${c['title'] ?? ''}',
+        brand: '${c['brand'] ?? ''}',
+        model: '${c['model'] ?? ''}',
+        variant: '${c['variant'] ?? ''}',
+        gtin: '${c['gtin'] ?? ''}',
+        condition: '${c['condition'] ?? 'new'}',
+        productId: c['product_id'] as int?,
+        searchTerms: [for (final t in (c['search_terms'] as List? ?? const [])) '$t'],
+        watchId: c['watch_id'] as int?,
+        pages: [
+          for (final p in (c['pages'] as List? ?? const []))
+            if (p is Map)
+              QuickPage(url: '${p['url']}', status: '${p['status']}', reason: '${p['reason'] ?? ''}', source: '${p['source'] ?? 'shop'}', shop: '${p['shop'] ?? ''}', offer: offerFromJson(p['offer'] is Map ? p['offer'] as Map : const {})),
+        ],
+      ));
+    }
+    return r;
+  }
 
   Map<String, Object?> toJson() => {
     'input': input.toJson(),
@@ -270,16 +353,60 @@ final class QuickWatch {
 
   /// Reads [prompt] and does what it asks (see the library's comment). An address or an EAN is
   /// made into a watch here (unless [create] is false); everything else waits for [createWatch].
-  Future<QuickResult> run(String prompt, {bool create = true}) async {
+  ///
+  /// [country]: the destination the user picked when the prompt named several.
+  Future<QuickResult> run(String prompt, {bool create = true, String? country}) async {
     if (_job != null) throw StateError('busy');
-    final input = read(prompt);
-    final job = _job = QuickJob(input);
+    var input = read(prompt);
     final set = store.defaultParamSet();
-    final (area, areaNew) = input.params.country == null ? (store.area(set.areaId) ?? store.areas().first, false) : areaForCountry(input.params.country!);
-    final (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, input.params, area: input.params.country == null ? null : area, now: _clock());
-    final r = QuickResult(input: input, draft: draft, made: made, area: area, areaNew: areaNew, set: set);
+    final code = country ?? input.params.country;
+    final (area, areaNew) = code == null ? (store.area(set.areaId) ?? store.areas().first, false) : areaForCountry(code);
+    // amounts without a currency are the destination's: read again in it when it differs
+    final parsedIn = store.area(set.areaId)?.currency ?? 'EUR';
+    if (area.currency != parsedIn) input = classifyPrompt(prompt, now: _clock(), currency: area.currency);
+    final job = _job = QuickJob(input);
+    var params = input.params;
+    final fx = params.dropRule?.kind == 'below' && params.targetCurrency != area.currency || params.underMinor != null && params.underCurrency != area.currency ? await core.rates() : null;
+    int? inArea(int? minor, String? currency) {
+      if (minor == null) return null;
+      if (currency == null || currency == area.currency) return minor;
+      return fx?.convert(minor, currency, area.currency);
+    }
+
+    var targetLost = false;
+    if (params.dropRule?.kind == 'below') {
+      // an explicit currency is kept: converted to the area's at the ECB rate (exponents too)
+      final v = inArea(params.dropRule!.value, params.targetCurrency);
+      targetLost = v == null;
+      params = QuickParams(
+        maxDeliveryDays: params.maxDeliveryDays,
+        paymentMethods: params.paymentMethods,
+        periodDays: params.periodDays,
+        periodTo: params.periodTo,
+        intervalMinutes: params.intervalMinutes,
+        country: params.country,
+        dropRule: v == null ? null : DropRule.below(v),
+        underMinor: params.underMinor,
+        underCurrency: params.underCurrency,
+        targetCurrency: area.currency,
+        condition: params.condition,
+        countryChoices: params.countryChoices,
+      );
+    }
+    final (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, params, area: code == null ? null : area, now: _clock());
+    final r = QuickResult(input: input, draft: draft, made: made, area: area, areaNew: areaNew, set: set)
+      ..searchCondition = draft.condition
+      ..suggestedTarget = input.kind == QuickKind.wish ? inArea(input.params.underMinor, input.params.underCurrency) : null;
+    if (targetLost) r.message = 'no_rate_target';
     _changed();
     try {
+      if (country == null && input.params.countryChoices.isNotEmpty) {
+        // "in Austria … in Germany": which one? nothing is searched before the user says
+        r
+          ..status = 'ask'
+          ..message = 'country_conflict';
+        return r;
+      }
       switch (input.kind) {
         case QuickKind.url:
           await _url(r, job, create: create);
@@ -599,9 +726,13 @@ final class QuickWatch {
       final title = pages.first.offer.title.isNotEmpty ? clipTitle(pages.first.offer.title) : c.title;
       groups[g] = QuickCandidate(title: title, brand: c.brand, model: c.model, gtin: g, condition: c.condition, pages: pages, productId: c.productId);
     }
-    // pages without a GTIN and the possible ones stay with the first (cheapest) group
+    // pages without a GTIN can't say which variant they are: possible matches (with Include)
+    // of the first (cheapest) group, never confirmed; the other possible ones go with it too
     final first = groups.values.toList()..sort((a, b) => (a.best?.offer.comparedMinor ?? 1 << 50).compareTo(b.best?.offer.comparedMinor ?? 1 << 50));
-    first.first.pages.addAll([for (final p in c.pages) if (!p.confirmed || cleanGtin(p.offer.gtin).isEmpty) p]);
+    first.first.pages.addAll([
+      for (final p in c.pages)
+        if (!p.confirmed) p else if (cleanGtin(p.offer.gtin).isEmpty) QuickPage(url: p.url, status: 'possible', reason: 'gtin_unknown', offer: p.offer, source: p.source, shop: p.shop),
+    ]);
     return first;
   }
 
@@ -612,32 +743,32 @@ final class QuickWatch {
   /// wish's "Set target ≤ N". Returns the watch's id.
   Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false}) async {
     if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
-    var area = r.area;
+    // The final destination first: the draft's area (a chip may have changed it), or the new
+    // single-country area the prompt named. The pages read during the search are reused only
+    // when they were read for the same destination (countries and currency).
+    Area area;
     var areaCreated = false;
-    // the Ready card's area chip picked another area: the pages read were for the old one, so the
-    // watch's first check reads them again
-    final moved = area.id != 0 && r.draft.areaId != area.id && store.area(r.draft.areaId) != null;
-    if (moved) area = store.area(r.draft.areaId)!;
-    if (area.id == 0 && r.draft.areaId == r.set?.areaId && !r.made.contains('area') && store.area(r.draft.areaId) != null) {
-      // the country chip was taken away: the set's area
-      area = store.area(r.draft.areaId)!;
-    }
-    if (area.id == 0) {
-      final again = areaForCountry(area.countries.first);
+    final chosen = r.draft.areaId == 0 ? null : store.area(r.draft.areaId);
+    if (chosen != null) {
+      area = chosen;
+    } else {
+      final again = areaForCountry(r.area.countries.first);
       if (again.$1.id != 0) {
         area = again.$1;
       } else {
-        area = store.addArea(area);
+        area = store.addArea(r.area, provisional: true);
         areaCreated = true;
       }
     }
+    final sameDestination = sameAreaFingerprint(area, r.area);
     var made = [...r.made];
     var w = r.draft.copyWith(
       title: c.title.isEmpty ? r.input.rest : c.title,
       gtin: c.gtin,
       model: c.model,
       variant: c.variant,
-      condition: r.made.contains('condition') ? r.draft.condition : c.condition,
+      // the prompt's or the card's condition, else the product's
+      condition: r.made.contains('condition') || r.draft.condition != r.searchCondition ? r.draft.condition : c.condition,
       areaId: area.id,
     );
     if (targetMinor != null) {
@@ -646,12 +777,17 @@ final class QuickWatch {
     }
     final pages = <QuickPage>[];
     final shops = <String>{};
-    for (final p in [...c.confirmed, for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p]) {
+    // every confirmed page again against the watch's final identity (its GTIN, model, variant):
+    // one that doesn't fit is left out; the user's Include goes in, but is read by the check
+    final included = {for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p.url};
+    for (final p in [for (final p in c.confirmed) if (offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
       if (pages.length >= w.sellerLimit) break;
       if (pages.any((x) => x.url == p.url) || !shops.add(p.shopKeyOf)) continue;
       pages.add(p);
     }
     w = w.copyWith(seedUrls: [for (final p in pages) p.url]);
+    // reused only when read for this destination and condition, and confirmed for this identity
+    final reuse = sameDestination && w.condition == r.searchCondition;
     final saved = store.transaction(() {
       final s = store.addWatch(w, now: _clock());
       final set = r.set;
@@ -681,7 +817,7 @@ final class QuickWatch {
     _changed();
     // the pages read during the search become the watch's first check, as they are
     if (pages.isNotEmpty) {
-      await core.check(saved.id, trigger: 'quick', prefetched: moved ? const {} : {for (final p in pages) p.url: p.offer});
+      await core.check(saved.id, trigger: 'quick', prefetched: reuse ? {for (final p in pages) if (!included.contains(p.url)) p.url: p.offer} : const {});
     }
     // an address or an EAN: more shops in the background (the page's identity), the name filled in
     final kind = r.input.kind;
@@ -698,11 +834,9 @@ final class QuickWatch {
     try {
       // the pages of the first check (moments ago) are not read again either
       final fresh = {for (final o in store.offers(watchId)) if (reusableOffer(o)) o.url: o};
-      final r = await core.findShops(watchId, trigger: 'quick', thenCheck: true, reuse: true, prefetched: fresh);
-      // a cheaper shop found in these first minutes is no price drop: that check is the
-      // baseline with all the shops
-      final runId = r?.check?.runId;
-      if (runId != null) store.db.execute('DELETE FROM alert_events WHERE run_id = ?', [runId]);
+      // with "any drop" a cheaper shop found in these first minutes is no drop (decided in the
+      // check, so the run, the batch and the alerts agree); a target it meets alerts
+      final r = await core.findShops(watchId, trigger: 'quick', thenCheck: true, reuse: true, prefetched: fresh, discovery: true);
       final q = store.watchQuick(watchId);
       final w = store.watch(watchId);
       if (r == null || q == null || w == null) return;
@@ -720,20 +854,34 @@ final class QuickWatch {
     }
   }
 
+  // --- results kept for a while (CLI `watch --session <id> --pick <n>`) ----------------------
+
+  /// Keeps [r] (the newest 20 are kept); returns its id.
+  int saveResult(QuickResult r) => store.transaction(() {
+    store.db.execute('INSERT INTO quick_results (prompt, result, created_at) VALUES (?, ?, ?)', [r.input.prompt, jsonEncode(r.persist()), PriceStore.stamp(_clock())]);
+    final id = store.db.lastInsertRowId;
+    store.db.execute('DELETE FROM quick_results WHERE id NOT IN (SELECT id FROM quick_results ORDER BY id DESC LIMIT 20)');
+    return id;
+  });
+
+  /// A kept result as it was (nothing is searched again), null: no such one.
+  QuickResult? loadResult(int id) {
+    final rows = store.db.select('SELECT result FROM quick_results WHERE id = ?', [id]);
+    if (rows.isEmpty) return null;
+    final j = jsonDecode(rows.first['result'] as String);
+    return j is Map ? QuickResult.restore(Map<String, Object?>.from(j), store, now: _clock()) : null;
+  }
+
   /// Undo: the watch goes with its offers, samples and runs (and an area made for it, when
   /// nothing else uses it).
   void undo(int watchId) {
-    final q = store.watchQuick(watchId);
     if (store.watch(watchId) == null) return;
+    // work still running for it stops (Find shops, its helper); a check that is under way
+    // finds the watch gone and writes nothing (ids are never reused)
+    if (finder?.job?.watchId == watchId) finder!.cancel();
+    background.remove(watchId);
+    // the watch, its offers, samples and runs; areas a prompt made that nothing uses any more
     store.removeWatch(watchId);
-    final areaId = q?['area_created'];
-    if (areaId is int && !store.paramSets().any((s) => s.areaId == areaId)) {
-      try {
-        store.removeArea(areaId);
-      } on StoreError {
-        // in use meanwhile: it stays
-      }
-    }
     _changed();
   }
 
@@ -796,14 +944,81 @@ extension QuickStore on PriceStore {
   void reassessLatest(Watch w) => transaction(() {
     final run = db.select('SELECT MAX(run_id) AS r FROM samples WHERE watch_id = ? AND run_id IS NOT NULL', [w.id]).first['r'] as int?;
     if (run == null) return;
-    final offers = {for (final o in this.offers(w.id)) o.id: o};
-    for (final s in db.select('SELECT id, offer_id FROM samples WHERE run_id = ? AND watch_id = ?', [run, w.id])) {
-      final o = offers[s['offer_id'] as int];
-      if (o == null) continue;
-      db.execute('UPDATE samples SET eligible = ?, alertable = ? WHERE id = ?', [eligibility(o, w).counted ? 1 : 0, alertable(o, w) ? 1 : 0, s['id']]);
+    // judged from what each sample itself kept (schema 9), never from the offer as it is now
+    for (final s in samples(w.id).where((x) => x.runId == run && x.evidence)) {
+      final o = Offer(
+        watchId: w.id,
+        url: '',
+        domain: '',
+        priceMinor: s.priceMinor,
+        currency: s.currency,
+        shippingMinor: s.shippingMinor,
+        deliveryMaxDays: s.deliveryMaxDays,
+        availability: s.availability,
+        paymentMethods: s.paymentMethods,
+        aggregate: s.aggregate,
+        comparedMinor: s.comparedMinor,
+        comparedCurrency: s.comparedCurrency,
+        status: s.comparedMinor == null ? 'error' : 'ok',
+        ships: s.ships,
+      );
+      db.execute('UPDATE samples SET eligible = ?, alertable = ? WHERE id = ?', [eligibility(o, w).counted ? 1 : 0, alertable(o, w) ? 1 : 0, s.id]);
     }
   });
 
   bool hasSearchProduct(int id) => db.select('SELECT id FROM search_products WHERE id = ?', [id]).isNotEmpty;
 }
 
+
+/// Whether two areas are the same destination: the same countries and currency.
+bool sameAreaFingerprint(Area a, Area b) => a.currency == b.currency && ([...a.countries]..sort()).join(',') == ([...b.countries]..sort()).join(',');
+
+/// Whether a page's offer fits watch [w]'s identity as its check would take it: another GTIN
+/// never; without the GTIN the model must name it; a variant the watch names must be named.
+bool offerFitsIdentity(Offer o, Watch w) {
+  final g = cleanGtin(o.gtin);
+  final words = '${o.title} ${o.mpn} ${o.sku}';
+  if (w.gtin.isNotEmpty && g.isNotEmpty && g != w.gtin) return false;
+  if (w.gtin.isNotEmpty && g.isEmpty && (w.model.isEmpty || !linkNamesProduct(words, Watch(title: '', areaId: 0, model: w.model)))) return false;
+  if (w.gtin.isEmpty && w.model.isNotEmpty && !linkNamesProduct(words, Watch(title: '', areaId: 0, model: w.model))) return false;
+  if (w.variant.isNotEmpty && !linkNamesProduct(words, Watch(title: '', areaId: 0, model: w.variant))) return false;
+  return true;
+}
+
+/// An offer from its JSON form ([Offer.toJson]).
+Offer offerFromJson(Map j) {
+  int? i(String k) => j[k] is int ? j[k] as int : null;
+  String t(String k) => j[k] is String ? j[k] as String : '';
+  String? n(String k) => j[k] is String ? j[k] as String : null;
+  return Offer(
+    watchId: i('watch_id') ?? 0,
+    url: t('url'),
+    domain: t('domain'),
+    shopName: t('shop_name'),
+    title: t('title'),
+    image: t('image'),
+    priceMinor: i('price_minor'),
+    currency: n('currency'),
+    shippingMinor: i('shipping_minor'),
+    deliveryMinDays: i('delivery_min_days'),
+    deliveryMaxDays: i('delivery_max_days'),
+    availability: n('availability'),
+    paymentMethods: j['payment_methods'] is List ? [for (final p in j['payment_methods'] as List) '$p'] : null,
+    seller: t('seller'),
+    gtin: t('gtin'),
+    mpn: t('mpn'),
+    sku: t('sku'),
+    brand: t('brand'),
+    aggregate: j['aggregate'] == true,
+    comparedMinor: i('compared_minor'),
+    comparedCurrency: n('compared_currency'),
+    fxDate: n('fx_date'),
+    lastCheckedAt: DateTime.tryParse(t('last_checked_at'))?.toLocal(),
+    status: j['status'] is String ? j['status'] as String : 'pending',
+    error: t('error'),
+    linkOnly: j['link_only'] == true,
+    ships: j['ships'] is bool ? j['ships'] as bool : null,
+    finalUrl: t('final_url'),
+    sellerId: t('seller_id'),
+  );
+}

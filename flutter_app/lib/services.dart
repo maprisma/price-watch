@@ -145,12 +145,14 @@ final class PriceModel extends ChangeNotifier {
   Map<int, Map<String, Object?>> quickRecords = const {};
 
   /// The prompt: read, searched, and for an address or an EAN watched at once (then selected).
-  Future<QuickResult?> runQuick(String prompt) async {
+  ///
+  /// [country]: the destination picked when the prompt named several.
+  Future<QuickResult?> runQuick(String prompt, {String? country}) async {
     if (prompt.trim().isEmpty || quickRunning) return null;
     quickResult = null;
     notifyListeners();
     try {
-      final r = await services.quick.run(prompt);
+      final r = await services.quick.run(prompt, country: country);
       quickResult = r;
       if (r.createdWatchId != null) _created(r.createdWatchId!);
       return r;

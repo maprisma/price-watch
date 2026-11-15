@@ -40,7 +40,9 @@ final class QuickParams {
     this.dropRule,
     this.underMinor,
     this.underCurrency,
+    this.targetCurrency,
     this.condition,
+    this.countryChoices = const [],
   });
 
   final int? maxDeliveryDays;
@@ -61,6 +63,14 @@ final class QuickParams {
   final int? underMinor;
   final String? underCurrency;
 
+  /// The currency of a below-[dropRule]'s amount as written ("under \$300": USD; no currency:
+  /// the area's). Quick watch converts it to the area's currency (ECB) before it is a target.
+  final String? targetCurrency;
+
+  /// Two or more different destinations named ("in Austria … in Germany"): none is taken, the
+  /// user picks one ([country] is null then).
+  final List<String> countryChoices;
+
   /// new · used · refurbished (named in the words).
   final String? condition;
 
@@ -77,7 +87,9 @@ final class QuickParams {
     'drop_rule': dropRule?.toJson(),
     'under_minor': underMinor,
     'under_currency': underCurrency,
+    'target_currency': targetCurrency,
     'condition': condition,
+    if (countryChoices.isNotEmpty) 'country_choices': countryChoices,
   };
 }
 
@@ -371,6 +383,30 @@ String _squash(String s) => s.replaceAll(_space, ' ').trim();
   return (m, '${text.substring(0, m.start)} ${text.substring(m.end)}');
 }
 
+/// Words that name where the goods go: "in Austria", "nach Österreich", "to Austria",
+/// "delivered to Austria", "livraison en France", "en España", "em Portugal", "na Alemanha",
+/// "w Polsce", "do Polski", "naar Nederland" (the 8 languages).
+const _destinationLead =
+    r"(?:(?:delivered|delivery|deliver|shipped|shipping|ship|sent|geliefert|lieferung|versand|liefern|livré|livrée|livraison|envío|envio|enviado|entregado|entrega|consegna|consegnato|spedizione|entregue|geleverd|levering|verzending|dostawa|wysyłka)\s+)?"
+    r"(?:in|to|into|nach|innerhalb|en|em|no|na|nos|nas|au|aux|dans|vers|para|naar|w|we|do)\s+(?:the\s+|die\s+|der\s+|den\s+|la\s+|le\s+|l'|el\s+|il\s+|o\s+|a\s+)?";
+
+/// An origin in front: "made in", "hergestellt in", "fabriqué en", … (no destination then).
+final _originBefore = RegExp(
+  r'(?:made|built|designed|manufactured|produced|hergestellt|gefertigt|produziert|gebaut|fabriqué|fabriquée|conçu|fabricado|fabricada|hecho|hecha|prodotto|prodotta|fatto|fatta|feito|feita|gemaakt|geproduceerd|wyprodukowany|wyprodukowana|wyprodukowane|zrobiony)\s*$',
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// The first "destination word + country" in [t] that is no origin.
+RegExpMatch? _destination(String t, String word) {
+  final re = RegExp('(?<![\\p{L}\\p{N}])$_destinationLead$word(?![\\p{L}\\p{N}])', caseSensitive: false, unicode: true);
+  for (final m in re.allMatches(t)) {
+    if (_originBefore.hasMatch(t.substring(0, m.start))) continue;
+    return m;
+  }
+  return null;
+}
+
 /// The parameters in [text] and what is left of it. [specific]: the words name one product
 /// (an address, an EAN, a name), so "under N" is a target; else it is a budget.
 (QuickParams, String) readQuickParams(String text, {required bool specific, DateTime? now, String currency = 'EUR'}) {
@@ -378,7 +414,8 @@ String _squash(String s) => s.replaceAll(_space, ' ').trim();
   var t = ' ${text.replaceAll(RegExp(r'[  ]'), ' ')} ';
   int? delivery, periodDays, interval, under;
   DateTime? periodTo;
-  String? underCurrency, country, condition;
+  String? underCurrency, targetCurrency, country, condition;
+  var countryChoices = <String>[];
   DropRule? drop;
   List<String>? payment;
 
@@ -438,11 +475,11 @@ String _squash(String s) => s.replaceAll(_space, ' ').trim();
     final amount = r"(?:(€|\$|£|¥)\s*)?(\d{1,3}(?:[.,'’ ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*(€|euros?|eur|\$|usd|dollars?|£|gbp|¥|yen|jpy|chf|zł|pln))?";
     final (m, rest) = _take(t, '$_alertLead(?:\\s+(?:me|mich|moi|mi|mij|mnie))?(?:[\\s,]+[\\p{L}\']+){0,6}?[\\s,]+$_belowWord\\s*$amount(?:\\s+(?:fällt|sinkt|ist|kostet|falls|drops|goes|is|baisse|tombe|baja|scende|cai|daalt|spadnie))?');
     if (m != null) {
-      final cur = _currencyCode(m[1] ?? m[3]);
-      final v = budgetAmount(m[2]!, cur ?? 'EUR');
+      final cur = _currencyCode(m[1] ?? m[3]) ?? currency;
+      final v = budgetAmount(m[2]!, cur);
       if (v != null && v > 0) {
         drop = DropRule.below(v);
-        underCurrency = cur;
+        targetCurrency = cur;
         t = rest;
       }
     }
@@ -483,27 +520,40 @@ String _squash(String s) => s.replaceAll(_space, ' ').trim();
       payment = [for (final id in paymentMethodIds) if (found.contains(id)) id];
     }
   }
-  // a country: "in Österreich", "nach Österreich", "to Austria"
+  // the destination: "in Österreich", "nach Österreich", "to Austria", "delivered to Austria" —
+  // only with a destination word in front; never an origin ("made in Japan", "from Germany",
+  // "aus Deutschland"), which stays with the product's words. Two different ones: the user picks.
   {
     final entries = quickCountryWords.entries.toList()..sort((a, b) => b.key.length.compareTo(a.key.length));
+    final found = <String>[];
     for (final e in entries) {
       final word = RegExp.escape(e.key).replaceAll(' ', '\\s+');
-      // a bare "eu"/"uk" only with "in/to/nach …"
-      final lead = '(?:in|to|into|nach|en|em|no|nos|na|w|we|aus|from|de|da|uit|naar|vers|para|per|z|dans|auf|innerhalb)\\s+(?:the\\s+|die\\s+|der\\s+|den\\s+|la\\s+|le\\s+|l\'|el\\s+|il\\s+|o\\s+|a\\s+|de\\s+)?';
-      final (m, rest) = _take(t, e.key.length <= 3 ? '$lead$word' : '(?:$lead)?$word');
-      if (m == null) continue;
-      country = e.value;
-      t = rest;
-      break;
+      while (true) {
+        final m = _destination(t, word);
+        if (m == null) break;
+        if (!found.contains(e.value)) found.add(e.value);
+        t = '${t.substring(0, m.start)} ${t.substring(m.end)}';
+      }
+    }
+    // an origin is a description, not the product's name or model: it leaves the words
+    for (final e in entries) {
+      final word = RegExp.escape(e.key).replaceAll(' ', '\\s+');
+      t = t.replaceAll(RegExp('(?<![\\p{L}])${_originBefore.pattern.replaceAll(r'\s*$', '')}\\s+(?:in|en|em|w|aus|from|de|da|uit|z|au|na|no)\\s+(?:the\\s+)?$word(?![\\p{L}])', caseSensitive: false, unicode: true), ' ');
+    }
+    if (found.length == 1) {
+      country = found.single;
+    } else if (found.length > 1) {
+      countryChoices = found;
     }
   }
   // "under N" and the condition: the existing reading (step 4's budget words in 8 languages)
-  final reading = readRequest(_squash(t), area: Area(id: 0, name: '', countries: const [], currency: underCurrency ?? currency));
+  final reading = readRequest(_squash(t), area: Area(id: 0, name: '', countries: const [], currency: currency), countries: false);
   final rest0 = reading.category;
   var rest = rest0;
   if (reading.hasBudget && reading.budgetKind == 'under') {
     under = reading.budgetMinor;
     underCurrency = reading.budgetCurrency;
+    if (drop == null && specific) targetCurrency = reading.budgetCurrency;
   } else if (reading.hasBudget && specific) {
     // "around/over/between" names no parameter of a specific product's watch: no target
     rest = rest0;
@@ -525,8 +575,10 @@ String _squash(String s) => s.replaceAll(_space, ' ').trim();
       country: country,
       dropRule: drop ?? (specific && under != null ? DropRule.below(under) : null),
       underMinor: under,
-      underCurrency: under == null ? underCurrency : (underCurrency ?? 'EUR'),
+      underCurrency: under == null ? underCurrency : (underCurrency ?? currency),
+      targetCurrency: drop != null || (specific && under != null) ? (targetCurrency ?? currency) : null,
       condition: condition,
+      countryChoices: countryChoices,
     ),
     rest,
   );
@@ -544,7 +596,9 @@ String? _currencyCode(String? word) {
   return null;
 }
 
-final _urlIn = RegExp(r'(?:https?|ftp)://[^\s<>"]+', caseSensitive: false);
+/// An address of any scheme (`https://`, `http://`, `ftp://`, `javascript:` …): only https is read,
+/// every other one is refused as an address (never read as words).
+final _urlIn = RegExp(r'(?<![\p{L}\p{N}])(?:[a-z][a-z0-9+.-]*://|(?:javascript|data|file|mailto|vbscript):)[^\s<>"]+', caseSensitive: false, unicode: true);
 final _gtinIn = RegExp(r'(?<![\d\p{L}])(\d[\d \-]{6,18}\d)(?![\d\p{L}])', unicode: true);
 
 /// A token that holds a model number: letters and digits ("C9", "CG182C", "WH-1000XM5").
@@ -554,9 +608,10 @@ bool _modelToken(String t) => RegExp(r'\p{L}', unicode: true).hasMatch(t) && Reg
 /// - An address (`https://…`, tracking parameters dropped) → [QuickKind.url].
 /// - A number with a valid EAN/GTIN check digit (8, 12, 13 or 14 digits) → [QuickKind.gtin]; one
 ///   whose check digit is wrong is kept as [QuickInput.badGtin] and the input read as words.
-/// - Words: a **wish** when they hold a wish word ("good", "günstig", "bon", …) or start with an
-///   article and name no model, or name no model and fewer than two capitalised words; else
-///   a product's **name**, with the brand and model guessed when it holds a model number.
+/// - Words: a product's **name** when they hold a model number (letters and digits; it beats
+///   preference words) or a known brand followed by a distinguishing word (no preference words);
+///   else a **wish**. The brand is the word before the model (or the known brand), the model the
+///   words from it on.
 QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR'}) {
   final text = _squash(prompt);
   final url = _urlIn.firstMatch(text);
@@ -578,35 +633,75 @@ QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR'
     final (params, rest) = readQuickParams('${text.substring(0, m.start)} ${text.substring(m.end)}', specific: true, now: now, currency: currency);
     return QuickInput(kind: QuickKind.gtin, prompt: text, rest: rest, gtin: g, params: params);
   }
-  // words: first how they read as a wish (budget only), then as a name if they are one
+  // words: first how they read as a wish (budget only), then as a name if they are one. The
+  // reading has already dropped "I am looking for / ich suche / je cherche …" and articles.
   final (wishParams, wishRest) = readQuickParams(text, specific: false, now: now, currency: currency);
   final words = wishRest.split(' ').where((w) => w.isNotEmpty).toList();
-  final lower = [for (final w in words) w.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}-]', unicode: true), '')];
-  final hasModel = words.any(_modelToken);
-  final capitals = [for (var i = 0; i < words.length; i++) if (!_leadWords.contains(lower[i]) && RegExp(r'^\p{Lu}', unicode: true).hasMatch(words[i])) i].length;
-  final vague = lower.any(_wishWords.contains) || lower.join(' ').contains('pas cher');
-  final first = text.toLowerCase().split(' ').take(3).toList();
-  final article = first.any(_leadWords.contains);
-  final wish = words.isEmpty || vague || (!hasModel && (article || capitals < 2));
+  final lower = [for (final w in words) _bare(w)];
   // a number that only looks like an EAN (a wrong check digit) is no wish: it is said so
   if (badGtin.isNotEmpty && _squash(wishRest.replaceAll(RegExp(r'[\s-]'), '')) == badGtin) {
     return QuickInput(kind: QuickKind.name, prompt: text, rest: wishRest, badGtin: badGtin, params: wishParams);
   }
-  if (wish) {
+  // A name needs a plausible model: a token of letters and digits ("C9", "WH-1000XM5"), which
+  // beats preference words ("a good Sony WH-1000XM5" is one product); or a known brand followed
+  // by a word that tells the product apart ("Fender Stratocaster"), without preference words.
+  // Capital letters alone never make a name ("Klassische Gitarre" is a category).
+  final modelAt = words.indexWhere(_modelToken);
+  final brandAt = lower.indexWhere(quickBrands.contains);
+  final vague = lower.any(_wishWords.contains) || lower.join(' ').contains('pas cher');
+  final brandModel = brandAt >= 0 && !vague && lower.skip(brandAt + 1).any((w) => w.isNotEmpty && !_genericNouns.contains(w) && !_wishWords.contains(w));
+  if (words.isEmpty || (modelAt < 0 && !brandModel)) {
     return QuickInput(kind: QuickKind.wish, prompt: text, rest: wishRest, badGtin: badGtin, params: wishParams);
   }
-  final (params, rest) = readQuickParams(text, specific: true, now: now, currency: currency);
-  // the brand and model: the first word, then the words after it, when they hold a model number
-  final tokens = rest.split(' ').where((w) => w.isNotEmpty).toList();
+  final (params, rest0) = readQuickParams(text, specific: true, now: now, currency: currency);
+  final tokens = rest0.split(' ').where((w) => w.isNotEmpty).toList();
+  final low = [for (final w in tokens) _bare(w)];
   var brand = '', model = '';
-  if (tokens.length >= 2 && !_modelToken(tokens.first) && tokens.skip(1).any(_modelToken)) {
-    brand = tokens.first;
-    model = tokens.skip(1).join(' ');
-  } else if (tokens.length == 1 && _modelToken(tokens.first)) {
-    model = tokens.first;
+  var start = 0;
+  final m = tokens.indexWhere(_modelToken);
+  if (m >= 0) {
+    // the brand: the word right before the model when it is no preference word
+    final b = m - 1;
+    if (b >= 0 && !_wishWords.contains(low[b]) && !_leadWords.contains(low[b])) {
+      brand = tokens[b];
+      start = b;
+    } else {
+      start = m;
+    }
+    model = tokens.sublist(m).join(' ');
+  } else {
+    final b = low.indexWhere(quickBrands.contains);
+    if (b >= 0) {
+      brand = tokens[b];
+      model = tokens.sublist(b + 1).join(' ');
+      start = b;
+    }
   }
-  return QuickInput(kind: QuickKind.name, prompt: text, rest: rest, badGtin: badGtin, params: params, brand: brand, model: model);
+  // the title: from the brand (or the model) on, without the preference words before it
+  final rest = tokens.sublist(start).join(' ');
+  return QuickInput(kind: QuickKind.name, prompt: text, rest: rest.isEmpty ? rest0 : rest, badGtin: badGtin, params: params, brand: brand, model: model);
 }
+
+String _bare(String w) => w.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}-]', unicode: true), '');
+
+/// Makers whose name followed by a model name is one product ("Fender Stratocaster"): a small
+/// built-in list of brands in the starter shops' trades (instruments, audio, electronics,
+/// household); lower case.
+const quickBrands = {
+  'yamaha', 'cordoba', 'fender', 'gibson', 'epiphone', 'squier', 'ibanez', 'martin', 'taylor', 'gretsch', 'prs', 'esp', 'jackson', 'schecter', 'alhambra', 'admira', 'hohner',
+  'roland', 'korg', 'casio', 'nord', 'kawai', 'behringer', 'boss', 'marshall', 'vox', 'orange', 'line6', 'shure', 'sennheiser', 'beyerdynamic', 'akg', 'rode', 'neumann', 'audio-technica',
+  'sony', 'apple', 'samsung', 'lg', 'philips', 'panasonic', 'bose', 'jabra', 'sonos', 'jbl', 'canon', 'nikon', 'fujifilm', 'olympus', 'leica', 'gopro', 'dji', 'garmin',
+  'lenovo', 'dell', 'hp', 'asus', 'acer', 'msi', 'logitech', 'razer', 'corsair', 'nintendo', 'microsoft', 'google', 'xiaomi', 'huawei', 'oneplus', 'nokia', 'motorola', 'amd', 'intel', 'nvidia',
+  'bosch', 'siemens', 'miele', 'makita', 'dewalt', 'metabo', 'festool', 'dyson', 'delonghi', 'jura', 'krups', 'kitchenaid', 'braun', 'rowenta', 'tefal', 'aeg', 'kärcher', 'karcher',
+};
+
+/// Words that say what kind of thing, not which one ("Yamaha guitar" is no model).
+const _genericNouns = {
+  'guitar', 'guitars', 'gitarre', 'gitarren', 'konzertgitarre', 'guitare', 'guitarra', 'chitarra', 'gitaar', 'gitara', 'piano', 'keyboard', 'bass', 'amp', 'amplifier', 'verstärker',
+  'headphones', 'kopfhörer', 'casque', 'auriculares', 'cuffie', 'fones', 'koptelefoon', 'słuchawki', 'phone', 'smartphone', 'handy', 'téléphone', 'teléfono', 'telefono', 'telefoon', 'telefon',
+  'laptop', 'notebook', 'tablet', 'tv', 'fernseher', 'camera', 'kamera', 'caméra', 'cámara', 'câmera', 'fotocamera', 'speaker', 'lautsprecher', 'enceinte', 'altavoz', 'altoparlante', 'mouse', 'maus',
+  'drill', 'bohrmaschine', 'vacuum', 'staubsauger', 'coffee', 'kaffeemaschine', 'machine', 'something', 'one', 'model', 'modell',
+};
 
 /// The watch fields a prompt may set (also the chips' names).
 const quickFields = ['area', 'period', 'interval', 'delivery', 'payment', 'drop', 'condition'];

@@ -136,8 +136,13 @@ described in [architecture.md](architecture.md).
       (web search off); Find shops: 14 starter shops, 1 found (Thomann), 6 skipped by robots.txt, 2
       link only; **Ready: Cordoba C9 Crossover** — Thomann's "Cordoba C 9 Crossover Cedar" checked at
       €999.00 but **out of stock** (and no payment methods on the page: PayPal unknown, flagged), so
-      the card says so and offers the shops' browser searches; nothing made without `--yes`; with
-      `--yes` the watch was made with the page copied in as its first check (run trigger quick, one
+      the card says so and offers the shops' browser searches; nothing made (kept as session 1;
+      after the review `watch --session 1 --yes` makes it); with `--yes` the watch was made with the page copied in as its first check (run trigger quick, one
       sample, no second fetch). About 14 s.
+- [x] Codex review ([codex-review-quick-watch.md](research/codex-review-quick-watch.md), 10 findings +
+      2 notes, all fixed with regression tests that fail on fe003ec): ids never reused + Undo cancels,
+      destination fingerprint, target currency, identity per offer, name vs. wish, request words,
+      destinations vs. origins (+ pick one), discovery baseline in the check, chips from the samples'
+      evidence (schema 9), provisional areas; other schemes refused, `watch --session <id> --pick`
 - [ ] install; a real run with web search on (the AI's part of a name and a wish)
 - [ ] later: the Ready card's ⚙ dialog and the chips' popovers for a target price (now ⚙ only)

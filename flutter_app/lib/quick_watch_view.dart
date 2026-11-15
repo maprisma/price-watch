@@ -162,7 +162,32 @@ class _QuickResultsState extends State<QuickResults> {
     if (model.quickRunning) return _running(context);
     if (r == null || r.view == 'created' && r.status == 'done') return const SizedBox.shrink();
     final children = <Widget>[];
-    if (r.status == 'failed') {
+    if (r.status == 'ask') {
+      // several destinations named: which one (nothing searched yet)
+      children.add(SectionCard(
+        key: const ValueKey('quick-ask-country'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tr('Where do the goods go? The words name more than one country.'), style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: AppSpace.sm),
+            Wrap(
+              spacing: AppSpace.xs,
+              runSpacing: AppSpace.xs,
+              children: [
+                for (final code in r.countryChoices)
+                  ActionChip(
+                    key: ValueKey('quick-country-$code'),
+                    avatar: const Icon(Icons.local_shipping_outlined, size: 16),
+                    label: Text(model.areas.where((a) => a.countries.length == 1 && a.countries.first == code).firstOrNull?.name ?? quickCountries[code]?.$1 ?? code),
+                    onPressed: () => unawaited(model.runQuick(r.input.prompt, country: code)),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ));
+    } else if (r.status == 'failed') {
       children.add(NoteCard(key: const ValueKey('quick-failed'), level: NoteLevel.warning, title: tr('This can’t be watched like this'), text: _failText(r.message)));
     } else {
       switch (r.view) {
@@ -187,6 +212,9 @@ class _QuickResultsState extends State<QuickResults> {
             children.add(QuickProductCard(key: ValueKey('quick-wish-$i'), model: model, result: r, candidate: c, include: include, onInclude: _toggle, target: target ? r.suggestedTarget : null));
           }
           if (r.candidates.isEmpty) children.addAll(_nothing(context, r));
+      }
+      if (r.message == 'no_rate_target') {
+        children.add(NoteCard(key: const ValueKey('quick-no-rate'), level: NoteLevel.warning, title: tr('No target price set'), text: trf('The price you named could not be converted to {0} (no exchange rate yet).', [r.area.currency])));
       }
       if (r.aiReason == 'off' || r.aiReason == 'no_web') children.add(_webOff(context));
       if (r.aiReason == 'no_helper' && r.aiMessage.isNotEmpty) {
@@ -231,7 +259,7 @@ class _QuickResultsState extends State<QuickResults> {
             key: const ValueKey('quick-set-target'),
             selected: target,
             onSelected: (v) => setState(() => target = v),
-            label: Text(trf('Set target ≤ {0}', [money(t, r.input.params.underCurrency ?? r.area.currency)])),
+            label: Text(trf('Set target ≤ {0}', [money(t, r.area.currency)])),
             tooltip: tr('Your budget is only used for the search; with this a drop below it alerts you.'),
           ),
       ],
