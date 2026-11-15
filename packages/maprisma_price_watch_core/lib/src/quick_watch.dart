@@ -94,6 +94,15 @@ final class QuickCandidate {
     return null;
   }
 
+  /// The cheapest confirmed page the watch [w] would count (its delivery time, payment
+  /// methods, stock, delivery to the area); null: none.
+  QuickPage? bestFor(Watch w) {
+    for (final p in confirmed) {
+      if (eligibility(p.offer, w).counted) return p;
+    }
+    return null;
+  }
+
   /// The cheapest confirmed page, also when it is out of stock or doesn't deliver here.
   QuickPage? get cheapest => confirmed.firstOrNull;
 

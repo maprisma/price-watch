@@ -143,11 +143,26 @@ class PriceHomeState extends State<PriceHome> {
   void initState() {
     super.initState();
     model.addListener(_changed);
+    HardwareKeyboard.instance.addHandler(_slash);
+  }
+
+  /// `/` when no field has the keyboard and no dialog is open: the field "What would you like
+  /// to watch?" (wherever the focus is).
+  bool _slash(KeyEvent event) {
+    if (event is! KeyDownEvent || event.character != '/' || !mounted) return false;
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) return false;
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus != null && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null)) return false;
+    focusPrompt();
+    return true;
   }
 
   @override
   void dispose() {
     model.removeListener(_changed);
+    HardwareKeyboard.instance.removeHandler(_slash);
     askRequest.dispose();
     quickText.dispose();
     quickFocus.dispose();
@@ -239,15 +254,6 @@ class PriceHomeState extends State<PriceHome> {
       },
       child: Focus(
         autofocus: true,
-        // `/` when no field has the keyboard: the field "What would you like to watch?"
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent || event.character != '/') return KeyEventResult.ignored;
-          final focus = FocusManager.instance.primaryFocus?.context;
-          final inField = focus != null && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null);
-          if (inField) return KeyEventResult.ignored;
-          focusPrompt();
-          return KeyEventResult.handled;
-        },
         child: Scaffold(
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,

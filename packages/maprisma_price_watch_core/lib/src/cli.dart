@@ -711,13 +711,13 @@ String quickText(QuickResult r, PriceStore store) {
   var n = 0;
   for (final c in r.candidates) {
     n++;
-    final best = c.best;
+    final best = c.bestFor(r.draft) ?? c.best;
     b.writeln('');
     b.writeln('${r.candidates.length > 1 ? '$n. ' : ''}$view: ${c.title}${[c.model, c.variant, c.gtin].where((x) => x.isNotEmpty).isEmpty ? '' : ' [${[if (c.model.isNotEmpty) 'model ${c.model}', if (c.variant.isNotEmpty) 'variant ${c.variant}', if (c.gtin.isNotEmpty) 'GTIN ${c.gtin}'].join(', ')}]'}');
     final cheapest = c.cheapest;
     b.writeln(best == null && cheapest != null
         ? '   checked: ${formatMoney(cheapest.offer.comparedMinor!, cheapest.offer.comparedCurrency!)} at ${cheapest.shopName}, but ${cheapest.offer.ships == false ? 'it does not deliver to this area' : 'out of stock'}'
-        : best == null ? '   No verified price yet' : '   from ${formatMoney(best.offer.comparedMinor!, best.offer.comparedCurrency!)} delivered at ${best.shopName} · ${c.confirmed.length} ${c.confirmed.length == 1 ? 'shop' : 'shops'}${best.offer.shippingMinor == null ? ' (shipping unknown)' : ''}');
+        : best == null ? '   No verified price yet' : '   from ${formatMoney(best.offer.comparedMinor!, best.offer.comparedCurrency!)} delivered at ${best.shopName} · ${c.confirmed.length} ${c.confirmed.length == 1 ? 'shop' : 'shops'}${best.offer.shippingMinor == null ? ' (shipping unknown)' : ''}${c.bestFor(r.draft) == null ? ' (not within the parameters)' : ''}');
     for (final p in c.confirmed) {
       final o = p.offer;
       b.writeln('   + ${p.shopName}: ${formatMoney(o.comparedMinor!, o.comparedCurrency!)}${o.paymentMethods == null ? '' : ' · ${o.paymentMethods!.join(', ')}'}${o.deliveryMaxDays == null ? '' : ' · ${o.deliveryMaxDays} days'}  ${p.url}');

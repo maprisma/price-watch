@@ -330,7 +330,10 @@ class _QuickProductCardState extends State<QuickProductCard> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    final best = c.best, cheapest = c.cheapest;
+    // the best price the watch would count (the prompt's delivery time, payment …), else the
+    // best one at all, said so
+    final fitting = c.bestFor(r.draft);
+    final best = fitting ?? c.best, cheapest = c.cheapest;
     final watching = c.watchId != null && model.watches.any((w) => w.id == c.watchId);
     final identity = [if (c.model.isNotEmpty) trf('Model {0}', [c.model]), if (c.variant.isNotEmpty) trf('Variant {0}', [c.variant]), if (c.gtin.isNotEmpty) trf('EAN {0}', [c.gtin])].join(' · ');
     final shops = c.confirmed.length;
@@ -339,6 +342,7 @@ class _QuickProductCardState extends State<QuickProductCard> {
             TextSpan(children: [
               TextSpan(text: money(best.offer.comparedMinor!, best.offer.comparedCurrency!), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
               TextSpan(text: '  ${best.offer.shippingMinor == null ? trf('at {0} · shipping unknown', [best.shopName]) : trf('delivered at {0}', [best.shopName])}', style: muted),
+              if (fitting == null) TextSpan(text: ' · ${tr('not within the parameters')}', style: muted?.copyWith(color: markColors(context).fresh)),
             ]),
             key: ValueKey('quick-price-${c.title}'),
           )
@@ -349,7 +353,15 @@ class _QuickProductCardState extends State<QuickProductCard> {
           );
     final trust = <Widget>[
       for (final p in c.confirmed.take(4))
-        if (model.shopByKey[p.shopKeyOf] case final shop?) TrustBadge(assessment: model.assessmentOf(shop), onTap: () => showEvidenceDialog(context, model, shop.id)),
+        if (model.shopByKey[p.shopKeyOf] case final shop?)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: Text(p.shopName, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant))),
+              const SizedBox(width: AppSpace.xs),
+              TrustBadge(assessment: model.assessmentOf(shop), onTap: () => showEvidenceDialog(context, model, shop.id)),
+            ],
+          ),
     ];
     final busy = model.checking.contains(0);
     final Widget action = watching
@@ -403,13 +415,13 @@ class _QuickProductCardState extends State<QuickProductCard> {
                         ].join(' · '),
                         style: muted,
                       ),
-                      if (trust.isNotEmpty) ...[const SizedBox(height: AppSpace.xs), Wrap(spacing: AppSpace.xs, runSpacing: AppSpace.xs, children: trust)],
                     ],
                   ),
                 ),
               ],
             ),
-            if (widget.full) ...[
+            if (trust.isNotEmpty) ...[const SizedBox(height: AppSpace.sm), Wrap(spacing: AppSpace.md, runSpacing: AppSpace.xs, children: trust)],
+            if (widget.full && !watching) ...[
               const SizedBox(height: AppSpace.sm),
               ParamChips(
                 key: const ValueKey('ready-chips'),
@@ -505,7 +517,9 @@ class QuickCreatedBanner extends StatefulWidget {
 
 class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
   Timer? _tick;
-  final _clock = Stopwatch();
+
+  /// Seconds since the watch was made (the timer's ticks, so it follows the test clock too).
+  int _seconds = 0;
   int? _for;
 
   @override
@@ -517,14 +531,12 @@ class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
   void _start(int id) {
     if (_for == id) return;
     _for = id;
-    _clock
-      ..reset()
-      ..start();
+    _seconds = 0;
     _tick?.cancel();
     _tick = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return;
-      setState(() {});
-      if (_clock.elapsed >= QuickCreatedBanner.undoFor) t.cancel();
+      setState(() => _seconds++);
+      if (_seconds >= QuickCreatedBanner.undoFor.inSeconds) t.cancel();
     });
   }
 
@@ -537,7 +549,7 @@ class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
     _start(w.id);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final left = QuickCreatedBanner.undoFor - _clock.elapsed;
+    final left = QuickCreatedBanner.undoFor - Duration(seconds: _seconds);
     final next = w.seedUrls.isEmpty ? null : w.nextCheck(model.now);
     final looking = model.findJob?.watchId == w.id || model.services.quick.background.containsKey(w.id) && model.checking.isEmpty && model.findJob != null;
     final line = [
@@ -561,7 +573,7 @@ class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
               const SizedBox(width: AppSpace.sm),
               Expanded(child: Text(trf('Watching {0}', [w.title]), style: text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis)),
               if (left > Duration.zero)
-                TextButton(key: const ValueKey('quick-undo'), onPressed: () => model.undoQuick(w.id), child: Text(trf('Undo ({0})', [left.inSeconds + 1]))),
+                TextButton(key: const ValueKey('quick-undo'), onPressed: () => model.undoQuick(w.id), child: Text(trf('Undo ({0})', [left.inSeconds]))),
               IconButton(
                 key: const ValueKey('quick-created-close'),
                 tooltip: tr('Close'),
