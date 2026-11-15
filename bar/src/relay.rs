@@ -128,6 +128,38 @@ pub fn parent_of(pid: u32) -> Option<u32> {
     stat.rsplit_once(") ")?.1.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// A process's start time in clock ticks since boot (`/proc/<pid>/stat` field 22): with the pid
+/// it names one process, also when pids are reused.
+pub fn start_time(pid: u32) -> Option<u64> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // after "pid (comm) " field 3 (the state) is the first: field 22 is the 20th
+    stat.rsplit_once(") ")?.1.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// What pins a caller: its start time, its parent and the parent's start time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pins {
+    pub start: u64,
+    pub parent: u32,
+    pub parent_start: Option<u64>,
+}
+
+pub fn pins(pid: u32) -> Option<Pins> {
+    let start = start_time(pid)?;
+    let parent = parent_of(pid)?;
+    Some(Pins { start, parent, parent_start: start_time(parent) })
+}
+
+/// The caller's program and its parent's, read between two readings of its [Pins]: None when it
+/// ended, its pid was reused, or its parent changed meanwhile (then nothing read can be trusted).
+pub fn pinned_programs(pid: u32) -> Option<(std::path::PathBuf, Option<std::path::PathBuf>)> {
+    let before = pins(pid)?;
+    let exe = exe_of(pid)?;
+    let parent_exe = exe_of(before.parent);
+    let after = pins(pid)?;
+    (before == after).then_some((exe, parent_exe))
+}
+
 /// [program] as a resolved path: as given when it has a slash, else found on PATH.
 pub fn resolve(program: &std::path::Path) -> Option<std::path::PathBuf> {
     if program.components().count() > 1 {
@@ -198,11 +230,12 @@ impl Relay {
         // only the core (or the gdbus it started), as this user
         let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
         let allowed = match caller(connection, &sender).await {
-            Some((uid, pid)) => {
-                let exe = exe_of(pid);
-                let parent = parent_of(pid).and_then(exe_of);
-                self.policy.allows(uid, exe.as_deref(), parent.as_deref())
-            }
+            Some((uid, pid)) => match pinned_programs(pid) {
+                // the pid is still the caller's: the bus still gives it for the sender, so the
+                // process read above (pinned by its start time) is the one that called
+                Some((exe, parent)) => caller(connection, &sender).await == Some((uid, pid)) && self.policy.allows(uid, Some(&exe), parent.as_deref()),
+                None => false,
+            },
             None => false,
         };
         if !allowed {
@@ -357,6 +390,28 @@ mod tests {
         let me = std::process::id();
         assert_eq!(exe_of(me), std::env::current_exe().ok());
         assert_eq!(parent_of(me), Some(std::os::unix::process::parent_id()));
+    }
+
+    #[test]
+    fn callers_are_pinned_by_start_time() {
+        let me = std::process::id();
+        let p = pins(me).unwrap();
+        assert_eq!(p.parent, std::os::unix::process::parent_id());
+        assert!(p.parent_start.is_some());
+        assert_eq!(pinned_programs(me), Some((std::env::current_exe().unwrap(), exe_of(p.parent))));
+        // a process that is gone: refused
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert_eq!(start_time(pid), None);
+        assert_eq!(pinned_programs(pid), None);
+        // a started child has a later start time than this process
+        let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
+        assert!(start_time(child.id()).unwrap() >= p.start);
+        assert_eq!(pinned_programs(child.id()).unwrap().1, std::env::current_exe().ok(), "its parent is this test");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(pinned_programs(child.id()), None);
     }
 
     #[test]

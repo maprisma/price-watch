@@ -163,15 +163,17 @@ first. `nextDue` gives the window's "Next check".
 Times are stored in UTC with a `Z` and read back as local times: a change of time zone never moves
 a stored moment. Migration 3 converts step 1's local times without an offset once, in the zone of
 the upgrade (recorded in meta `legacy_times_zone`; an hour repeated by a DST change can't be told
-apart). Periods are
+apart). Accepted limits: a step-1 database first upgraded in another time zone than it was written
+in shifts by the difference, once. Migration 3 was changed in place during step 2's review; that
+is fine because schema 3 was never installed anywhere (the installed copy is step 1, schema 2). Periods are
 local dates. A daily interval is 24 h, so it moves by an hour across a DST change.
 
 ### Drops (`drops.dart`)
 
-- A sample is **alertable** when it is counted for the best price and nothing the watch asks for
-  is unknown: delivery days (when the watch has a maximum), payment (when it names methods), the
-  exact variant (an AggregateOffer's lowPrice). Unknown *shipping* alone doesn't stop it (the
-  compared price is item + known shipping, the same way at every check). With unknown handling
+- A sample is **alertable** when it is counted for the best price and nothing about it is
+  unknown: shipping (Uwe's decision, 2026-11-15: a price without known shipping is no proven
+  drop), delivery days (when the watch has a maximum), payment (when it names methods), the exact
+  variant (an AggregateOffer's lowPrice). With unknown handling
   `accept` unknowns count as fine; `exclude` already leaves the offer out. Step 1's samples are not
   alertable (it counted flagged unknowns as eligible): the first check after the upgrade is a
   fresh baseline.
@@ -201,8 +203,11 @@ given up. After every `run` (also a tick with nothing due, or with Pause all on)
 the queue is delivered under the runner lock (so two processes never show a drop twice). Each
 watch is read again first (deleted → given up, snoozed or alerts off → muted). A failed send is
 recorded and retried after 1, 2, 4, … minutes (at most an hour), given up after 8 attempts or
-24 h. So a failed send or a killed batch never loses a drop. The queue becomes **one**
-notification: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
+24 h. So a failed send or a killed batch never loses a drop. Delivery is **at least once**: the
+attempt is counted before sending and the drop marked notified after it, so a crash between the
+two may show one drop twice (and that attempt uses up one of the retries). A notification names
+at most 100 watches (the relay's limit); a larger queue goes out as several notifications, each
+with its buttons. The queue becomes notifications like this: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
 body "Before: €289.00"; several → "3 products dropped in price" and the top three by percent, then
 "and N more". App name "Maprisma Price Watch", icon and `desktop-entry` hint
 `com.maprisma.PriceWatch`, category `x-maprisma.price-drop`. Sent with `gdbus call` (GLib, argv
@@ -221,7 +226,10 @@ notified.
 
 The relay (Codex review 2, findings 1 and 8) accepts `Notify` only from this user's processes that
 are the installed core or a `gdbus` whose parent is the core (`GetConnectionUnixUser`,
-`GetConnectionUnixProcessID`, `/proc/<pid>/exe` and its parent's; `MAPRISMA_PRICE_WATCH_RELAY_CALLER`
+`GetConnectionUnixProcessID`, `/proc/<pid>/exe` and its parent's). The caller and its parent are
+pinned by their start time (`/proc/<pid>/stat` field 22) read before and after their program and
+parent: a process that ended, or whose pid was reused or which exec'd meanwhile, is refused (no
+pidfd: the bus gives a pid, and the start-time check closes the same race here; `MAPRISMA_PRICE_WATCH_RELAY_CALLER`
 names one more program, for the private-bus tests). Watch ids must be positive, at most 100, each
 once, and Open one of them; texts at most 4096 characters. A notification remembers the unique
 bus name of the server that showed it, and only that sender's `ActionInvoked`/`NotificationClosed`

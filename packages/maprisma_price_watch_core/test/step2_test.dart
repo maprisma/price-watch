@@ -200,7 +200,7 @@ void main() {
     test('unknown required values never raise a constrained alert (unless counted as fine)', () async {
       final flagged = add(url: plainUrl, maxDelivery: 3);
       final accepted = add(url: plainUrl, maxDelivery: 3, unknown: 'accept');
-      final free = add(url: plainUrl); // no constraint: unknown shipping alone doesn't stop it
+      final free = add(url: plainUrl); // no constraint, but shipping unknown
       for (final w in [flagged, accepted, free]) {
         await core.check(w.id);
       }
@@ -211,7 +211,8 @@ void main() {
       expect(store.alerts(watchId: flagged.id), isEmpty);
       expect(store.samples(flagged.id).first.eligible, isTrue, reason: 'still shown and counted for the best price');
       expect(store.alerts(watchId: accepted.id).length, 1);
-      expect(store.alerts(watchId: free.id).length, 1);
+      // Uwe: unknown shipping alone blocks alerts too (unless the watch accepts unknowns)
+      expect(store.alerts(watchId: free.id), isEmpty);
     });
 
     test('another currency (the area changed) starts a new baseline', () async {

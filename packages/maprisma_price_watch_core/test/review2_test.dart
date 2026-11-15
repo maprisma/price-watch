@@ -14,9 +14,11 @@ const otherUrl = 'https://other.example/p';
 const usUrl = 'https://us.example/p';
 
 String guitar(String price) => fixture('jsonld_graph.html').replaceAll('"949.00"', '"$price"');
+/// A page with a price and free shipping everywhere (shipping known: it may alert).
 String bare(String price, {String currency = 'EUR'}) =>
     '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Thing",'
-    '"offers":{"@type":"Offer","price":"$price","priceCurrency":"$currency","availability":"https://schema.org/InStock"}}</script>';
+    '"offers":{"@type":"Offer","price":"$price","priceCurrency":"$currency","availability":"https://schema.org/InStock",'
+    '"shippingDetails":{"@type":"OfferShippingDetails","shippingRate":{"@type":"MonetaryAmount","value":"0","currency":"$currency"}}}}</script>';
 String ecb(String day, String usd) => fixture('ecb.xml').replaceAll("time='2026-11-13'", "time='$day'").replaceAll("rate='1.0800'", "rate='$usd'");
 
 final class FakeRunner {
@@ -123,6 +125,24 @@ void main() {
     await cli(['pause-all', 'on'], up);
     expect((await cli(['run', '--due'], up))['run'], {'status': 'paused', 'notification': 'tray'});
     expect((await cli(['deliver'], up))['notification'], 'none');
+  });
+
+  test('round 2 b: 101 drops go out as two notifications with buttons (the relay takes at most 100 watches)', () async {
+    for (var i = 0; i < 101; i++) {
+      final w = store.addWatch(Watch(title: 'W$i', areaId: 1, seedUrls: [shopUrl]));
+      store.addAlert(AlertEvent(watchId: w.id, at: now, oldMinor: 1000 + i, newMinor: 900, currency: 'EUR'));
+      if (i == 0) store.addAlert(AlertEvent(watchId: w.id, at: now, oldMinor: 900, newMinor: 800, currency: 'EUR'));
+    }
+    final fake = FakeRunner();
+    expect(await deliverPending(store, Notifier(run: fake.call), now), 'tray');
+    expect(fake.calls.length, 2, reason: 'never one plain notification without buttons');
+    final sizes = [
+      for (final c in fake.calls) (jsonDecode(c.last.substring(1, c.last.length - 1)) as Map)['watches'] as List,
+    ];
+    expect(sizes.map((w) => w.length), [100, 1]);
+    expect(store.pendingAlerts(), isEmpty);
+    // the attempt was counted before sending (at least once)
+    expect(store.alerts().every((e) => e.attempts == 1 && e.notified), isTrue);
   });
 
   group('3 a watch deleted or failing during a batch', () {

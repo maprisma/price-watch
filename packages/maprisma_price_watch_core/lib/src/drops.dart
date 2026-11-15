@@ -6,15 +6,15 @@ library;
 import 'models.dart';
 import 'service.dart' show eligibility;
 
-/// Whether [o] may raise an alert for [w]: it is counted for the best price, and nothing the
-/// watch asks for (delivery time, payment, the exact variant) is unknown, unless the watch counts
-/// unknowns as fine. Unknown shipping alone doesn't stop it: the price compared is item + known
-/// shipping, the same way at every check.
+/// Whether [o] may raise an alert for [w]: it is counted for the best price, and nothing about
+/// it is unknown — shipping, delivery time (when the watch has a maximum), payment (when it names
+/// methods), the exact variant (an AggregateOffer's lowPrice) — unless the watch counts unknowns
+/// as fine (Uwe, 2026-11-15: unknown shipping blocks alerts too; a price without known shipping
+/// is not a proven drop).
 bool alertable(Offer o, Watch w) {
   final e = eligibility(o, w);
   if (!e.counted) return false;
-  if (w.unknownHandling == 'accept') return true;
-  return e.unknowns.every((u) => u == 'shipping');
+  return w.unknownHandling == 'accept' || e.unknowns.isEmpty;
 }
 
 enum DropOutcome {

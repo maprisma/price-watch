@@ -169,6 +169,9 @@ final class Notifier {
   }
 }
 
+/// The most watches one notification names (the bar's relay limit, relay.rs MAX_WATCHES).
+const maxNotificationWatches = 100;
+
 /// Delivery gives up on a drop after this many failed attempts or when it is this old.
 const maxAttempts = 8;
 const maxAge = Duration(hours: 24);
@@ -196,10 +199,41 @@ Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now)
       ready.add(NamedDrop(d, w.title));
     }
   }
-  final text = notificationFor(ready);
-  if (text == null) return waiting ? 'waiting' : 'none';
-  final ids = [for (final d in ready) d.event.id];
-  final how = await notifier.send(text);
-  how == 'failed' ? store.recordAttempts(ids, now) : store.markNotified(ids);
+  if (ready.isEmpty) return waiting ? 'waiting' : 'none';
+  // At least once: the attempt is counted before sending, so a crash between showing and
+  // marking may show a drop twice, but never loses it and still uses up its retries.
+  var how = 'none';
+  for (final chunk in chunksByWatch(ready)) {
+    final ids = [for (final d in chunk) d.event.id];
+    store.recordAttempts(ids, now);
+    final sent = await notifier.send(notificationFor(chunk)!);
+    if (sent != 'failed') store.markNotified(ids);
+    // one failed part makes the whole delivery 'failed'
+    how = how == 'failed' ? how : sent;
+  }
   return how;
+}
+
+/// [drops] split so that no notification names more than [maxNotificationWatches] watches
+/// (the bar's relay refuses more; a refused one would fall back to a plain notification
+/// without buttons). The drops of one watch stay together.
+List<List<NamedDrop>> chunksByWatch(List<NamedDrop> drops) {
+  final byWatch = <int, List<NamedDrop>>{};
+  for (final d in drops) {
+    (byWatch[d.event.watchId] ??= []).add(d);
+  }
+  final out = <List<NamedDrop>>[];
+  var current = <NamedDrop>[];
+  var watches = 0;
+  for (final group in byWatch.values) {
+    if (watches == maxNotificationWatches) {
+      out.add(current);
+      current = [];
+      watches = 0;
+    }
+    current.addAll(group);
+    watches++;
+  }
+  if (current.isNotEmpty) out.add(current);
+  return out;
 }
