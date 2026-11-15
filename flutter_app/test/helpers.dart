@@ -3,8 +3,12 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:maprisma_price_watch/app.dart';
 import 'package:maprisma_price_watch/services.dart';
+import 'package:maprisma_price_watch/voice_input.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_price_watch_core/testing.dart';
 
@@ -45,7 +49,84 @@ Map<String, Object> demoPages() => {
   'https://shop.example/impressum': Canned(200, body: fixture('impressum_de.html')),
   // its certificate is not valid: the home page can't be read (Impressum unknown, TLS a concern)
   'https://laden.example/': (Map<String, String> _) => throw const HandshakeException('CERTIFICATE_VERIFY_FAILED: certificate has expired'),
+  // Ask AI (step 4): the pages the fake helper proposes
+  ...askPages(),
 };
+
+/// A shop's product page with schema.org JSON-LD.
+String productPage(String name, {String gtin = '', String mpn = '', String price = '999.00', String currency = 'EUR', String? shipping = '0.00', bool aggregate = false, List<String>? payment, int? days}) {
+  final offer = {
+    '@type': aggregate ? 'AggregateOffer' : 'Offer',
+    if (aggregate) 'lowPrice': price else 'price': price,
+    'priceCurrency': currency,
+    'availability': 'https://schema.org/InStock',
+    'acceptedPaymentMethod': ?payment,
+    if (shipping != null)
+      'shippingDetails': {
+        '@type': 'OfferShippingDetails',
+        'shippingRate': {'@type': 'MonetaryAmount', 'value': shipping, 'currency': currency},
+        'shippingDestination': {'@type': 'DefinedRegion', 'addressCountry': 'DE'},
+        if (days != null) 'deliveryTime': {'@type': 'ShippingDeliveryTime', 'transitTime': {'@type': 'QuantitativeValue', 'minValue': 1, 'maxValue': days}},
+      },
+  };
+  final product = {'@context': 'https://schema.org', '@type': 'Product', 'name': name, if (gtin.isNotEmpty) 'gtin13': gtin, if (mpn.isNotEmpty) 'mpn': mpn, 'offers': offer};
+  return '<html><head><script type="application/ld+json">${jsonEncode(product)}</script></head><body><h1>$name</h1></body></html>';
+}
+
+Map<String, Object> askPages() => {
+  'https://gitarren.example/p/c40': Canned(200, body: productPage('Yamaha C40 II Konzertgitarre', gtin: '4006381333931', mpn: 'C40II', price: '1049.00', payment: ['http://purl.org/goodrelations/v1#PayPal'], days: 3)),
+  'https://musik.example/yamaha-c40ii': Canned(200, body: productPage('Yamaha C40II natur', mpn: 'C40II', price: '989.00', shipping: '4.90', days: 2)),
+  'https://other.example/p/1': Canned(200, body: productPage('Cordoba C5 Classical', mpn: 'C5', price: '399.00')),
+  'https://gitarren.example/p/cordoba-c10': Canned(200, body: productPage('Cordoba C10 Crossover', mpn: 'C10', price: '1129.00', days: 4)),
+  'https://us.example/cordoba-c10': Canned(200, body: productPage('Cordoba C10 Crossover', mpn: 'C10', price: '1099.00', currency: 'USD', shipping: '30.00')),
+  'https://variants.example/alhambra': Canned(200, body: productPage('Alhambra 4P (all sizes)', mpn: '4P', price: '1150.00', aggregate: true)),
+  'https://musik.example/alhambra-4p': Canned(200, body: productPage('Alhambra 4P', mpn: '4P', price: '1189.00', shipping: '0.00', days: 5)),
+};
+
+/// What the fake helper answers with web search.
+final askWebAnswer = jsonEncode({
+  'products': [
+    {'title': 'Yamaha C40 II', 'brand': 'Yamaha', 'model': 'C40II', 'gtin': '4006381333931', 'condition': 'new', 'offers': [
+      {'shop': 'Gitarren', 'url': 'https://gitarren.example/p/c40'},
+      {'shop': 'Musik', 'url': 'https://musik.example/yamaha-c40ii'},
+      {'shop': 'Other', 'url': 'https://other.example/p/1'},
+      {'shop': 'Amazon', 'url': 'https://www.amazon.de/dp/B0001'},
+    ]},
+    {'title': 'Cordoba C10 Crossover', 'brand': 'Cordoba', 'model': 'C10', 'offers': [
+      {'url': 'https://gitarren.example/p/cordoba-c10'},
+      {'url': 'https://us.example/cordoba-c10'},
+    ]},
+    {'title': 'Alhambra 4P', 'brand': 'Alhambra', 'model': '4P', 'offers': [
+      {'url': 'https://variants.example/alhambra'},
+      {'url': 'https://musik.example/alhambra-4p'},
+    ]},
+  ],
+});
+
+/// What it answers without web search: models and search terms.
+final askSuggestAnswer = jsonEncode({
+  'products': [
+    {'title': 'Yamaha C40 II', 'brand': 'Yamaha', 'model': 'C40II', 'search_terms': ['Yamaha C40II Konzertgitarre']},
+    {'title': 'Cordoba C10 Crossover', 'brand': 'Cordoba', 'model': 'C10', 'search_terms': ['Cordoba C10 Crossover nylon']},
+  ],
+});
+
+/// A transport whose answers wait for [gate] (a screenshot of the checking state).
+final class GatedTransport implements HttpTransport {
+  GatedTransport(this.inner);
+  final FakeTransport inner;
+  Completer<void>? gate;
+  @override
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) async {
+    final g = gate;
+    if (g != null && !uri.path.endsWith('robots.txt') && uri.host != 'www.ecb.europa.eu' && (uri.host.endsWith('.example') && uri.path != '/')) await g.future;
+    return inner.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout);
+  }
+
+  @override
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout}) =>
+      inner.post(uri, address, headers, body, maxBytes: maxBytes, timeout: timeout);
+}
 
 /// A fake `systemctl --user` for the background timer: records calls, keeps the timer's state.
 final class FakeSystemctl {
@@ -67,7 +148,12 @@ final class FakeSystemctl {
 }
 
 final class TestWindow {
-  TestWindow(this.services, this.dir, this.pages, this.opened, this.systemctl, this.copied, this.transport);
+  TestWindow(this.services, this.dir, this.pages, this.opened, this.systemctl, this.copied, this.transport, this.gated, this.asked);
+  final GatedTransport gated;
+
+  /// What the fake helper was asked: (helper, prompt, web).
+  final List<(String, String, bool)> asked;
+  PriceSearch get search => services.search!;
   final List<String> copied;
   final FakeTransport transport;
   final FakeSystemctl systemctl;
@@ -115,8 +201,14 @@ Future<TestWindow> openWindow(
   Map<String, Object?> settings = const {},
   bool demo = true,
   bool trust = false,
+  bool webSearch = true,
+  String? askAnswer,
+  Completer<void>? askGate,
 }) async {
   configureLanguage('en');
+  // no real voice service in tests: the mic button stays hidden
+  VoiceInput.environment = {'HOME': '/nonexistent', 'PATH': '/nonexistent'};
+  VoiceInput.forget();
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -128,14 +220,37 @@ Future<TestWindow> openWindow(
   settings.forEach(settingsStore.set);
   final pages = demoPages();
   final transport = FakeTransport(pages);
-  final fetcher = Fetcher(transport: transport, resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero, clock: () => testNow);
+  final gated = GatedTransport(transport);
+  final fetcher = Fetcher(transport: gated, resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero, clock: () => testNow);
   final opened = <String>[], copied = <String>[];
   final systemctl = FakeSystemctl();
   final shopTrust = trust ? ShopTrust(store: store, fetcher: fetcher, clock: () => testNow, options: trustOptionsFrom(settingsStore, store)) : null;
+  final core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => testNow, trust: shopTrust);
+  final shared = '${dir.path}/config/maprisma-ai/settings.json';
+  Directory('${dir.path}/config/maprisma-ai').createSync(recursive: true);
+  File(shared).writeAsStringSync(jsonEncode({'helper': 'claude', 'web_search': webSearch}));
+  final asked = <(String, String, bool)>[];
+  final search = PriceSearch(
+    store: store,
+    core: core,
+    trust: shopTrust,
+    home: dir.path,
+    environment: {'HOME': dir.path},
+    sharedSettingsFile: shared,
+    stateDir: '${dir.path}/state',
+    clock: () => testNow,
+    statesOverride: () async => [{'id': 'claude', 'name': 'Claude Code', 'installed': true, 'signed_in': true, 'local': false}],
+    askOverride: (id, prompt, web) async {
+      asked.add((id, prompt, web));
+      if (askGate != null) await askGate.future;
+      return askAnswer ?? (web ? askWebAnswer : askSuggestAnswer);
+    },
+  );
   final services = PriceServices(
+    search: search,
     background: BackgroundControl(run: systemctl.call, systemctl: 'fake-systemctl'),
     store: store,
-    core: PriceWatchCore(store: store, fetcher: fetcher, clock: () => testNow, trust: shopTrust),
+    core: core,
     trust: shopTrust,
     copyText: copied.add,
     settings: settingsStore,
@@ -150,7 +265,7 @@ Future<TestWindow> openWindow(
   if (demo) await tester.runAsync(() => addDemo(services, pages));
   await tester.pumpWidget(PriceWatchApp(key: UniqueKey(), services: services, look: look, relook: null, screenshots: '${dir.path}/shots'));
   await settle(tester);
-  return TestWindow(services, dir, pages, opened, systemctl, copied, transport);
+  return TestWindow(services, dir, pages, opened, systemctl, copied, transport, gated, asked);
 }
 
 /// Lets async work (fake fetches) finish and the frames settle.

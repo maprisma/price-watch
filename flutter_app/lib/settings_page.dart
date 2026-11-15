@@ -141,7 +141,7 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
             SettingsItem(
               key: const ValueKey('settings-ai'),
               title: tr('AI helper'),
-              description: tr('The one chosen in Maprisma Settings › AI, shared by every Maprisma app. Price Watch uses it from a later version on, to find products.'),
+              description: tr('The one chosen in Maprisma Settings › AI, shared by every Maprisma app; there web search is switched on too. Ask AI uses it to find products.'),
               trailing: TextButton(
                 key: const ValueKey('settings-ai-open'),
                 onPressed: () async {
@@ -150,6 +150,16 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
                 },
                 child: Text(tr('Open')),
               ),
+            ),
+            SettingsToggle(
+              key: const ValueKey('settings-ai-debug'),
+              title: tr('Keep a debug log of Ask AI'),
+              description: tr('What was sent to the AI, also kept for 24 hours in ~/.local/state/maprisma-price-watch/ai-log.jsonl (only you can read it). Off: only in memory, for this session.'),
+              value: settings['ai_debug_log'] == true,
+              onChanged: (v) {
+                onSetting('ai_debug_log', v);
+                model.services.search?.pruneDebugLog();
+              },
             ),
           ],
         ),

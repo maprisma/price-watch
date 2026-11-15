@@ -172,8 +172,19 @@ ThemeData appTheme(Brightness platform, Map colors, double radius, {Map? fonts})
       behavior: SnackBarBehavior.floating,
       shape: shape,
     ),
+    // like Maprisma's (app_theme.dart): on a dark theme a dark card tone with light text (the
+    // inverted surface would be a hard-to-read light box), on a light one the inverted surface
     tooltipTheme: TooltipThemeData(
-      decoration: BoxDecoration(color: scheme.inverseSurface, borderRadius: BorderRadius.circular(control)),
+      decoration: BoxDecoration(
+        color: brightness == Brightness.dark ? scheme.surfaceContainerHighest : scheme.inverseSurface.withValues(alpha: .92),
+        borderRadius: BorderRadius.circular(control),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      textStyle: TextStyle(
+        color: brightness == Brightness.dark ? scheme.onSurface : scheme.onInverseSurface,
+        fontSize: 13,
+        fontFamily: fontFamily(fonts, 'ui'),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(shape: controlShape)),
     outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(shape: controlShape)),

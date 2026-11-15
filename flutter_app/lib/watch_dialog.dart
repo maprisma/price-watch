@@ -12,10 +12,11 @@ const deliveryChoices = [1, 2, 3, 5, 7, 14];
 const sellerChoices = [1, 3, 5, 10, 15, 20, 30, 50];
 
 /// The watch's parameter dialog (new: paste product pages → Preview → Save). [watch] null:
-/// a new watch, starting from the default parameter set.
-Future<Watch?> showWatchDialog(BuildContext context, PriceModel model, {Watch? watch}) => showDialog<Watch>(
+/// a new watch, starting from the default parameter set, or from [initial] (Ask AI's Define
+/// watch: product, pages, area and parameters filled in; Save makes it).
+Future<Watch?> showWatchDialog(BuildContext context, PriceModel model, {Watch? watch, Watch? initial}) => showDialog<Watch>(
   context: context,
-  builder: (_) => WatchDialog(model: model, watch: watch),
+  builder: (_) => WatchDialog(model: model, watch: watch, initial: initial),
 );
 
 /// A frame for the big dialogs: title, a scrolling body, the footer with the main action last.
@@ -59,20 +60,24 @@ class FormDialog extends StatelessWidget {
 }
 
 class WatchDialog extends StatefulWidget {
-  const WatchDialog({super.key, required this.model, this.watch});
+  const WatchDialog({super.key, required this.model, this.watch, this.initial});
   final PriceModel model;
   final Watch? watch;
+
+  /// A new watch filled in beforehand (Define watch); [watch] must be null then.
+  final Watch? initial;
   @override
   State<WatchDialog> createState() => _WatchDialogState();
 }
 
 class _WatchDialogState extends State<WatchDialog> {
   late Watch draft;
-  late final title = TextEditingController(text: widget.watch?.title ?? '');
-  late final urls = TextEditingController(text: widget.watch?.seedUrls.join('\n') ?? '');
-  late final gtin = TextEditingController(text: widget.watch?.gtin ?? '');
-  late final modelName = TextEditingController(text: widget.watch?.model ?? '');
-  late final variant = TextEditingController(text: widget.watch?.variant ?? '');
+  Watch? get _given => widget.watch ?? widget.initial;
+  late final title = TextEditingController(text: _given?.title ?? '');
+  late final urls = TextEditingController(text: _given?.seedUrls.join('\n') ?? '');
+  late final gtin = TextEditingController(text: _given?.gtin ?? '');
+  late final modelName = TextEditingController(text: _given?.model ?? '');
+  late final variant = TextEditingController(text: _given?.variant ?? '');
   int? startFrom;
 
   /// The drop value field holds something that is no number: Save waits.
@@ -92,6 +97,9 @@ class _WatchDialogState extends State<WatchDialog> {
     super.initState();
     if (widget.watch != null) {
       draft = widget.watch!;
+    } else if (widget.initial != null) {
+      draft = widget.initial!;
+      startFrom = model.defaultSet.id;
     } else {
       final set = model.defaultSet;
       startFrom = set.id;
@@ -168,7 +176,7 @@ class _WatchDialogState extends State<WatchDialog> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return FormDialog(
-      title: isNew ? tr('New watch') : tr('Watch parameters'),
+      title: widget.initial != null ? tr('Define watch') : (isNew ? tr('New watch') : tr('Watch parameters')),
       leading: error == null ? null : Text(error!, key: const ValueKey('dialog-error'), style: TextStyle(color: scheme.error)),
       actions: [
         TextButton(key: const ValueKey('dialog-cancel'), onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),

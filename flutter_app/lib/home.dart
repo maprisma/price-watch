@@ -7,6 +7,7 @@ import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
 import 'areas_page.dart';
+import 'ask_page.dart';
 import 'params_page.dart';
 import 'runs_page.dart';
 import 'services.dart';
@@ -19,12 +20,12 @@ import 'watch_dialog.dart';
 import 'watches_page.dart';
 
 /// The window's pages, in the sidebar's order.
-enum Section { watches, runs, vendorLists, shops, areas, params, settings }
+enum Section { ask, watches, runs, vendorLists, shops, areas, params, settings }
 
 /// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
 /// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
-/// Ctrl+N a new watch, F5 checks the selected watch, Ctrl+, the settings, ] hides or shows the
-/// vendor column.
+/// Ctrl+N a new watch, Ctrl+K Ask AI, F5 checks the selected watch, Ctrl+, the settings, ] hides
+/// or shows the vendor column.
 class PriceHome extends StatefulWidget {
   const PriceHome({super.key, required this.model, required this.settings, required this.onSetting});
   final PriceModel model;
@@ -43,20 +44,46 @@ class PriceHomeState extends State<PriceHome> {
   /// The shop open on the Shops page (null: all shops).
   int? shopId;
 
+  /// Ask AI: the session shown (null: the prompt), and the request being typed. Both stay while
+  /// other pages are open.
+  int? askSession;
+  final askRequest = TextEditingController();
+
   PriceModel get model => widget.model;
 
   /// Esc's side page: anything but the watches.
   bool get hasSidePage => section != Section.watches;
 
-  /// Esc / Back: from a shop's evidence to all shops, else to the watches.
+  /// Esc / Back: from a shop's evidence to all shops, from a search's list to the prompt, else
+  /// to the watches.
   void back() => setState(() {
     if (section == Section.shops && shopId != null) {
       shopId = null;
       return;
     }
+    if (section == Section.ask && askSession != null) {
+      _closeSession();
+      return;
+    }
     section = Section.watches;
     listId = null;
     shopId = null;
+  });
+
+  /// From a session back to its prompt: the request is the session's when the field is empty.
+  void _closeSession() {
+    final s = askSession == null ? null : model.store.searchSession(askSession!);
+    if (s != null && askRequest.text.trim().isEmpty) askRequest.text = s.query;
+    askSession = null;
+  }
+
+  void openSession(int? id) => setState(() {
+    section = Section.ask;
+    if (id == null) {
+      _closeSession();
+    } else {
+      askSession = id;
+    }
   });
 
   void open(Section s, {int? list, int? shop}) => setState(() {
@@ -93,6 +120,7 @@ class PriceHomeState extends State<PriceHome> {
   @override
   void dispose() {
     model.removeListener(_changed);
+    askRequest.dispose();
     super.dispose();
   }
 
@@ -105,6 +133,7 @@ class PriceHomeState extends State<PriceHome> {
     }
     if (listId != null && model.vendorList(listId) == null) listId = null;
     if (shopId != null && model.shopById[shopId] == null) shopId = null;
+    if (askSession != null && model.services.search?.job?.sessionId != askSession && model.store.searchSession(askSession!) == null) askSession = null;
     setState(() {});
   }
 
@@ -132,6 +161,14 @@ class PriceHomeState extends State<PriceHome> {
   }
 
   Widget _page() => switch (section) {
+    Section.ask => AskPage(
+      key: const ValueKey('ask-page'),
+      model: model,
+      request: askRequest,
+      sessionId: askSession,
+      onSession: openSession,
+      onShowWatch: showWatch,
+    ),
     Section.watches => WatchesPage(
       key: const ValueKey('watches-page'),
       model: model,
@@ -162,6 +199,7 @@ class PriceHomeState extends State<PriceHome> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): newWatch,
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () => open(Section.ask),
         const SingleActivator(LogicalKeyboardKey.f5): _checkSelected,
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () => open(Section.settings),
         const CharacterActivator(']'): _toggleVendors,
@@ -268,6 +306,7 @@ class PriceSidebar extends StatelessWidget {
   static const width = 240.0, railWidth = 56.0, itemHeight = 32.0, gap = 4.0;
 
   static IconData icon(Section s, {bool on = false}) => switch (s) {
+    Section.ask => on ? Icons.auto_awesome : Icons.auto_awesome_outlined,
     Section.watches => on ? Icons.local_offer : Icons.local_offer_outlined,
     Section.runs => on ? Icons.history : Icons.history_outlined,
     Section.vendorLists => on ? Icons.storefront : Icons.storefront_outlined,
@@ -278,6 +317,7 @@ class PriceSidebar extends StatelessWidget {
   };
 
   static String name(Section s) => switch (s) {
+    Section.ask => tr('Ask AI'),
     Section.watches => tr('Watches'),
     Section.runs => tr('Runs'),
     Section.vendorLists => tr('Vendor lists'),
@@ -329,6 +369,14 @@ class PriceSidebar extends StatelessWidget {
                     busy: checking ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
                   ),
                   divider,
+                  entry(
+                    'nav-ask',
+                    icon(Section.ask, on: section == Section.ask),
+                    name(Section.ask),
+                    section == Section.ask,
+                    () => onOpen(Section.ask),
+                    busy: model.services.search?.job != null ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+                  ),
                   entry(
                     'nav-watches',
                     icon(Section.watches, on: section == Section.watches),

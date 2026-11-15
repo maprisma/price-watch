@@ -16,8 +16,12 @@ final class PriceServices {
     this.now,
     this.trust,
     this.copyText,
+    this.search,
     BackgroundControl? background,
   }) : background = background ?? BackgroundControl();
+
+  /// Ask AI's search (step 4; null: no Ask AI, tests of other parts).
+  final PriceSearch? search;
 
   /// Shop trust (step 3): the evidence panel's Check again; checks use the core's own.
   final ShopTrust? trust;
@@ -49,12 +53,25 @@ final class PriceServices {
     final store = PriceStore.open(where.database);
     final fetcher = Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings.read()['politeness_seconds'] as int));
     final trust = ShopTrust(store: store, fetcher: fetcher, options: trustOptionsFrom(settings, store));
+    final core = PriceWatchCore(store: store, fetcher: fetcher, lockPath: where.runnerLock, trust: trust);
+    final env = Platform.environment;
+    final search = PriceSearch(
+      store: store,
+      core: core,
+      trust: trust,
+      home: env['HOME'] ?? where.home,
+      environment: env,
+      sharedSettingsFile: sharedAiFileFor(env),
+      stateDir: where.state,
+      debugLog: () => settings.read()['ai_debug_log'] == true,
+    )..pruneDebugLog();
     return PriceServices(
       store: store,
-      core: PriceWatchCore(store: store, fetcher: fetcher, lockPath: where.runnerLock, trust: trust),
+      core: core,
       settings: settings,
       readLook: () => desktopLook(LookContext()),
       trust: trust,
+      search: search,
     );
   }
 
@@ -97,7 +114,33 @@ final class PriceServices {
 /// The window's state over the store: lists, the selected watch, running checks.
 final class PriceModel extends ChangeNotifier {
   PriceModel(this.services) {
+    services.search?.onChange = _searchChanged;
     reload();
+  }
+
+  bool _searching = false;
+
+  /// Ask AI's search changed: redraw; when it ended, read everything again (its shops).
+  void _searchChanged() {
+    final running = services.search?.job != null;
+    if (_searching && !running) {
+      _searching = false;
+      reload();
+      return;
+    }
+    _searching = running;
+    notifyListeners();
+  }
+
+  /// A product of a search got its watch (Define watch → Save).
+  void watchDefined(int productId, int watchId) {
+    store.setProductWatch(productId, watchId);
+    reload();
+  }
+
+  void removeSession(int id) {
+    store.removeSession(id);
+    notifyListeners();
   }
   final PriceServices services;
   PriceStore get store => services.store;
@@ -139,7 +182,8 @@ final class PriceModel extends ChangeNotifier {
   /// The last check problem shown once (busy, …).
   String? notice;
 
-  bool get busy => checking.isNotEmpty || checkingAll;
+  /// A check or an Ask AI search runs (the close button hides then).
+  bool get busy => checking.isNotEmpty || checkingAll || services.search?.job != null;
 
   Watch? get selectedWatch => watches.where((w) => w.id == selected).firstOrNull;
 
