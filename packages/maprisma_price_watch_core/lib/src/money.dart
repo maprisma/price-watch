@@ -40,8 +40,8 @@ int _pow10(int n) {
 /// Schema.org says prices use "." as the decimal mark, so in [strict] mode (JSON-LD, microdata
 /// content) a single "." is always decimal. Otherwise, and for text with both marks, the last of
 /// "." and "," is the decimal mark and a lone "," followed by exactly three digits groups
-/// thousands. Extra fraction digits are rounded half up. Null when it is no price (negative,
-/// empty, over a trillion).
+/// thousands. Extra fraction digits are rounded half up. Null when it is no complete amount
+/// (negative, empty, a range, an exponent, other words) or over a trillion.
 int? parseAmount(Object? value, int exponent, {bool strict = true}) {
   String text;
   if (value is num) {
@@ -59,11 +59,11 @@ int? parseAmount(Object? value, int exponent, {bool strict = true}) {
     text = text.replaceAll(noCents, '');
     strict = false; // "1.299,-": the dot groups thousands
   }
-  final m = RegExp(r'[0-9][0-9.,]*').firstMatch(text);
+  // the whole text must be one amount, at most with a currency sign or code before or after it:
+  // no ranges ("99-129"), exponents ("1e3"), signs or other words
+  final m = RegExp(r'^(?:[A-Z]{3}|€|\$|£|¥|円|zł)?([0-9]+(?:[.,][0-9]+)*)[.,]?(?:[A-Z]{3}|€|\$|£|¥|円|zł)?$').firstMatch(text);
   if (m == null) return null;
-  if (m.start > 0 && text.substring(0, m.start).contains('-')) return null;
-  var digits = m[0]!;
-  digits = digits.replaceAll(RegExp(r'[.,]+$'), '');
+  final digits = m[1]!;
   final dots = '.'.allMatches(digits).length, commas = ','.allMatches(digits).length;
   String whole, fraction;
   if (dots > 0 && commas > 0) {

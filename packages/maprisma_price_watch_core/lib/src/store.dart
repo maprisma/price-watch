@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'models.dart';
+import 'permissions.dart';
 
 /// Each step brings the schema from version i to i + 1; never edit a released one.
 const _migrations = <String>[
@@ -167,6 +168,11 @@ const _migrations = <String>[
     value TEXT NOT NULL
   );
   ''',
+  // 2: whether a shop delivers to the area, and where a product page led (Codex review).
+  '''
+  ALTER TABLE offers ADD COLUMN ships INTEGER;
+  ALTER TABLE offers ADD COLUMN final_url TEXT NOT NULL DEFAULT '';
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -185,16 +191,22 @@ final class PriceStore {
 
   final Database db;
 
-  /// Opens (or creates, 0600 in a 0700 folder) the database at [path] and migrates it.
+  /// Opens (or creates) the database at [path] and migrates it. The folder must be ours and is
+  /// made 0700, the database ours and 0600 (also when they existed with other modes); a link
+  /// or someone else's file is refused (StoreError not_private).
   static PriceStore open(String path) {
     final dir = Directory(p.dirname(path));
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-      Process.runSync('chmod', ['700', dir.path]);
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    try {
+      ensurePrivateDir(dir.path);
+      ensurePrivateFile(path);
+      for (final side in ['$path-wal', '$path-shm']) {
+        if (FileSystemEntity.typeSync(side, followLinks: false) != FileSystemEntityType.notFound) ensurePrivateFile(side);
+      }
+    } on PrivacyError catch (e) {
+      throw StoreError(e.code == 'chmod_failed' ? 'chmod_failed' : 'not_private', e.path);
     }
-    final fresh = !File(path).existsSync();
     final db = sqlite3.open(path);
-    if (fresh) Process.runSync('chmod', ['600', path]);
     return PriceStore._(db).._prepare(wal: true);
   }
 
@@ -204,21 +216,41 @@ final class PriceStore {
   void _prepare({required bool wal}) {
     db.execute('PRAGMA busy_timeout = 5000');
     db.execute('PRAGMA foreign_keys = ON');
-    if (wal) db.execute('PRAGMA journal_mode = WAL');
-    migrate();
+    // Switching to WAL and a lock upgrade between two first openers can answer SQLITE_BUSY at
+    // once (no busy handler for a would-be deadlock): wait a little and try again.
+    _retryBusy(() {
+      if (wal) db.execute('PRAGMA journal_mode = WAL');
+      migrate();
+    });
+  }
+
+  static void _retryBusy(void Function() body) {
+    for (var attempt = 0;; attempt++) {
+      try {
+        return body();
+      } on SqliteException catch (e) {
+        if ((e.extendedResultCode & 0xff) != 5 || attempt >= 100) rethrow;
+        sleep(const Duration(milliseconds: 50));
+      }
+    }
   }
 
   /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
   /// database made by a newer build (it would not know its tables).
   void migrate() {
-    final current = db.userVersion;
-    if (current > _migrations.length) throw StoreError('newer_schema', 'database version $current, this build knows ${_migrations.length}');
-    for (var v = current; v < _migrations.length; v++) {
-      transaction(() {
+    // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
+    // new database at once must not both see version 0 and both run step 1.
+    while (true) {
+      final done = transaction(() {
+        final v = db.userVersion;
+        if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
+        if (v == _migrations.length) return true;
         db.execute(_migrations[v]);
         if (v == 0) _seed();
         db.userVersion = v + 1;
+        return false;
       });
+      if (done) return;
     }
   }
 
@@ -603,6 +635,8 @@ final class PriceStore {
     status: r['status'] as String,
     error: r['error'] as String,
     linkOnly: r['link_only'] == 1,
+    ships: r['ships'] == null ? null : r['ships'] == 1,
+    finalUrl: r['final_url'] as String,
   );
 
   /// Writes the offer for (watch, url), new or replacing the last state; returns its id.
@@ -610,8 +644,8 @@ final class PriceStore {
     db.execute(
       '''INSERT INTO offers (watch_id, url, domain, shop_name, title, image, price_minor, currency, shipping_minor,
            delivery_min_days, delivery_max_days, availability, payment_methods, seller, gtin, mpn, sku, brand, aggregate,
-           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only, ships, final_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(watch_id, url) DO UPDATE SET domain = excluded.domain, shop_name = excluded.shop_name,
            title = excluded.title, image = excluded.image, price_minor = excluded.price_minor, currency = excluded.currency,
            shipping_minor = excluded.shipping_minor, delivery_min_days = excluded.delivery_min_days,
@@ -620,12 +654,13 @@ final class PriceStore {
            sku = excluded.sku, brand = excluded.brand, aggregate = excluded.aggregate, compared_minor = excluded.compared_minor,
            compared_currency = excluded.compared_currency, fx_date = excluded.fx_date,
            last_checked_at = excluded.last_checked_at, status = excluded.status, error = excluded.error,
-           link_only = excluded.link_only''',
+           link_only = excluded.link_only, ships = excluded.ships, final_url = excluded.final_url''',
       [
         o.watchId, o.url, o.domain, o.shopName, o.title, o.image, o.priceMinor, o.currency, o.shippingMinor,
         o.deliveryMinDays, o.deliveryMaxDays, o.availability, o.paymentMethods == null ? null : jsonEncode(o.paymentMethods),
         o.seller, o.gtin, o.mpn, o.sku, o.brand, o.aggregate ? 1 : 0, o.comparedMinor, o.comparedCurrency, o.fxDate,
         o.lastCheckedAt?.toIso8601String(), o.status, o.error, o.linkOnly ? 1 : 0,
+        o.ships == null ? null : (o.ships! ? 1 : 0), o.finalUrl,
       ],
     );
     return db.select('SELECT id FROM offers WHERE watch_id = ? AND url = ?', [o.watchId, o.url]).first['id'] as int;

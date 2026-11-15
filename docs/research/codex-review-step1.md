@@ -1,0 +1,27 @@
+Reviewed `fb8c564..c2e1070` read-only. No files changed. Findings below are static; Dart was unavailable for runtime tests. Core paths are relative to `packages/maprisma_price_watch_core/lib/src/`.
+
+1. **High — Wrong product silently substituted.** `extractor.dart:118`, `service.dart:300`: when a watch’s GTIN is absent, selection falls back to the first priced product. A discontinued guitar page containing a cheaper recommendation records that recommendation as the watched guitar. Model and variant constraints are also unused. **Fix:** require an identity match when specified; return an explicit mismatch/unknown state otherwise.
+
+2. **High — Offer selection precedes eligibility and total-price calculation.** `service.dart:307`: the cheapest item price wins before shipping, availability, delivery and payment checks. An unavailable €80 offer hides an eligible €90 offer; €80 plus €30 shipping beats €90 delivered. Raw minor units also compare different currencies incorrectly. **Fix:** construct and normalize every candidate’s delivered price, evaluate eligibility, then select the cheapest eligible candidate.
+
+3. **High — Explicitly unavailable shipping becomes merely unknown.** `extractor.dart:322`, `service.dart:316–327`: `doesNotShip:true` loses its prohibition; shipping exclusively to other countries likewise produces null shipping. With default `flag` handling, an offer explicitly unavailable to Germany still counts at item price. **Fix:** retain destination exclusions and distinguish “cannot deliver” from “shipping unspecified”; exclude the former.
+
+4. **High — Robots patterns permit computational denial of service.** `robots.dart:87`: server-controlled patterns become backtracking regexes. A pattern containing many `*a` segments followed by a failing suffix can consume excessive CPU against a long product path. Parsing runs synchronously, so network timeouts cannot interrupt it. **Fix:** use a bounded, non-backtracking wildcard matcher and cap rule complexity.
+
+5. **Medium — Robots percent-encoding bypass.** `robots.dart:88–90`: only the request path is decoded; the rule is never normalized. `Disallow: /%70rivate` fails to block `/private`, although these unreserved encodings are equivalent. **Fix:** normalize both rule and request according to RFC 9309, preserving encoded reserved separators.
+
+6. **Medium — Price parser accepts partial invalid amounts.** `money.dart:62`: the first numeric substring is accepted without validating the remainder. A schema price `"1e3"` becomes 1, and `"99-129"` becomes 99. **Fix:** require a complete supported monetary representation; reject ranges, unsupported exponents and trailing numeric content.
+
+7. **Medium — Shipping options compared in incompatible minor units.** `service.dart:320`: shipping selection happens before currency conversion. For example, 500 JPY loses to 400 EUR cents despite being cheaper at ordinary rates. **Fix:** convert each applicable shipping option into one currency before comparison, with explicit unavailable-rate handling.
+
+8. **Medium — Vendor “only” policy bypassed by redirects.** `service.dart:215`, `service.dart:262`: filtering checks only the seed hostname. An allowed vendor redirecting to an unlisted shop is fetched and its price recorded under the original domain. Redirects can similarly reach a link-only shop. **Fix:** enforce vendor/link-only policy on every destination and retain final-source identity.
+
+9. **Medium — Concurrent first-open migration race.** `store.dart:214–218`: schema version is read before acquiring the migration transaction. Window and CLI can both observe version zero; after one migrates, the other executes the same `CREATE TABLE` statements and fails. **Fix:** acquire `BEGIN IMMEDIATE` before reading and deciding the schema version.
+
+10. **Medium — Deleting a watch during a check aborts persistence.** `service.dart:245–270`: network awaits allow the UI or CLI to delete the watch while its snapshot remains active. The subsequent offer insert violates its foreign key; only fetch errors are caught. **Fix:** revalidate watch/run existence transactionally before persisting, handle cancellation, and finalize surviving runs on exceptional exits.
+
+11. **Medium — Invalid target input silently saves an older value.** `flutter_app/lib/watch_dialog.dart:505–513`: invalid edits update only the local error flag; Save still persists the previous valid rule. The controller also lacks synchronization when parameter sets change, allowing displayed and saved targets to diverge. **Fix:** propagate validation to the dialog, disable Save while invalid, and synchronize externally changed values.
+
+12. **Medium — Database permissions are not enforced on existing files.** `store.dart:191–197`: existing directories/databases retain permissive modes; chmod failures are ignored. A restored 0644 database in a traversable directory exposes watch URLs and cached pages. **Fix:** validate ownership and enforce private modes on every open, checking errors; create new files privately from the outset.
+
+I found no concrete DNS-rebinding or TLS-hostname bypass: connections use the checked address and explicitly secure it for the URL hostname. Dart’s [transport implementation](https://github.com/dart-lang/sdk/blob/main/sdk/lib/_http/http_impl.dart) supports this factory arrangement.

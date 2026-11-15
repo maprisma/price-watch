@@ -74,6 +74,9 @@ class _WatchDialogState extends State<WatchDialog> {
   late final modelName = TextEditingController(text: widget.watch?.model ?? '');
   late final variant = TextEditingController(text: widget.watch?.variant ?? '');
   int? startFrom;
+
+  /// The drop value field holds something that is no number: Save waits.
+  bool dropValid = true;
   List<Preview>? previews;
   bool previewing = false;
   String? error;
@@ -168,7 +171,7 @@ class _WatchDialogState extends State<WatchDialog> {
         TextButton(key: const ValueKey('dialog-cancel'), onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
         if (!isNew)
           TextButton(key: const ValueKey('watch-delete'), style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: _remove, child: Text(tr('Delete…'))),
-        FilledButton(key: const ValueKey('watch-save'), onPressed: _save, child: Text(tr('Save'))),
+        FilledButton(key: const ValueKey('watch-save'), onPressed: dropValid || draft.dropRule.kind == 'any' ? _save : null, child: Text(tr('Save'))),
       ],
       children: [
         SettingsSection(
@@ -189,6 +192,7 @@ class _WatchDialogState extends State<WatchDialog> {
                 setState(() {
                   startFrom = id;
                   draft = set.applyTo(draft);
+                  dropValid = true;
                 });
               },
             ),
@@ -234,7 +238,16 @@ class _WatchDialogState extends State<WatchDialog> {
             ),
           ],
         ),
-        ParamsForm(model: model, value: draft, onChanged: (w) => setState(() => draft = w), dates: true),
+        ParamsForm(
+          model: model,
+          value: draft,
+          dates: true,
+          onValid: (ok) => setState(() => dropValid = ok),
+          onChanged: (w) => setState(() {
+            if (w.dropRule != draft.dropRule) dropValid = true;
+            draft = w;
+          }),
+        ),
       ],
     );
   }
@@ -293,7 +306,10 @@ class PreviewRow extends StatelessWidget {
 /// The parameters a watch and a parameter set share. [dates]: the period may also be
 /// from–to dates (a watch); a set only has a number of days.
 class ParamsForm extends StatelessWidget {
-  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false});
+  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false, this.onValid});
+
+  /// The drop value field's validity (see [DropValueRow.onValid]).
+  final ValueChanged<bool>? onValid;
   final PriceModel model;
   final Watch value;
   final ValueChanged<Watch> onChanged;
@@ -457,6 +473,7 @@ class ParamsForm extends StatelessWidget {
                 rule: w.dropRule,
                 currency: currency,
                 onChanged: (r) => onChanged(w.copyWith(dropRule: r)),
+                onValid: onValid,
               ),
             SettingsToggle(
               key: const ValueKey('param-notify'),
@@ -482,19 +499,40 @@ class ParamsForm extends StatelessWidget {
 
 /// The target price or the percent of a drop rule.
 class DropValueRow extends StatefulWidget {
-  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged});
+  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged, this.onValid});
   final DropRule rule;
   final String currency;
   final ValueChanged<DropRule> onChanged;
+
+  /// Whether the field holds a usable value (the dialog disables Save while it doesn't).
+  final ValueChanged<bool>? onValid;
   @override
   State<DropValueRow> createState() => _DropValueRowState();
 }
 
 class _DropValueRowState extends State<DropValueRow> {
-  late final c = TextEditingController(
-    text: widget.rule.kind == 'below' ? formatMoney(widget.rule.value!, widget.currency, language: 'en').replaceAll(RegExp(r'[^0-9.]'), '') : '${widget.rule.value}',
-  );
+  static String _text(DropRule r, String currency) =>
+      r.kind == 'below' ? formatMoney(r.value!, currency, language: 'en').replaceAll(RegExp(r'[^0-9.]'), '') : '${r.value}';
+
+  late final c = TextEditingController(text: _text(widget.rule, widget.currency));
   bool bad = false;
+
+  /// The rule this field last sent: a different one coming in was set from outside (a
+  /// parameter set): the field shows it.
+  late DropRule _sent = widget.rule;
+
+  @override
+  void didUpdateWidget(DropValueRow old) {
+    super.didUpdateWidget(old);
+    if (widget.rule != _sent) {
+      _sent = widget.rule;
+      c.text = _text(widget.rule, widget.currency);
+      if (bad) {
+        bad = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) => widget.onValid?.call(true));
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -503,14 +541,19 @@ class _DropValueRowState extends State<DropValueRow> {
   }
 
   void _changed(String v) {
+    DropRule? rule;
     if (widget.rule.kind == 'below') {
       final minor = parseAmount(v, currencyExponent(widget.currency), strict: false);
-      setState(() => bad = minor == null || minor <= 0);
-      if (!bad) widget.onChanged(DropRule.below(minor!));
+      if (minor != null && minor > 0) rule = DropRule.below(minor);
     } else {
       final n = int.tryParse(v.trim());
-      setState(() => bad = n == null || n < 1 || n > 90);
-      if (!bad) widget.onChanged(DropRule.percent(n!));
+      if (n != null && n >= 1 && n <= 90) rule = DropRule.percent(n);
+    }
+    setState(() => bad = rule == null);
+    widget.onValid?.call(rule != null);
+    if (rule != null) {
+      _sent = rule;
+      widget.onChanged(rule);
     }
   }
 
@@ -553,6 +596,7 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
   late Watch draft = base.applyTo(Watch(title: base.name, areaId: base.areaId));
   late final name = TextEditingController(text: widget.set?.name ?? '');
   late bool isDefault = widget.set?.isDefault ?? false;
+  bool dropValid = true;
   String? error;
 
   @override
@@ -580,7 +624,7 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
     leading: error == null ? null : Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
-      FilledButton(key: const ValueKey('set-save'), onPressed: _save, child: Text(tr('Save'))),
+      FilledButton(key: const ValueKey('set-save'), onPressed: dropValid || draft.dropRule.kind == 'any' ? _save : null, child: Text(tr('Save'))),
     ],
     children: [
       SettingsSection(
@@ -601,7 +645,15 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
           ),
         ],
       ),
-      ParamsForm(model: widget.model, value: draft, onChanged: (w) => setState(() => draft = w)),
+      ParamsForm(
+        model: widget.model,
+        value: draft,
+        onValid: (ok) => setState(() => dropValid = ok),
+        onChanged: (w) => setState(() {
+          if (w.dropRule != draft.dropRule) dropValid = true;
+          draft = w;
+        }),
+      ),
     ],
   );
 }

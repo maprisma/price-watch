@@ -20,7 +20,7 @@ const robotsTtl = Duration(hours: 24);
 
 /// Why a fetch failed; [code] is stable (the CLI prints it, the window translates it):
 /// bad_url, not_https, bad_port, private_address, dns_failed, too_many_redirects,
-/// redirect_not_https, http_status, robots_disallowed, timeout, network, too_large.
+/// redirect_not_https, redirect_refused, http_status, robots_disallowed, timeout, network, too_large.
 final class FetchError implements Exception {
   FetchError(this.code, [this.message = '', this.status]);
   final String code, message;
@@ -200,9 +200,19 @@ final class Fetcher {
   final _hostDone = <String, DateTime>{};
 
   /// Fetches [url]. [automated] (checks) honours robots.txt; a preview the user asked for
-  /// doesn't. [accept] names what we want (HTML; images for the cards).
-  Future<FetchResult> fetch(String url, {bool automated = true, int maxBytes = maxPageBytes, String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', bool useCache = true}) async {
+  /// doesn't. [accept] names what we want (HTML; images for the cards). [allow] decides for
+  /// every address before it is requested, redirect targets included (a watch's vendor list in
+  /// "only" mode, link-only shops): false ends the fetch with `redirect_refused`.
+  Future<FetchResult> fetch(
+    String url, {
+    bool automated = true,
+    int maxBytes = maxPageBytes,
+    String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+    bool useCache = true,
+    bool Function(Uri uri)? allow,
+  }) async {
     var uri = checkUrl(url);
+    if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
     final original = uri.toString();
     if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
     final cached = useCache ? cache.page(original) : null;
@@ -223,6 +233,7 @@ final class Fetcher {
         if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
         uri = checkUrl('$next');
+        if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
         if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
         continue;
       }

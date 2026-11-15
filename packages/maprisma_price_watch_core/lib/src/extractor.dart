@@ -13,7 +13,10 @@ import 'money.dart';
 
 /// Shipping to some countries, as an OfferShippingDetails says it.
 final class ShippingOption {
-  ShippingOption({this.rateMinor, this.currency, this.countries = const [], this.handlingMin, this.handlingMax, this.transitMin, this.transitMax});
+  ShippingOption({this.rateMinor, this.currency, this.countries = const [], this.handlingMin, this.handlingMax, this.transitMin, this.transitMax, this.doesNotShip = false});
+
+  /// `doesNotShip: true`: the shop says it does not deliver to [countries].
+  final bool doesNotShip;
 
   /// The rate in [currency]'s minor units (0: free; null: not said).
   final int? rateMinor;
@@ -33,6 +36,7 @@ final class ShippingOption {
   bool reaches(List<String> destination) => countries.isEmpty || destination.any(countries.contains);
 
   Map<String, Object?> toJson() => {
+    if (doesNotShip) 'does_not_ship': true,
     'rate_minor': rateMinor,
     'currency': currency,
     'countries': countries,
@@ -107,15 +111,38 @@ final class Extraction {
 
   bool get found => products.any((p) => p.offers.any((o) => o.priceMinor != null));
 
-  /// The product that matches [gtin] (or the first with a price, or the first).
-  ExtractedProduct? product({String gtin = ''}) {
+  /// The product a watch with this identity means, or null: with a [gtin] only the product
+  /// with that GTIN; else with a [model] one whose MPN, SKU or name names it; with a [variant]
+  /// only one whose name or SKU names it too. Without any identity the page's first product
+  /// (its main one). Never another product with a price instead: that is a mismatch.
+  ExtractedProduct? product({String gtin = '', String model = '', String variant = ''}) {
     if (products.isEmpty) return null;
     if (gtin.isNotEmpty) {
       for (final p in products) {
         if (_sameGtin(p.gtin, gtin)) return p;
       }
+      // a product without a GTIN may still be it when the model says so
+      if (model.isEmpty) return null;
+      return _byModel(products.where((p) => p.gtin.isEmpty), model, variant);
     }
-    return products.firstWhere((p) => p.offers.any((o) => o.priceMinor != null), orElse: () => products.first);
+    if (model.isNotEmpty) return _byModel(products, model, variant);
+    if (variant.isNotEmpty) return products.where((p) => _names(p, variant)).firstOrNull;
+    return products.first;
+  }
+
+  static String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s_./-]+'), '');
+  static bool _names(ExtractedProduct p, String word) {
+    final w = _plain(word);
+    return w.isNotEmpty && [p.name, p.sku, p.mpn].any((x) => _plain(x).contains(w));
+  }
+
+  static ExtractedProduct? _byModel(Iterable<ExtractedProduct> list, String model, String variant) {
+    final m = _plain(model);
+    for (final p in list) {
+      final named = _plain(p.mpn) == m || _plain(p.sku) == m || _plain(p.name).contains(m);
+      if (named && (variant.isEmpty || _names(p, variant))) return p;
+    }
+    return null;
   }
 
   Map<String, Object?> toJson() => {'source': source, 'site_name': siteName, 'products': [for (final p in products) p.toJson()]};
@@ -319,7 +346,8 @@ ShippingOption _ldShipping(Map s, Object? Function(Object?) deref, String? offer
     currency = offerCurrency;
     rateMinor = parseAmount(rate, currencyExponent(offerCurrency));
   }
-  if (s['doesNotShip'] == true || s['doesNotShip'] == 'true') {
+  final noShipping = s['doesNotShip'] == true || '${s['doesNotShip']}'.toLowerCase() == 'true';
+  if (noShipping) {
     rateMinor = null;
     currency = null;
   }
@@ -351,7 +379,7 @@ ShippingOption _ldShipping(Map s, Object? Function(Object?) deref, String? offer
 
   final (hMin, hMax) = time is Map ? days(time['handlingTime']) : (null, null);
   final (tMin, tMax) = time is Map ? days(time['transitTime']) : (null, null);
-  return ShippingOption(rateMinor: rateMinor, currency: rateMinor == null ? null : currency, countries: countries, handlingMin: hMin, handlingMax: hMax, transitMin: tMin, transitMax: tMax);
+  return ShippingOption(rateMinor: rateMinor, currency: rateMinor == null ? null : currency, countries: countries, handlingMin: hMin, handlingMax: hMax, transitMin: tMin, transitMax: tMax, doesNotShip: noShipping);
 }
 
 String? _availability(String v) {

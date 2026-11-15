@@ -59,7 +59,6 @@ Future<void> addDemo(PriceServices s, Map<String, Object> pages) async {
   final guitar = store.addWatch(
     Watch(
       title: 'Yamaha CG182C classical guitar',
-      gtin: '4957812345678',
       areaId: 2,
       seedUrls: ['https://shop.example/p/cg182c', 'https://laden.example/4p', 'https://us.example/guitar', 'https://www.amazon.de/dp/B000', 'https://blocked.example/p'],
       intervalMinutes: 360,

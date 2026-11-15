@@ -179,6 +179,31 @@ void main() {
     expect(w.store.offers(1).map((o) => o.url), ['https://shop.example/p/cg182c'], reason: 'shops no longer listed are dropped');
   });
 
+  testWidgets('a broken target price disables Save; a parameter set\'s target shows in the field', (tester) async {
+    final w = await openWindow(tester);
+    w.store.addParamSet(ParamSet(name: 'Target', areaId: 2, dropRule: const DropRule.below(50000)));
+    w.state(tester).model.reload();
+    await tester.tap(find.byKey(const ValueKey('watch-params-1')));
+    await settle(tester);
+    FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('watch-save')));
+    await tapChoice(tester, 'param-drop');
+    await settle(tester);
+    await tester.tap(find.text('Below a target price').last);
+    await settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('drop-value')), 'lots');
+    await settle(tester);
+    expect(save().onPressed, isNull, reason: 'an unreadable target never saves the old one');
+    await tapChoice(tester, 'start-from');
+    await settle(tester);
+    await tester.tap(find.text('Target').last);
+    await settle(tester);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('drop-value'))).controller!.text, '500.00');
+    expect(save().onPressed, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('watch-save')));
+    await settle(tester);
+    expect(w.store.watch(1)!.dropRule.toJson(), {'kind': 'below', 'value': 50000});
+  });
+
   testWidgets('Esc: menu, then dialog, then a field, then a side page, then the window hides', (tester) async {
     final calls = recordWindow(tester);
     await openWindow(tester);

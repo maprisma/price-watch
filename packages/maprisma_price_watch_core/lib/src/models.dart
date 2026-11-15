@@ -390,10 +390,19 @@ final class Offer {
     this.status = 'pending',
     this.error = '',
     this.linkOnly = false,
+    this.ships,
+    this.finalUrl = '',
   });
 
   final int id, watchId;
-  final String url, domain, shopName, title, image;
+
+  /// [url] is the product page as given (the offer's key); [finalUrl] where it led after
+  /// redirects, and [domain] that page's shop.
+  final String url, domain, shopName, title, image, finalUrl;
+
+  /// Whether the shop delivers to the area: true (an option reaches it), false (it says it
+  /// doesn't, or ships only to other countries), null (the page doesn't say).
+  final bool? ships;
   final int? priceMinor;
   final String? currency;
 
@@ -416,7 +425,8 @@ final class Offer {
   final String? comparedCurrency, fxDate;
   final DateTime? lastCheckedAt;
 
-  /// pending · ok · no_price · blocked (robots.txt) · error · link_only
+  /// pending · ok · no_price · mismatch (the page shows another product) · blocked (robots.txt,
+  /// or a redirect to a shop the watch may not read) · error · link_only
   final String status;
   final String error;
   final bool linkOnly;
@@ -449,6 +459,8 @@ final class Offer {
     'status': status,
     'error': error,
     'link_only': linkOnly,
+    'ships': ships,
+    'final_url': finalUrl,
   };
 }
 

@@ -118,6 +118,8 @@ final class Eligibility {
 Eligibility eligibility(Offer o, Watch w) {
   final violations = <String>[], unknowns = <String>[];
   if (o.status != 'ok' || o.comparedMinor == null) return Eligibility(['no_price'], unknowns, false);
+  // the shop says it doesn't deliver to the area: never counted, whatever the unknown handling
+  if (o.ships == false) return Eligibility(['no_delivery'], unknowns, false);
   if (o.availability == 'out_of_stock' || o.availability == 'discontinued') violations.add('out_of_stock');
   if (o.shippingMinor == null) unknowns.add('shipping');
   if (w.maxDeliveryDays != null) {
@@ -237,121 +239,207 @@ final class PriceWatchCore {
     }
   }
 
+  String _shopName(String host, VendorList? list, List<VendorList> all) =>
+      list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
+
+  /// Whether a check of a watch with [list] may read [uri] (also every redirect target): never
+  /// a link-only shop, and with a list in "only" mode only its shops.
+  bool _mayRead(Uri uri, VendorList? list, List<VendorList> all) {
+    final host = uri.host.toLowerCase();
+    if (linkOnlyHost(host, list, all)) return false;
+    if (list != null && list.mode == 'only' && list.vendorFor(host) == null) return false;
+    return true;
+  }
+
   Future<CheckReport> _check(Watch w, String trigger) async {
     final area = store.area(w.areaId)!;
     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
     final allLists = store.vendorLists();
     final runId = store.startRun(w.id, trigger: trigger, at: _clock());
-    final fx = await rates();
-    final urls = plannedUrls(w);
+    var finished = false;
     var samples = 0, failed = 0;
-    final offers = <Offer>[];
-    for (final url in urls) {
-      final uri = Uri.parse(url);
-      final host = uri.host.toLowerCase();
-      final shopName = list?.vendorFor(host)?.name ?? allLists.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
-      final at = _clock();
-      if (linkOnlyHost(host, list, allLists)) {
-        final o = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
-        store.upsertOffer(o);
-        offers.add(o);
-        continue;
-      }
-      Offer offer;
-      try {
-        final page = await fetcher.fetch(url, automated: true);
-        final x = extractProducts(page.text, base: page.url);
-        offer = _offerFrom(w, area, x, url: url, host: host, shopName: x.siteName.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? x.siteName : shopName, fx: fx, at: at);
-      } on FetchError catch (e) {
-        failed++;
-        offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: e.code == 'robots_disallowed' ? 'blocked' : 'error', error: e.code, lastCheckedAt: at);
-      }
-      store.transaction(() {
-        final id = store.upsertOffer(offer);
-        if (offer.priceMinor != null && offer.currency != null) {
-          store.addSample(PriceSample(
-            offerId: id,
-            watchId: w.id,
-            runId: runId,
-            at: at,
-            priceMinor: offer.priceMinor!,
-            currency: offer.currency!,
-            shippingMinor: offer.shippingMinor,
-            comparedMinor: offer.comparedMinor,
-            comparedCurrency: offer.comparedCurrency,
-            fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
-            fxDate: offer.currency == area.currency ? null : offer.fxDate,
-            availability: offer.availability,
-            eligible: eligibility(offer, w).counted,
-          ));
-          samples++;
-        }
-      });
-      offers.add(offer);
+    // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
+    void finish(String status, String note) {
+      if (finished) return;
+      finished = true;
+      store.finishRun(runId, status, note: note, at: _clock());
     }
-    store.pruneOffers(w.id, w.seedUrls);
-    final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
-    store.finishRun(runId, status, note: '$samples samples, $failed failed', at: _clock());
-    store.setLastCheck(w.id, _clock(), status);
-    return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
+
+    try {
+      final fx = await rates();
+      final urls = plannedUrls(w);
+      for (final url in urls) {
+        final uri = Uri.parse(url);
+        final host = uri.host.toLowerCase();
+        final shopName = _shopName(host, list, allLists);
+        final at = _clock();
+        Offer offer;
+        if (linkOnlyHost(host, list, allLists)) {
+          offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
+        } else {
+          try {
+            final page = await fetcher.fetch(url, automated: true, allow: (u) => _mayRead(u, list, allLists));
+            // the offer belongs to the shop the page came from, after redirects
+            final finalHost = page.url.host.toLowerCase();
+            var name = _shopName(finalHost, list, allLists);
+            final x = extractProducts(page.text, base: page.url);
+            if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
+            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
+          } on FetchError catch (e) {
+            failed++;
+            offer = Offer(
+              watchId: w.id,
+              url: url,
+              domain: host,
+              shopName: shopName,
+              status: e.code == 'robots_disallowed' || e.code == 'redirect_refused' ? 'blocked' : 'error',
+              error: e.code,
+              lastCheckedAt: at,
+            );
+          }
+        }
+        // the watch may have been deleted while the page loaded: then nothing is written
+        final kept = store.transaction(() {
+          if (store.watch(w.id) == null) return false;
+          final id = store.upsertOffer(offer);
+          if (offer.priceMinor != null && offer.currency != null) {
+            store.addSample(PriceSample(
+              offerId: id,
+              watchId: w.id,
+              runId: runId,
+              at: at,
+              priceMinor: offer.priceMinor!,
+              currency: offer.currency!,
+              shippingMinor: offer.shippingMinor,
+              comparedMinor: offer.comparedMinor,
+              comparedCurrency: offer.comparedCurrency,
+              fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
+              fxDate: offer.currency == area.currency ? null : offer.fxDate,
+              availability: offer.availability,
+              eligible: eligibility(offer, w).counted,
+            ));
+            samples++;
+          }
+          return true;
+        });
+        if (!kept) {
+          finish('deleted', 'the watch was deleted during the check');
+          return CheckReport(watchId: w.id, status: 'deleted', runId: runId);
+        }
+      }
+      final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+      store.transaction(() {
+        if (store.watch(w.id) == null) return;
+        store.pruneOffers(w.id, w.seedUrls);
+        store.setLastCheck(w.id, _clock(), status);
+      });
+      finish(status, '$samples samples, $failed failed');
+      return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
+    } catch (e) {
+      finish('failed', 'error: $e');
+      rethrow;
+    }
   }
 
-  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
-    final product = x.product(gtin: w.gtin);
-    if (product == null) return Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'no_price', error: 'no_product', lastCheckedAt: at);
-    final priced = [
+  /// The watch's product on the page (identity: GTIN, model, variant; else `mismatch`), and of
+  /// its offers the cheapest eligible one by delivered price in the area's currency (item +
+  /// the cheapest shipping option that reaches the area, each option converted first).
+  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+    Offer bare(String status, String error, {ExtractedProduct? p}) => Offer(
+      watchId: w.id,
+      url: url,
+      finalUrl: finalUrl,
+      domain: host,
+      shopName: shopName,
+      title: p?.name ?? '',
+      image: p?.image ?? '',
+      gtin: p?.gtin ?? '',
+      mpn: p?.mpn ?? '',
+      sku: p?.sku ?? '',
+      brand: p?.brand ?? '',
+      status: status,
+      error: error,
+      lastCheckedAt: at,
+    );
+    if (x.products.isEmpty) return bare('no_price', 'no_product');
+    final product = x.product(gtin: w.gtin, model: w.model, variant: w.variant);
+    if (product == null) return bare('mismatch', 'mismatch', p: x.products.first);
+    final candidates = <Offer>[
       for (final o in product.offers)
-        if (o.priceMinor != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition)) o,
+        if (o.priceMinor != null && o.currency != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition))
+          _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at),
     ];
-    // the cheapest real offer; an AggregateOffer's lowPrice only when there is nothing else
-    priced.sort((a, b) {
-      if (a.aggregate != b.aggregate) return a.aggregate ? 1 : -1;
-      return a.priceMinor!.compareTo(b.priceMinor!);
+    if (candidates.isEmpty) return bare('no_price', 'no_price', p: product);
+    // counted ones first, then priced ones, each by delivered price; real offers before an
+    // AggregateOffer's lowPrice at the same price
+    int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
+    candidates.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      if (r != 0) return r;
+      final c = (a.comparedMinor ?? 0).compareTo(b.comparedMinor ?? 0);
+      if (c != 0) return c;
+      return (a.aggregate ? 1 : 0).compareTo(b.aggregate ? 1 : 0);
     });
-    final best = priced.firstOrNull;
-    if (best == null) {
-      return Offer(watchId: w.id, url: url, domain: host, shopName: shopName, title: product.name, image: product.image, gtin: product.gtin, mpn: product.mpn, sku: product.sku, brand: product.brand, status: 'no_price', error: 'no_price', lastCheckedAt: at);
+    return candidates.first;
+  }
+
+  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+    final currency = o.currency!;
+    // which options reach the area: one saying "does not ship" there rules the area out; when
+    // every option names other countries only, it can't deliver here either
+    final reaching = [for (final s in o.shipping) if (!s.doesNotShip && s.reaches(area.countries)) s];
+    final refused = o.shipping.any((s) => s.doesNotShip && s.reaches(area.countries));
+    bool? ships;
+    if (refused && reaching.isEmpty) {
+      ships = false;
+    } else if (reaching.isNotEmpty) {
+      ships = true;
+    } else if (o.shipping.isNotEmpty && o.shipping.every((s) => s.countries.isNotEmpty || s.doesNotShip)) {
+      ships = false;
     }
-    // shipping to the area: the cheapest option that reaches one of its countries
-    final reaching = [for (final s in best.shipping) if (s.reaches(area.countries)) s];
-    ShippingOption? ship;
-    for (final s in reaching) {
-      if (s.rateMinor == null) continue;
-      if (ship == null || s.rateMinor! < ship.rateMinor!) ship = s;
-    }
-    final delivery = ship ?? reaching.firstOrNull;
+    // the cheapest reaching option, every rate in the offer's currency first
     int? shipping;
-    if (ship != null) {
-      shipping = ship.currency == best.currency ? ship.rateMinor : fx?.convert(ship.rateMinor!, ship.currency!, best.currency!);
+    ShippingOption? chosen;
+    for (final s in reaching) {
+      if (s.rateMinor == null || s.currency == null) continue;
+      final inOffer = s.currency == currency ? s.rateMinor : fx?.convert(s.rateMinor!, s.currency!, currency);
+      if (inOffer == null) continue;
+      if (shipping == null || inOffer < shipping) {
+        shipping = inOffer;
+        chosen = s;
+      }
     }
-    final total = best.priceMinor! + (shipping ?? 0);
-    final compared = fx == null && best.currency != area.currency ? null : (best.currency == area.currency ? total : fx!.convert(total, best.currency!, area.currency));
+    final delivery = chosen ?? reaching.firstOrNull;
+    final total = o.priceMinor! + (shipping ?? 0);
+    final compared = currency == area.currency ? total : fx?.convert(total, currency, area.currency);
     return Offer(
       watchId: w.id,
       url: url,
+      finalUrl: finalUrl,
       domain: host,
-      shopName: best.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? best.seller : shopName,
+      shopName: o.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? o.seller : shopName,
       title: product.name,
       image: product.image,
-      priceMinor: best.priceMinor,
-      currency: best.currency,
-      shippingMinor: shipping,
+      priceMinor: o.priceMinor,
+      currency: currency,
+      shippingMinor: ships == false ? null : shipping,
       deliveryMinDays: delivery?.deliveryMin,
       deliveryMaxDays: delivery?.deliveryMax,
-      availability: best.availability,
-      paymentMethods: best.paymentMethods,
-      seller: best.seller,
+      availability: o.availability,
+      paymentMethods: o.paymentMethods,
+      seller: o.seller,
       gtin: product.gtin,
       mpn: product.mpn,
       sku: product.sku,
       brand: product.brand,
-      aggregate: best.aggregate,
+      aggregate: o.aggregate,
       comparedMinor: compared,
       comparedCurrency: compared == null ? null : area.currency,
-      fxDate: best.currency == area.currency ? null : fx?.date,
+      fxDate: currency == area.currency ? null : fx?.date,
       lastCheckedAt: at,
       status: compared == null ? 'error' : 'ok',
       error: compared == null ? 'no_rate' : '',
+      ships: ships,
     );
   }
 

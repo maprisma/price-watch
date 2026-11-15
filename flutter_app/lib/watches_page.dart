@@ -489,6 +489,7 @@ class VendorCard extends StatelessWidget {
       'ok' when o.comparedMinor != null => money(o.comparedMinor!, o.comparedCurrency!),
       'link_only' => tr('Link only'),
       'blocked' => tr('Not read'),
+      'mismatch' => tr('Other product'),
       'pending' => tr('Not checked yet'),
       _ => tr('No price'),
     };
@@ -570,12 +571,14 @@ class VendorCard extends StatelessWidget {
     if (o.title.isNotEmpty) rows.add(Padding(padding: const EdgeInsets.only(bottom: AppSpace.sm), child: Text(o.title, style: muted, maxLines: 2, overflow: TextOverflow.ellipsis)));
     switch (o.status) {
       case 'ok':
-        final shipping = o.shippingMinor == null ? tr('shipping unknown') : (o.shippingMinor == 0 ? tr('free shipping') : trf('+ {0} shipping', [money(o.shippingMinor!, o.currency!)]));
+        final shipping = o.ships == false ? tr('no delivery here') : o.shippingMinor == null ? tr('shipping unknown') : (o.shippingMinor == 0 ? tr('free shipping') : trf('+ {0} shipping', [money(o.shippingMinor!, o.currency!)]));
         rows.add(line(Icons.sell_outlined, '${money(o.priceMinor!, o.currency!)} · $shipping'));
         if (o.comparedCurrency != null && o.comparedCurrency != o.currency) {
           rows.add(line(Icons.currency_exchange, trf('{0} at the ECB rate of {1}', [money(o.comparedMinor!, o.comparedCurrency!), o.fxDate ?? '?'])));
         }
-        rows.add(line(Icons.local_shipping_outlined, deliveryText(o.deliveryMinDays, o.deliveryMaxDays), color: e.violations.contains('delivery') ? scheme.error : null));
+        rows.add(o.ships == false
+            ? line(Icons.local_shipping_outlined, tr('Does not deliver to this area.'), color: scheme.error)
+            : line(Icons.local_shipping_outlined, deliveryText(o.deliveryMinDays, o.deliveryMaxDays), color: e.violations.contains('delivery') ? scheme.error : null));
         rows.add(line(
           Icons.payments_outlined,
           o.paymentMethods == null || o.paymentMethods!.isEmpty ? tr('Payment methods unknown') : trf('{0} (the shop’s claim)', [o.paymentMethods!.map(paymentName).join(', ')]),
@@ -590,7 +593,9 @@ class VendorCard extends StatelessWidget {
       case 'link_only':
         rows.add(line(Icons.open_in_new, tr('This shop is not read automatically: check the price in the browser.')));
       case 'blocked':
-        rows.add(line(Icons.block, problemText('robots_disallowed'), color: marks.fresh));
+        rows.add(line(Icons.block, problemText(o.error == 'redirect_refused' ? 'redirect_refused' : 'robots_disallowed'), color: marks.fresh));
+      case 'mismatch':
+        rows.add(line(Icons.help_outline, problemText('mismatch'), color: marks.fresh));
       case 'pending':
         rows.add(line(Icons.schedule, tr('Check now reads this page.')));
       default:
