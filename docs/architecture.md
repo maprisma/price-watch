@@ -1,4 +1,4 @@
-# Maprisma Price Watch: architecture (steps 1 to 4, Find shops)
+# Maprisma Price Watch: architecture (steps 1 to 4, Find shops, Quick watch)
 
 Step 1 of [proposal.md](proposal.md): the family shell, settings, SQLite, URL watches with the
 schema.org preview, areas with currencies (ECB rates), vendor lists, named parameter sets, and a
@@ -8,7 +8,8 @@ the bar icon. Step 3 (section [Step 3](#step-3-shop-notes-and-trust)): shops, th
 levels, warnings, notes. Step 4 (section [Step 4](#step-4-ask-ai-a-request-becomes-watches)): Ask AI's
 search sessions, page verification and Define watch. [Find shops](#find-shops-a-watch-without-pages-looks-for-them):
 a watch without product pages finds them in the shops' own search pages (and with the AI's web
-search when it is allowed). The plan: [plan.md](plan.md).
+search when it is allowed). [Quick watch](#quick-watch-one-prompt-becomes-a-watch): one prompt ("What would
+you like to watch?") becomes a watch; the AI and Find shops do the rest. The plan: [plan.md](plan.md).
 
 ```
 flutter_app/                         the window (Flutter, GTK runner)
@@ -556,7 +557,7 @@ maprisma-price-watch-core sessions list | show <id> | delete <id>
 
 ### Window (step 4)
 
-`ask_page.dart` (sidebar "Ask AI" above Watches, Ctrl+K; the sidebar entry spins while a search
+`ask_page.dart` (since Quick watch reached from the field's clock menu — the sidebar's "Ask AI" and Ctrl+K now focus the field; the sidebar entry spins while a search
 runs, and the close button hides then): the prompt with the family's **mic button**
 (`voice_input.dart`, `mic_button.dart` copied unchanged from maprisma-dictation, app id
 `com.maprisma.PriceWatch`), the reading chips, Area and Vendor list, the helper line and web search
@@ -796,3 +797,155 @@ All 6 findings held and are fixed; regression tests in `test/review_find_shops_t
    the cap too, so the runner lock is released then.
 6. **CLI:** `vendors search-url <d> --set` without a value is a usage error (`--set ''` clears);
    `--detect` with `--set` is refused.
+
+## Quick watch: one prompt becomes a watch
+
+Uwe (2026-11-15): "prompt a product and Ask AI is doing all for you". The design answers of Codex
+([easy-watch-codex.md](research/easy-watch-codex.md)) and Antigravity
+([easy-watch-antigravity.md](research/easy-watch-antigravity.md)) were merged into the decision in
+[proposal.md](proposal.md) ("Quick watch"); where they differed the decision says which.
+
+### The input, read locally first (`quick_prompt.dart`, no AI, no network)
+
+`classifyPrompt` decides what the field holds:
+
+| Input | Kind | What happens |
+|---|---|---|
+| an address (`https://…`; fragment and tracking parameters dropped by `checkCandidateUrl`; http, IPs, local names, search pages refused) | `url` | the page is read (`readProductPage`, as the user asked: like Preview), the watch is **made at once** on Enter with the page's identity (title, GTIN, or the MPN as its model without one) and its offer as the first check; Find shops then looks for more shops in the background |
+| a number of 8/12/13/14 digits (spaces/dashes allowed) with a **valid check digit** | `gtin` | the watch is **made at once** (title "EAN …" until a page names it); Find shops (+ the AI's web search when allowed) fills in shops and the name. A wrong check digit is said so (`bad_gtin`) and nothing is searched |
+| words with a model number ("C9", "CG182C", "WH-1000XM5") or two capitalised words, no wish word | `name` | Find shops (no AI) and Ask AI's search (only with web search allowed) **together**; one **Ready** product, or 2–5 choices |
+| words with a wish word in the 8 languages ("good", "günstig", "bon", "barato", …), or an article and no model, or fewer than two capitalised words | `wish` | Ask AI's search; ranked products, each with **Watch** |
+
+A name's brand is its first word and its model the words after it when they hold a model number
+("Cordoba C9 Crossover" → Cordoba / "C9 Crossover"); without one there is no model (the title only:
+pages are offered, never confirmed, as Find shops does).
+
+### Parameters without questions (`readQuickParams`, `quickDraft`)
+
+Precedence: the watch's fallbacks → the **default parameter set** (copied into the watch: later
+edits of the set don't change it) → the **prompt's words** → chip edits. Phrases in the 8 languages:
+
+| Words (examples) | Parameter |
+|---|---|
+| "within 3 days", "innerhalb von 3 Tagen", "livraison sous 5 jours", "entrega en 4 días", "consegna entro 3 giorni", "em até 3 dias", "binnen 2 dagen", "w ciągu 3 dni" | max delivery days |
+| "with PayPal", "mit PayPal", "per Kreditkarte oder Rechnung", "avec PayPal", … (card words only after "with/mit/per/pay by", so a graphics card is no payment) | payment methods |
+| "for two weeks", "für zwei Wochen", "pendant un mois", "durante dos semanas", "per due settimane", "por duas semanas", "voor twee weken", "przez dwa tygodnie"; "until 24.12.", "bis 24.12.", "until March 3", "2026-12-01" | period (days, or from today to the date) |
+| "daily", "hourly", "every 6 hours", "alle 6 Stunden", "täglich", "toutes les heures", "co 6 godzin", … | interval |
+| "in Austria", "in Österreich", "en España", "w Polsce", … | a **single-country area** (the one with exactly that country, else made with the watch: name, country, its currency — e.g. Austria AT EUR — and taken away again by Undo when nothing else uses it). Never a wider one: "in Austria" must not count shops that deliver only to Germany. "Europe/EU" picks the EU area |
+| "notify me below 900 €", "benachrichtige mich, wenn es unter 300 € fällt", "Alarm unter …", "10 % billiger", "at least 15 % off" | drop rule (below / percent) |
+| "under 900 €", "unter 900 €" (step 4's budget words) | with a **specific** product (name, address, EAN): the alert target (below N); with a **wish**: only the search budget, offered as the chip "Set target ≤ N" |
+
+What is left is the product's words. Numbers count only with their cue (a "12 string guitar" has
+no parameter); a date is read before amounts ("bis 24.12." is no budget).
+
+### A name: Find shops + Ask AI → Ready (`quick_watch.dart` `QuickWatch`)
+
+- `ShopFinder.find` on a probe watch (title, model; the prompt's area, also a new one not stored
+  yet), `useAi: false`; at the same time `PriceSearch.search` (step 4: one helper call, every page
+  read by the app) — only when Maprisma Settings › AI allows web search; without it the helper
+  could only suggest the name back (`aiReason` off). No helper: `no_helper` with the reason.
+- The AI's product that is the named one (same model, or its title holds brand + model) joins it;
+  its pages and Find shops' are one candidate. The confirmed pages are grouped by the **GTIN they
+  show**: two or more GTINs = different variants → 2–5 **choices** (each its own Watch); one → the
+  **Ready** product (the AI's other products below it); none confirmed → the named product with
+  its **possible matches** ("Possible matches — check variant": GTIN differs, variant not named, only
+  the title, no price), Include per page, and **Watch anyway (keep looking)**.
+- The Ready card: picture, name, model/variant/EAN, the best checked delivered price **within the
+  prompt's parameters** (`bestFor`: delivery time, payment, stock, delivery to the area; else the best
+  one, "not within the parameters"; out of stock said so), the number of shops, each shop's trust
+  badge, the chips, Watch (Enter on the same words = Watch).
+
+### Creating (`createWatch`)
+
+The existing save path (`PriceStore.addWatch`) with: the parameters (set + prompt + chips), the
+candidate's identity, its confirmed pages one per shop (cheapest first, up to the seller limit) and
+the included possible ones. In the same transaction the Quick record (`watches.quick`, schema 8:
+the prompt, its kind, the set's id/name and **values**, the fields the prompt set, an area made for
+it), the search product's watch (Ask AI's list says Watching), and the Find shops result as the
+watch's shop search (so Find shops runs by itself again only a day later). Then the **pages read
+during the search are the watch's first check**: `PriceWatchCore.check(id, prefetched: {url:
+offer})` writes them as one run (trigger `quick`, the baseline) **without fetching them again**
+(`reusableOffer`: a read product, not a blocked or failed one; an area changed on the card reads
+them again). An address or an EAN then runs Find shops in the background under the runner lock
+(`findShops(reuse: true, prefetched: the first check's offers)`): the pages it adds are checked
+with the offers it read, the first ones not read again; **a cheaper shop found in these first
+minutes is no drop** (that run's alert is dropped: it is the baseline with all the shops); an EAN's
+watch gets the cheapest confirmed page's name. A watch made from a wish without checked pages
+looks for shops at once too; one with no pages keeps looking (Find shops at most once a day, as
+before).
+
+**Undo** (`undo`): the watch goes with its offers, samples and runs (cascades), and an area made
+for it when no watch or set uses it.
+
+### Chips
+
+`quickChips(watch, quick)`: the prompt's fields first (accent-tinted; × when the value is still the
+prompt's and differs from the set's: `revert` puts back the set's value from the Quick record), then
+area, period, interval, delivery, payment, drop (a popover of usual values: `setField`), ⚙ the whole
+dialog. A chip edit updates the watch at once and judges the **newest check's samples again**
+(`reassessLatest`: eligible/alertable from the stored offers), so the best price follows without a
+fetch; a new area is checked (shipping depends on it). The Ready card's chips change the draft
+before the watch is made.
+
+### AI rules
+
+Unchanged from step 4: the AI only **proposes** products and addresses; prices come only from pages
+the app read itself; web search only as Maprisma Settings › AI allows. A watch is made only by the
+**user's own Enter or click** — on the Ready card, a choice or a wish's card; for an address or an
+EAN the Enter on the user's own exact input counts (the user named the product exactly; no AI
+picked it). So Price Watch still needs no Ask AI action id and writes nothing to the shared action log.
+
+### Window (`quick_watch_view.dart`)
+
+- **The field** "What would you like to watch?" at the top of the Watches column (in the middle when
+  there are no watches, with "New watch with all parameters" under it), the family's mic button, a
+  clock menu with Ask AI's earlier searches and "Ask AI: all searches…" (the Ask AI page stays).
+  Ctrl+K, `/` (no field focused, no dialog), the sidebar's **Ask AI** and `--focus-prompt` (the bar
+  menu's **New watch…**, through the runner's single instance "open") focus it. "+" / Ctrl+N still
+  open the blank parameter dialog.
+- **Results** under it: searching (shops n of m, the AI's phase, Cancel), the Ready card, choices, a
+  wish's ranked cards ("N products to choose from", Set target ≤ N; a watched one says **Watching ·
+  Open** and the list stays), notes (web search off with Open Maprisma Settings; no helper), browser
+  searches, a field to paste a product page (watched at once), **Continue checking** for an AI search
+  that was stopped or interrupted (`continueSearch`, no new helper call). Esc closes them.
+- **"Watching <title>"**: shops · checked now · next check …, **Undo (10 s)**, and "Checks while the
+  app is closed are off" with **Turn them on** (Settings › Background checks' systemctl).
+- A Quick watch's header (vendor column) shows its chips.
+
+### Bar
+
+The tray menu: **New watch…** (`maprisma-price-watch --focus-prompt`, id 7, after Open Price
+Watch). The COSMIC applet stays minimal (a click toggles).
+
+### CLI
+
+```
+maprisma-price-watch-core watch "<prompt>" [--yes | --pick <n>] [--json] [--no-ai]
+```
+
+Prints how the prompt was read, the parameters (the prompt's in brackets, × where they differ from
+the set), the AI's part, Find shops' shops, the Ready product / choices / products with their
+pages and possible matches. It **makes nothing** for a name or a wish unless `--yes` (the Ready
+product) or `--pick <n>` (one of them); an address or an EAN is watched at once (their own exact
+input), its background search awaited.
+
+### Tests
+
+- Core `test/quick_watch_test.dart` (fake shops and helper): addresses (tracking, http, IP), EAN
+  check digits (13, 8, spaced, wrong), names and wishes in several languages; parameters in German
+  (unter 900 €, innerhalb von 3 Tagen, mit PayPal, für zwei Wochen, in Österreich), English, French,
+  Spanish, Italian, Portuguese, Dutch, Polish, dates, intervals, card words, percent alerts; budget vs
+  target; precedence and the copied set; a name → Ready → Watch (no second fetch, samples, the best
+  within the parameters, the shop search recorded, chips); × and a popover judged again without a
+  fetch; variants by GTIN → choices; nothing confirmed → Watch anyway; an address (at once, more
+  shops in the background, the first page not read again, no false drop, Undo with its data); an
+  EAN (the name filled in); a new single-country area and its Undo; a wish (ranked, Watching, Ask
+  AI's list, Set target); the CLI (text, nothing made, `--yes --json`, an address).
+- Flutter `test/quick_watch_window_test.dart`: field → Ready card → Enter → the watch selected with
+  its chips, Watching · Open, the background note and Turn them on (dark and light); × on a chip;
+  an address with Undo (and Undo gone after 10 s); a wish's cards with Watch and Set target, the list
+  stays (dark and light); Ctrl+K, `/`, Ask AI, `--focus-prompt`, Esc; no web search (note, browser
+  links, paste, Watch anyway); the empty state. Screenshots `shots/*-33…37-*.png`. The step-4 tests
+  reach Ask AI's page through the field's clock menu.
+- Rust: the tray menu's New watch… (label, id, action, enabled while a run goes on) and
+  `Programs::new_watch` (`--focus-prompt`).

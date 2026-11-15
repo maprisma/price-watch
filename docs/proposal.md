@@ -134,3 +134,20 @@ politeness (requests per shop); the shared AI helper is set in Maprisma Settings
   the sidebar that switches Light ↔ Dark (a long press goes back to Follow the desktop). Light and
   Dark keep the desktop's accent and corners; only the palette changes (the opposite one is derived
   from the accent when the desktop gives just one). Saved in settings.json, applied at once.
+- **Quick watch** (2026-11-15, Uwe: "prompt a product and Ask AI is doing all for you"; designs
+  by Codex and Antigravity in [research](research/easy-watch-codex.md), merged): **one field**
+  "What would you like to watch?" on the Watches page (Ctrl+K, `/`, the sidebar's Ask AI and the
+  bar's New watch… lead to it; the Ask AI page stays for its earlier searches). The input is read
+  locally first: a **product page's address** or a valid **EAN** is watched **at once** on Enter
+  (the user named the product exactly; Undo for a while), more shops are found in the background;
+  a **name** gets Find shops and the AI's web search together and one **Ready** card (or 2–5 to
+  choose from when several variants turn up) whose Enter/Watch makes the watch; a **vague wish**
+  gets ranked cards with Watch each, the list stays. **No questions**: parameters come from the
+  default set (copied into the watch), then the prompt's words (delivery within N days, payment,
+  period, interval, a single-country area, "notify below N" / "N % off"); "under N" is a target for
+  one product and only a budget for a wish ("Set target ≤ N"). Chips show them (the prompt's first,
+  × back to the set's value; ⚙ the full dialog). The pages read become the watch's first check (no
+  second fetch). Where the two designs differed: an address/EAN needs no confirmation click
+  (Antigravity; Codex wanted one), the budget/target rule is Antigravity's, the Undo and the honest
+  background-checks note are Codex's. The AI still only proposes; the user's Enter/click makes the
+  watch. Details: [architecture.md](architecture.md#quick-watch-one-prompt-becomes-a-watch).

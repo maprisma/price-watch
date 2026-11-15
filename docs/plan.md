@@ -10,6 +10,7 @@ described in [architecture.md](architecture.md).
 | 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | **done on branch `step-3`** (Codex review: [codex-review-step3.md](research/codex-review-step3.md), 10 findings fixed; round 2: 4 more fixed), not installed |
 | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | **done on branch `step-4`** (fake helper and fake shops in tests; the real end-to-end run is still to do: web search is off on this PC), not installed |
 | 4b | **Find shops**: a watch without product pages finds them in the shops' own search pages (no AI) and with the AI's web search when allowed | **done on branch `find-shops`** (fake shops in tests; one real smoke run), not installed |
+| 4c | **Quick watch**: one prompt ("What would you like to watch?") becomes a watch; Find shops and Ask AI do the rest | **done on branch `quick-watch`** (fake shops and helper in tests; one real smoke run without AI), not installed |
 | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
 
 ## Step 2 in detail
@@ -110,3 +111,33 @@ described in [architecture.md](architecture.md).
 - [ ] install
 - [ ] later: more starter shops per area as they are checked; shops whose result pages are built
       by scripts find nothing here (the AI's web search or a pasted page then)
+
+
+## Quick watch in detail (Uwe, 2026-11-15: "prompt a product and Ask AI is doing all for you")
+
+- [x] one field at the top of the Watches column (centred without watches), mic, earlier searches;
+      Ctrl+K, `/`, the sidebar's Ask AI, the tray's New watch… (`--focus-prompt`); "+" / Ctrl+N stay
+- [x] the input read locally: an address (watched at once, Undo), an EAN with its check digit
+      (watched at once, Undo), a name (Find shops + Ask AI's web search when allowed → Ready or 2–5
+      choices), a wish (ranked cards with Watch; the list stays)
+- [x] parameters from the words in 8 languages over the default set (copied): delivery, payment,
+      period / until, interval, a single-country area (made when missing), alert below / percent;
+      "under N" a target for one product, a budget ("Set target ≤ N") for a wish
+- [x] the pages read become the watch's first check (no second fetch); the address/EAN's background
+      Find shops (no false drop); chips (× back to the set, popovers, ⚙) judged again at once
+- [x] degrading: possible matches with Include, No verified price yet + Watch anyway (keep looking),
+      web search off note + browser links + paste field, Continue checking
+- [x] schema 8 (`watches.quick`); CLI `watch "<prompt>" [--yes|--pick n] [--json]`; 8 languages;
+      tests (core, Flutter, Rust); screenshots 33–37
+- [x] smoke run on real shops (temporary XDG folders, no AI, 2026-11-15):
+      `watch "Cordoba C9 Crossover unter 1100 € mit PayPal in Deutschland"` → read as a name (brand
+      Cordoba, model "C9 Crossover"); chips [Germany] (the prompt's, same as the set's: no ×),
+      [PayPal ×], [alert below €1,100.00 ×], then 30 days · daily · any delivery time; AI not used
+      (web search off); Find shops: 14 starter shops, 1 found (Thomann), 6 skipped by robots.txt, 2
+      link only; **Ready: Cordoba C9 Crossover** — Thomann's "Cordoba C 9 Crossover Cedar" checked at
+      €999.00 but **out of stock** (and no payment methods on the page: PayPal unknown, flagged), so
+      the card says so and offers the shops' browser searches; nothing made without `--yes`; with
+      `--yes` the watch was made with the page copied in as its first check (run trigger quick, one
+      sample, no second fetch). About 14 s.
+- [ ] install; a real run with web search on (the AI's part of a name and a wish)
+- [ ] later: the Ready card's ⚙ dialog and the chips' popovers for a target price (now ⚙ only)

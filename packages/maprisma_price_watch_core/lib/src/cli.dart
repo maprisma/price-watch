@@ -742,7 +742,7 @@ String quickText(QuickResult r, PriceStore store) {
   final id = r.createdWatchId;
   if (id != null) {
     final w = store.watch(id);
-    b.writeln('Watching ${w?.title ?? id} (watch $id) · ${w?.seedUrls.length ?? 0} shops${w?.lastCheckAt == null ? '' : ' · checked now'}. Undo: maprisma-price-watch-core watches remove $id');
+    b.writeln('Watching ${w?.title ?? id} (watch $id) · ${(w?.seedUrls.length ?? 0) == 1 ? '1 shop' : '${w?.seedUrls.length ?? 0} shops'}${w?.lastCheckAt == null ? '' : ' · checked now'}. Undo: maprisma-price-watch-core watches remove $id');
   } else if (r.view == 'ready' && r.status == 'done') {
     b.writeln('Nothing was created: run it again with --yes to watch it.');
   } else if ((r.view == 'choices' || r.view == 'wish') && r.candidates.isNotEmpty) {
