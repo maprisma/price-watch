@@ -6,7 +6,7 @@
 ///
 /// Concern points (heuristic weights, not fraud probabilities): domain younger than 90 days
 /// (RDAP) +10 · invalid TLS +15 · no Impressum/contact where one is expected +10 · only
-/// prepayment +20 · a protected payment method claimed explicitly −5 · a price far below several
+/// prepayment +20 (other payment claims are described, never credited) · a price far below several
 /// matched peers +15. "Review advised" from 20 points. Too little coverage (fewer than two
 /// signals that could be checked) always stays "Insufficient evidence". A warning the user
 /// attached from a source makes it "Source warning", with that source named. Valid TLS, an old
@@ -37,7 +37,8 @@ const trustWeights = <String, Map<String, int>>{
   'rdap': {'concern': 10},
   'tls': {'concern': 15},
   'impressum': {'concern': 10},
-  'payment': {'concern': 20, 'reassure': -5},
+  // payment claims are the shop's own words: only "prepayment only" counts, nothing earns credit
+  'payment': {'concern': 20},
   'price': {'concern': 15},
 };
 
@@ -55,8 +56,7 @@ const youngDomainDays = 90;
 const outlierShare = 0.6;
 const minPeers = 3;
 
-/// Payment methods that protect the buyer (when a shop claims them explicitly), and prepayment.
-const protectedPayments = <String>{'paypal', 'card', 'invoice'};
+/// Prepayment (a claim of only these is a concern; other claims are described, never credited).
 const prepaymentMethods = <String>{'bank_transfer'};
 
 const rdapBootstrapUrl = 'https://data.iana.org/rdap/dns.json';
@@ -104,10 +104,13 @@ final class TrustReason {
 /// What the evidence comes to: the level, the reasons (concerns first), what could not be
 /// checked, and a separate security warning.
 final class TrustAssessment {
-  TrustAssessment({required this.level, required this.points, required this.coverage, required this.reasons, required this.unchecked, this.security, this.warnings = const []});
+  TrustAssessment({required this.level, required this.points, required this.coverage, required this.reasons, required this.unchecked, this.security, this.warnings = const [], this.stale = const []});
   final TrustLevel level;
   final int points, coverage;
   final List<TrustReason> reasons;
+
+  /// What was found once but has expired: shown as older, not current; it counts for nothing.
+  final List<TrustReason> stale;
   final List<String> unchecked;
 
   /// Google Safe Browsing listed the site (phishing, malware): shown apart and prominently.
@@ -135,6 +138,7 @@ final class TrustAssessment {
     'security_warning': security?.toJson(),
     'reasons': [for (final r in reasons) r.toJson()],
     'unchecked': unchecked,
+    'stale': [for (final r in stale) r.toJson()],
     'warnings': [for (final w in warnings) w.toJson()],
   };
 }
@@ -153,9 +157,12 @@ bool impressumExpected(String domain, Set<String> countries) =>
 
 /// The evidence of [shop] as a level with its reasons. [safeBrowsingOn]: a key is set (else
 /// "not checked" says so). Pure: tests feed it signals.
-TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> warnings, {bool safeBrowsingOn = false}) {
+///
+/// Signals that expired before [now] don't count: they are listed apart ([TrustAssessment.stale],
+/// "older, not current") until they are found again.
+TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> warnings, {bool safeBrowsingOn = false, required DateTime now}) {
   final byKind = {for (final s in signals) s.kind: s};
-  final reasons = <TrustReason>[];
+  final reasons = <TrustReason>[], stale = <TrustReason>[];
   final unchecked = <String>[];
   var points = 0, coverage = 0;
   TrustReason? security;
@@ -184,6 +191,11 @@ TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> wa
     }
     final p = trustWeights[kind]?[s.state] ?? 0;
     final reason = TrustReason(kind: kind, state: s.state, text: signalText(s), points: p, source: sourceLabel(s.source), date: s.observedAt, expires: s.expiresAt, url: '${s.detail['page'] ?? ''}');
+    if (s.expired(now)) {
+      stale.add(TrustReason(kind: kind, state: 'stale', text: reason.text, source: reason.source, date: reason.date, expires: reason.expires, url: reason.url));
+      unchecked.add(notCurrent(kind));
+      continue;
+    }
     if (kind == 'safe_browsing') {
       if (s.state == 'threat') security = reason;
       reasons.add(reason);
@@ -201,7 +213,7 @@ TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> wa
   }
   // concerns first (most points first), then the rest
   reasons.sort((a, b) {
-    int rank(TrustReason r) => r.kind == 'warning' ? 0 : (r.state == 'threat' ? 1 : (r.points > 0 ? 2 : (r.points < 0 ? 3 : 4)));
+    int rank(TrustReason r) => r.kind == 'warning' ? 0 : (r.state == 'threat' ? 1 : (r.points > 0 ? 2 : 3));
     final c = rank(a).compareTo(rank(b));
     return c != 0 ? c : b.points.compareTo(a.points);
   });
@@ -216,7 +228,7 @@ TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> wa
   } else {
     level = TrustLevel.fewConcerns;
   }
-  return TrustAssessment(level: level, points: points, coverage: coverage, reasons: reasons, unchecked: unchecked, security: security, warnings: warnings);
+  return TrustAssessment(level: level, points: points, coverage: coverage, reasons: reasons, unchecked: unchecked, security: security, warnings: warnings, stale: stale);
 }
 
 /// A signal's source in words: the codes of local sources are translated when shown (a stored
@@ -225,6 +237,16 @@ String sourceLabel(String source) => switch (source) {
   'product_pages' => tr('the shop’s product pages'),
   'peer_offers' => tr('the other shops of the same watches'),
   _ => source,
+};
+
+/// An expired signal per kind: found once, to be looked at again.
+String notCurrent(String kind) => switch (kind) {
+  'rdap' => tr('Domain age: what was found is older and no longer current.'),
+  'impressum' => tr('Impressum: what was found is older and no longer current.'),
+  'payment' => tr('Payment: what was found is older and no longer current.'),
+  'price' => tr('Price: what was found is older and no longer current.'),
+  'safe_browsing' => tr('Google Safe Browsing: the answer is older and no longer current.'),
+  _ => tr('Older, no longer current.'),
 };
 
 /// "Not checked yet" per kind.
@@ -248,6 +270,8 @@ String unknownText(ShopSignal s) {
     },
     'impressum' => switch (why) {
       'robots_disallowed' => tr('Impressum: the shop’s robots.txt asks programs not to read its pages.'),
+      'redirect_refused' => tr('Impressum: the shop’s page leads to another site.'),
+      'tls' => tr('Impressum: the shop’s certificate is not valid, so its pages were not read.'),
       'link_only' => tr('Impressum: this shop is not read automatically.'),
       'script_only' => tr('Impressum: the home page shows its content only with JavaScript.'),
       _ => tr('Impressum: the shop’s pages could not be read.'),
@@ -288,11 +312,9 @@ String signalText(ShopSignal s) {
           ? tr('No Impressum with a postal address and an e-mail or phone was found on the home page or its legal-notice page.')
           : tr('An Impressum with a postal address and contact details was found. It is not checked for truth.');
     case 'payment':
-      return switch (s.state) {
-        'concern' => tr('The shop’s pages name only prepayment by bank transfer.'),
-        'reassure' => trf('The shop’s pages name protected payment methods: {0}. The shop’s claim, not checked at the checkout.', [_methods(d['methods'])]),
-        _ => trf('The shop’s pages name: {0}.', [_methods(d['methods'])]),
-      };
+      return s.state == 'concern'
+          ? tr('The shop’s pages name only prepayment by bank transfer.')
+          : trf('The shop’s pages name: {0}. The shop’s claim, not checked at the checkout; it earns nothing.', [_methods(d['methods'])]);
     case 'price':
       if (s.state == 'concern') {
         final cur = '${d['currency'] ?? 'EUR'}';
@@ -482,7 +504,7 @@ ShopSignal paymentSignal(int shopId, List<Offer> offers, DateTime now, Duration 
       ? 'unknown'
       : ordered.every(prepaymentMethods.contains)
       ? 'concern'
-      : (ordered.any(protectedPayments.contains) ? 'reassure' : 'ok');
+      : 'ok';
   return ShopSignal(
     shopId: shopId,
     kind: 'payment',
@@ -501,15 +523,25 @@ int _median(List<int> xs) {
   return s.length.isOdd ? s[m] : ((s[m - 1] + s[m]) / 2).round();
 }
 
-/// Whether [o]'s compared price is far below [peers] (the other shops' matched offers for the
-/// same watch, in the same currency): below [outlierShare] of their median, with at least
-/// [minPeers] of them. Null: too few peers to say.
+/// An offer's shop as a peer: its linked shop, else its domain and seller identity.
+String _peerKey(Offer o) => o.shopId != null ? '#${o.shopId}' : shopKey(registrableDomain(o.domain), shopIdentity(o.domain, o.sellerId).$2);
+
+/// Whether [o]'s compared price is far below its peers (the other shops' matched offers for the
+/// same watch, in the same currency; one price per shop, its lowest, so several pages of one
+/// shop count once): below [outlierShare] of their median, with at least [minPeers] shops.
+/// Null: too few shops to say.
 ({bool outlier, int median, int peers})? priceOutlier(Offer o, List<Offer> sameWatch) {
   if (o.status != 'ok' || o.comparedMinor == null || o.aggregate) return null;
-  final others = [
-    for (final p in sameWatch)
-      if (p.id != o.id && p.status == 'ok' && p.comparedMinor != null && !p.aggregate && p.comparedCurrency == o.comparedCurrency && registrableDomain(p.domain) != registrableDomain(o.domain)) p.comparedMinor!,
-  ];
+  final own = _peerKey(o);
+  final byShop = <String, int>{};
+  for (final p in sameWatch) {
+    if (p.id == o.id || p.status != 'ok' || p.comparedMinor == null || p.aggregate || p.comparedCurrency != o.comparedCurrency) continue;
+    final key = _peerKey(p);
+    if (key == own) continue;
+    final price = p.comparedMinor!;
+    byShop[key] = byShop[key] == null || price < byShop[key]! ? price : byShop[key]!;
+  }
+  final others = byShop.values.toList();
   if (others.length < minPeers) return null;
   final median = _median(others);
   return (outlier: o.comparedMinor! < median * outlierShare, median: median, peers: others.length);
@@ -659,41 +691,52 @@ final class ShopTrust {
     if (builtinLinkOnlyDomain(shop.domain) || store.vendorsOfShop(shop.id).any((v) => v.linkOnly)) {
       return [_signal(shop, 'impressum', 'unknown', {'reason': 'link_only'}, shop.domain)];
     }
+    // every address, redirects included, must stay on the shop's own registrable domain: another
+    // site's contact details are never the shop's
+    bool own(Uri u) => registrableDomain(u.host) == shop.domain;
     FetchResult? home;
     FetchError? failed;
     for (final url in ['https://${shop.domain}/', 'https://www.${shop.domain}/']) {
       try {
-        home = await fetcher.fetch(url, automated: true);
+        home = await fetcher.fetch(url, automated: true, allow: own);
         break;
       } on FetchError catch (e) {
         failed = e;
-        if (e.code == 'robots_disallowed' || e.message.startsWith('TLS')) break;
+        if (e.code == 'robots_disallowed' || e.code == 'tls' || e.code == 'redirect_refused') break;
       }
     }
+    final tlsFailed = failed != null && failed.code == 'tls';
+    ShopSignal tls() => tlsFailed
+        ? _signal(shop, 'tls', 'concern', {'error': failed!.message}, shop.domain, confidence: 'high')
+        : _tlsOk(shop);
     if (home == null) {
-      final tls = failed != null && failed.code == 'network' && failed.message.startsWith('TLS');
       return [
         _signal(shop, 'impressum', 'unknown', {'reason': failed?.code ?? 'network'}, shop.domain),
-        if (tls) _signal(shop, 'tls', 'concern', {'error': failed.message}, shop.domain, confidence: 'high'),
+        if (tlsFailed) tls(),
       ];
     }
+    if (!own(home.url)) return [_signal(shop, 'impressum', 'unknown', {'reason': 'redirect_refused'}, shop.domain), tls()];
     final page = '${home.url}';
     final text = home.text;
-    if (findImpressum(text).complete) return [_signal(shop, 'impressum', 'ok', {'page': page}, home.url.host), _tlsOk(shop)];
+    if (findImpressum(text).complete) return [_signal(shop, 'impressum', 'ok', {'page': page}, home.url.host), tls()];
     final links = legalLinks(text, home.url, shop.domain);
-    var unread = 0;
+    FetchError? unread;
+    String? unreadPage;
     for (final link in links) {
       try {
-        final r = await fetcher.fetch('$link', automated: true);
-        if (findImpressum(r.text).complete) return [_signal(shop, 'impressum', 'ok', {'page': '${r.url}'}, r.url.host), _tlsOk(shop)];
-      } on FetchError {
-        unread++;
+        final r = await fetcher.fetch('$link', automated: true, allow: own);
+        if (!own(r.url)) throw FetchError('redirect_refused', r.url.host);
+        if (findImpressum(r.text).complete) return [_signal(shop, 'impressum', 'ok', {'page': '${r.url}'}, r.url.host), tls()];
+      } on FetchError catch (e) {
+        unread ??= e;
+        unreadPage ??= '$link';
       }
     }
-    if (links.isNotEmpty && unread == links.length) return [_signal(shop, 'impressum', 'unknown', {'reason': 'network', 'page': '${links.first}'}, home.url.host), _tlsOk(shop)];
+    // a legal page that couldn't be read may hold what is missing: no verdict from absence
+    if (unread != null) return [_signal(shop, 'impressum', 'unknown', {'reason': unread.code, 'page': unreadPage}, home.url.host), tls()];
     // nothing on the home page and no legal page: a page drawn by scripts can't tell
-    if (links.isEmpty && visibleLength(text) < 200) return [_signal(shop, 'impressum', 'unknown', {'reason': 'script_only', 'page': page}, home.url.host), _tlsOk(shop)];
-    return [_signal(shop, 'impressum', 'concern', {'page': links.isEmpty ? page : '${links.first}', 'links': links.length}, home.url.host), _tlsOk(shop)];
+    if (links.isEmpty && visibleLength(text) < 200) return [_signal(shop, 'impressum', 'unknown', {'reason': 'script_only', 'page': page}, home.url.host), tls()];
+    return [_signal(shop, 'impressum', 'concern', {'page': links.isEmpty ? page : '${links.first}', 'links': links.length}, home.url.host), tls()];
   }
 
   /// The certificate was fine (no credit: it proves little).
@@ -728,13 +771,13 @@ final class ShopTrust {
 }
 
 /// Amazon and others that don't want bots are never read (service.dart's builtinLinkOnly).
-bool builtinLinkOnlyDomain(String domain) => domain.startsWith('amazon.');
+bool builtinLinkOnlyDomain(String domain) => isMarketplace(domain) && domain.startsWith('amazon.');
 
 /// The level of shop [shopId] from what the store has (null: no such shop).
-TrustAssessment? assessShop(PriceStore store, int shopId) {
+TrustAssessment? assessShop(PriceStore store, int shopId, {required DateTime now}) {
   final shop = store.shop(shopId);
   if (shop == null) return null;
-  return assess(shop, store.signals(shopId), store.warnings(shopId), safeBrowsingOn: (store.meta(safeBrowsingMeta) ?? '').isNotEmpty);
+  return assess(shop, store.signals(shopId), store.warnings(shopId), safeBrowsingOn: (store.meta(safeBrowsingMeta) ?? '').isNotEmpty, now: now);
 }
 
 /// The options as Settings and the database have them now (read at each use, so a change in

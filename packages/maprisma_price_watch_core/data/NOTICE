@@ -1,0 +1,4 @@
+public_suffix_list.dat is the Public Suffix List (https://publicsuffix.org/), fetched from
+https://publicsuffix.org/list/public_suffix_list.dat by tools/update-psl --download.
+It is subject to the terms of the Mozilla Public License, v. 2.0 (https://mozilla.org/MPL/2.0/);
+lib/src/psl_generated.dart is generated from it and keeps that notice.

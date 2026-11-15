@@ -327,16 +327,29 @@ never calls a shop "fake" or "criminal" itself.
 ### Shops (`domains.dart`, `shops.dart`, schema 4)
 
 - A **shop** per registrable domain (eTLD+1: `www.thomann.de` → `thomann.de`, `shop.co.uk`,
-  `guitars.com.au`, `x.myshopify.com`). The public suffixes are a built-in part of the Public Suffix
-  List (multi-label ccTLD suffixes of the shopping countries and hosting suffixes); any other name
-  takes its last label as the suffix. A **seller on a marketplace** (eBay, Amazon, Kaufland, OTTO,
-  Allegro, Etsy, …) that the page names is a shop of its own (`ebay.de|seller`); the marketplace
-  naming itself is not a seller.
+  `guitars.com.au`, `x.myshopify.com`, `alice.duckdns.org`) by the **complete Public Suffix List**
+  (ICANN and private sections, wildcard and exception rules): `data/public_suffix_list.dat` (MPL-2.0,
+  `data/NOTICE`) compiled into `lib/src/psl_generated.dart` by `tools/update-psl`
+  (`--download` fetches a new list first).
+- A **seller on a marketplace** is a shop of its own only on a real marketplace (an explicit list
+  of registrable domains: ebay.de, ebay.com, amazon.de, kaufland.de, otto.de, etsy.com, …; exact
+  matches, so `ebay.shop` is an ordinary shop with every check) and only by the **marketplace's own
+  identity** of the seller (`offers.seller_id`): a seller profile URL on the marketplace from the
+  JSON-LD `seller.@id`/`url`, else the page's one seller link (`/usr/…`, `/str/…` on eBay,
+  `seller=<ID>` on Amazon, `/shop/…` on Etsy, a seller-id parameter or seller/shop path elsewhere).
+  A display name is never an identity; unresolved (none, or several sellers named) → the offer
+  belongs to the marketplace's page, no seller shop. The marketplace's shop is never named after a
+  seller.
 - Migration 4 (a new one; 1–3 untouched): `shops` (key, domain, seller, name, notes), `shop_signals`
   (shop, kind, state, detail JSON, source, observed_at, expires_at, confidence; one per kind),
   `shop_warnings` (source, url, date, kind fraud|problems, note), `offers.shop_id`,
   `vendors.shop_id`. The migration makes the shops of the existing offers and vendors and links them
   (`_linkShops`). A check links every offer it writes; adding or editing a vendor links it.
+- Migration 5 (Codex review of step 3): `offers.seller_id`, and every offer and vendor linked again
+  (`_relinkShops`) by the complete list and the marketplace rules. An old shop that now maps to
+  exactly one shop (not a seller) hands it its notes and warnings; one that maps to several or to
+  none keeps them (listed without links) or goes when it has none; a seller's evidence never passes
+  to the marketplace. All signals are dropped and found again (identities changed).
 
 ### Signals (`trust.dart`, `ShopTrust`)
 
@@ -349,10 +362,10 @@ Expiry: `trust_refresh_days` (default 7); a lookup that failed is retried after 
 | Signal | How | States (points) |
 |---|---|---|
 | `rdap` | IANA's bootstrap `https://data.iana.org/rdap/dns.json` (kept a week in meta) → the TLD's https RDAP server → `domain/<domain>`; the `registration` event. Only the domain is sent. | younger than 90 days: concern (+10); else ok (no credit); no server / no date / error: unknown |
-| `impressum` | Expected for .de/.at/.ch domains or shops in an area with an EU country or CH. The home page (`https://<domain>/`, else `www.`), then at most two of its links to Impressum/imprint/legal notice/contact on the same domain; robots.txt respected. Found = a street with a number and a postcode + town, plus an e-mail or phone (mailto:/tel: too), in the visible text (scripts left out). | found: ok; read but not found: concern (+10); a page that couldn't be read, robots.txt, link-only shops, a script-only page: unknown; not expected: not_expected |
-| `tls` | The home page's TLS handshake failed | concern (+15); a valid certificate is never shown or credited |
-| `payment` | The offers' payment claims (schema.org) | only bank transfer/prepayment: concern (+20); PayPal, card or invoice claimed: reassure (−5); others: ok; none named: unknown |
-| `price` | Each offer against the other shops' matched offers of the same watch (status ok, same currency, not an AggregateOffer, another domain) | below 60 % of the median of ≥ 3 peers: concern (+15), also flagged on the vendor card; else ok; fewer peers: unknown |
+| `impressum` | Expected for .de/.at/.ch domains or shops in an area with an EU country or CH. The home page (`https://<domain>/`, else `www.`), then at most two of its links to Impressum/imprint/legal notice/contact on the same domain; robots.txt respected; every address, redirects included, must stay on the shop's registrable domain (else `redirect_refused`, never requested). Found = a street with a number and a postcode + town, plus an e-mail or phone (mailto:/tel: too), in the visible text (scripts left out). | found: ok; read but not found: concern (+10); any relevant page that couldn't be read (robots.txt, network, a redirect elsewhere, TLS), link-only shops, a script-only page: unknown with the reason; not expected: not_expected |
+| `tls` | A TLS failure (`FetchError` code `tls`) on the home page or already on its robots.txt (the robots path passes it on, never caching it as "unreachable") | concern (+15); a valid certificate is never shown or credited |
+| `payment` | The offers' payment claims (schema.org) | only bank transfer/prepayment: concern (+20); any other claims: ok, described only (the shop's words earn no credit); none named: unknown |
+| `price` | Each offer against the other **shops** of the same watch: matched offers (status ok, same currency, not an AggregateOffer) grouped by shop, one price each (its lowest) | below 60 % of the median of ≥ 3 peer shops: concern (+15), also flagged on the vendor card; else ok; fewer shops: unknown |
 | `safe_browsing` | Google Safe Browsing Lookup API v4 (`threatMatches:find`, POST through the fetcher) for the home page and up to 10 product URLs, only with a key (Settings; kept in the database's meta, never in settings.json) | a match: threat (a separate security warning, not a level); none: ok (no credit) |
 
 Warning lists are **never scraped**: `lookupLinks(domain)` gives Verbraucherzentrale's
@@ -361,6 +374,10 @@ search (`?s=<domain>`) and a web search for `"<domain>" Betrug OR Fake-Shop OR E
 attaches what they find (`shop_warnings`).
 
 ### Level (`assess`)
+
+`assess(…, now:)` counts only signals that have not expired; expired ones are listed apart as
+"Older, not current" (`TrustAssessment.stale`, with a line in "could not be checked") and weigh
+nothing, a Safe Browsing match included, until they are found again.
 
 1. Any attached warning → **Source warning**, worded by its kind: "Watchlist Internet warns about
    this domain (2026-11-02)." / "… lists problem reports about this domain (…)".
@@ -392,7 +409,7 @@ suffix on its line, and a line in the body of a single drop).
 ```
 maprisma-price-watch-core shops list
 maprisma-price-watch-core shops show <domain|url|key|id>          # signals, assessment, lookup links
-maprisma-price-watch-core shops note <domain> <text…>             # '' clears
+maprisma-price-watch-core shops note <domain> <text…>             # the text is required; '' clears
 maprisma-price-watch-core shops warn <domain> --source S [--url U] [--kind fraud|problems] [--date yyyy-mm-dd] [--note T]
 maprisma-price-watch-core shops unwarn <warning-id>
 maprisma-price-watch-core shops refresh <domain>                  # every signal now
@@ -416,4 +433,10 @@ cache, no redirects); `HttpTransport.post` in the real and the fake transport.
   dates, unchecked, lookup links with the clipboard, Check again), attaching and removing warnings
   (both kinds, errors), notes, the Shops page (order, Esc), levels in vendor lists, Settings › Shop
   trust (toggle, days, the key kept out of settings.json). Screenshots `shots/*-16…21-*.png`.
+- Codex review of step 3 ([codex-review-step3.md](research/codex-review-step3.md), 10 findings, all
+  fixed; each has a regression test that fails on dd8cc7f): the complete PSL (wildcards,
+  exceptions, private), exact marketplaces and seller identities (also through a check), migration
+  4 → 5 relinking with notes/warnings, expired evidence, no payment credit, peers by shop, Impressum
+  redirects and unread legal pages, TLS at robots.txt, `shops note` without text; Flutter: the
+  "Older, not current" section.
 - The bar (Rust) is unchanged: it relays the core's notification texts.

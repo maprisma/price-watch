@@ -16,7 +16,7 @@
 ///   alerts list [--unread] [--watch <id>] | read [--watch <id>]
 ///   snooze <watch-id>… [--for 1d|6h|<minutes>|off]
 ///   pause-all on | off
-///   shops list | show <domain> | note <domain> <text> | warn <domain> --source S [--url U]
+///   shops list | show <domain> | note <domain> <text|''> | warn <domain> --source S [--url U]
 ///         [--kind fraud|problems] [--date yyyy-mm-dd] [--note T] | unwarn <warning-id> | refresh <domain>
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
@@ -243,8 +243,8 @@ Shop _shopArg(PriceStore store, String arg) {
 }
 
 /// A shop with its level and where it appears; [full]: also the signals, reasons and links.
-Map<String, Object?> _shopOut(PriceStore store, Shop shop, {bool full = false}) {
-  final a = assessShop(store, shop.id)!;
+Map<String, Object?> _shopOut(PriceStore store, Shop shop, DateTime now, {bool full = false}) {
+  final a = assessShop(store, shop.id, now: now)!;
   return {
     ...shop.toJson(),
     'level': a.level.code,
@@ -368,12 +368,14 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       String arg() => w.length > 2 ? w[2] : throw UsageError('missing shop (domain, key or id)');
       switch (sub()) {
         case 'list':
-          return {'shops': [for (final x in store.shops()) _shopOut(store, x)]};
+          return {'shops': [for (final x in store.shops()) _shopOut(store, x, ctx.clock())]};
         case 'show':
-          return {'shop': _shopOut(store, _shopArg(store, arg()), full: true)};
+          return {'shop': _shopOut(store, _shopArg(store, arg()), ctx.clock(), full: true)};
         case 'note':
+          // the text is required; an explicit '' clears the notes, a missing one is a mistake
+          if (w.length < 4) throw UsageError("shops note <domain> <text> ('' clears)");
           final shop = _shopArg(store, arg());
-          return {'shop': _shopOut(store, store.setShopNotes(shop.id, w.skip(3).join(' ')))};
+          return {'shop': _shopOut(store, store.setShopNotes(shop.id, w.skip(3).join(' ')), ctx.clock())};
         case 'warn':
           final shop = _shopArg(store, arg());
           final kind = switch (a.one('kind') ?? 'fraud') {
@@ -384,14 +386,14 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
           final date = a.has('date') ? DateTime.tryParse(a.one('date')!) : ctx.clock();
           if (date == null) throw UsageError('--date yyyy-mm-dd');
           final warning = store.addWarning(ShopWarning(shopId: shop.id, source: a.one('source') ?? '', url: a.one('url') ?? '', date: date, kind: kind, note: a.one('note') ?? '', addedAt: ctx.clock()));
-          return {'warning': warning.toJson(), 'shop': _shopOut(store, shop)};
+          return {'warning': warning.toJson(), 'shop': _shopOut(store, shop, ctx.clock())};
         case 'unwarn':
           store.removeWarning(id(2, 'warning id'));
           return {};
         case 'refresh':
           final shop = _shopArg(store, arg());
           await ctx.trust.refresh(shop, force: true);
-          return {'shop': _shopOut(store, shop, full: true)};
+          return {'shop': _shopOut(store, shop, ctx.clock(), full: true)};
       }
     case 'areas':
       List<String> countries() => [for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+'))) if (c.isNotEmpty) c.toUpperCase()];

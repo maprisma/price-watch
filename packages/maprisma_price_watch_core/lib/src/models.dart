@@ -393,9 +393,14 @@ final class Offer {
     this.ships,
     this.finalUrl = '',
     this.shopId,
+    this.sellerId = '',
   });
 
   final int id, watchId;
+
+  /// The marketplace's own identity of the seller (a profile URL's key or a seller id, see
+  /// domains.dart sellerIdFrom); '' when the page gives none ([seller] is only a display name).
+  final String sellerId;
 
   /// The shop it belongs to (shops.dart; null: not linked yet).
   final int? shopId;
@@ -466,6 +471,7 @@ final class Offer {
     'ships': ships,
     'final_url': finalUrl,
     'shop_id': shopId,
+    'seller_id': sellerId,
   };
 }
 

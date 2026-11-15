@@ -208,7 +208,7 @@ Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now)
       waiting = true;
     } else {
       final shopId = d.offerId == null ? null : store.offerShop(d.offerId!);
-      ready.add(NamedDrop(d, w.title, trust: shopId == null ? null : assessShop(store, shopId)));
+      ready.add(NamedDrop(d, w.title, trust: shopId == null ? null : assessShop(store, shopId, now: now)));
     }
   }
   if (ready.isEmpty) return waiting ? 'waiting' : 'none';

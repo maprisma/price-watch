@@ -42,7 +42,7 @@ void main() {
   tearDown(() => store.close());
 
   /// An offer of [url] for watch [watchId] linked to its shop, as a check writes it.
-  Offer offer(int watchId, String url, int? price, {List<String>? payment, String status = 'ok', String seller = '', bool aggregate = false}) {
+  Offer offer(int watchId, String url, int? price, {List<String>? payment, String status = 'ok', String seller = '', String sellerId = '', bool aggregate = false}) {
     final host = Uri.parse(url).host;
     final id = store.upsertOffer(Offer(
       watchId: watchId,
@@ -56,9 +56,10 @@ void main() {
       paymentMethods: payment,
       status: status,
       seller: seller,
+      sellerId: sellerId,
       aggregate: aggregate,
     ));
-    final (domain, s) = shopIdentity(host, seller);
+    final (domain, s) = shopIdentity(host, sellerId);
     store.linkOffer(id, store.ensureShop(domain, seller: s).id);
     return store.offers(watchId).firstWhere((o) => o.id == id);
   }
@@ -82,17 +83,63 @@ void main() {
       expect(registrableDomain('localhost'), 'localhost');
     });
 
-    test('a marketplace seller is a shop of its own; the marketplace itself is not a seller', () {
-      expect(shopIdentity('www.ebay.de', 'Gitarren-Profi24'), ('ebay.de', 'Gitarren-Profi24'));
-      expect(shopIdentity('www.ebay.de', 'eBay'), ('ebay.de', ''));
-      expect(shopIdentity('www.kaufland.de', 'Kaufland.de'), ('kaufland.de', ''));
-      expect(shopIdentity('www.thomann.de', 'Thomann GmbH'), ('thomann.de', ''));
-      expect(shopKey('ebay.de', ' Gitarren  Profi '), 'ebay.de|gitarren profi');
+    test('a marketplace seller is a shop of its own by the marketplace’s seller identity', () {
+      expect(shopIdentity('www.ebay.de', '/usr/gitarren-profi24'), ('ebay.de', '/usr/gitarren-profi24'));
+      expect(shopIdentity('www.thomann.de', '/usr/x'), ('thomann.de', ''), reason: 'not a marketplace');
       final a = store.ensureShop('ebay.de');
-      final b = store.ensureShop('ebay.de', seller: 'Gitarren-Profi24');
+      final b = store.ensureShop('ebay.de', seller: '/usr/gitarren-profi24', name: 'Gitarren-Profi24');
       expect(a.id, isNot(b.id));
-      expect(b.isSeller, isTrue);
-      expect(store.ensureShop('ebay.de', seller: 'gitarren-profi24').id, b.id);
+      expect([b.isSeller, b.label, b.key], [true, 'Gitarren-Profi24', 'ebay.de|/usr/gitarren-profi24']);
+    });
+
+    test('the complete Public Suffix List: private suffixes, wildcards and exceptions (finding 1)', () {
+      expect(registrableDomain('alice.duckdns.org'), 'alice.duckdns.org');
+      expect(registrableDomain('bob.duckdns.org'), 'bob.duckdns.org');
+      expect(registrableDomain('shop.netlify.app'), 'shop.netlify.app');
+      expect(registrableDomain('www.shop.ck'), 'www.shop.ck', reason: '*.ck: every label under ck is a suffix');
+      expect(registrableDomain('www.ck'), 'www.ck', reason: '!www.ck: an exception');
+      expect(registrableDomain('a.b.city.kawasaki.jp'), 'city.kawasaki.jp');
+      expect(registrableDomain('shop.foo.kawasaki.jp'), 'shop.foo.kawasaki.jp');
+      expect(registrableDomain('www.musikhaus.gv.at'), 'musikhaus.gv.at');
+      expect(publicSuffix('x.unknowntld'), 'unknowntld');
+      expect(pslVersion, isNotEmpty);
+    });
+
+    test('marketplaces: real domains only; a seller only by the marketplace’s own identity (findings 2, 3)', () {
+      expect(isMarketplace('ebay.de'), isTrue);
+      expect(isMarketplace('ebay.shop'), isFalse, reason: 'a lookalike is an ordinary shop');
+      expect(isMarketplace('amazon-deals.de'), isFalse);
+      expect(shopIdentity('www.ebay.shop', '/usr/x'), ('ebay.shop', ''));
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/usr/Gitarren-Profi24?_trksid=1']), '/usr/gitarren-profi24');
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/str/guitarworld']), '/str/guitarworld');
+      expect(sellerIdFrom('amazon.de', ['https://www.amazon.de/sp?seller=A1B2C3D4E5F6G7']), 'seller=A1B2C3D4E5F6G7');
+      expect(sellerIdFrom('etsy.com', ['https://www.etsy.com/shop/StringsByAnna']), '/shop/stringsbyanna');
+      expect(sellerIdFrom('kaufland.de', ['https://www.kaufland.de/shops/musikhaus-x/']), '/shops/musikhaus-x');
+      // a display name, the marketplace's own page, another site, or two different sellers: unresolved
+      expect(sellerIdFrom('ebay.de', ['eBay Deals Independent']), isNull);
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/#organization']), isNull);
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.shop/usr/x']), isNull);
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/usr/a', 'https://www.ebay.de/usr/b']), isNull);
+      expect(sellerIdFrom('ebay.shop', ['https://www.ebay.shop/usr/a']), isNull);
+      expect(sellerLinks('<a href="/usr/gitarren-profi24?x=1&amp;y=2">Gitarren-Profi24</a><a href="/itm/2">x</a>', Uri.parse('https://www.ebay.de/itm/1')), ['https://www.ebay.de/usr/gitarren-profi24?x=1&y=2']);
+    });
+
+    test('a check: the seller from the page’s seller profile; a name alone stays the marketplace page; a lookalike is checked like any shop', () async {
+      String page(String sellerJson) => '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Guitar",'
+          '"offers":{"@type":"Offer","price":"500.00","priceCurrency":"EUR","seller":$sellerJson}}</script>';
+      t.answers['https://www.ebay.de/itm/1'] = Canned(200, body: page('{"@type":"Organization","name":"eBay Deals Independent","url":"https://www.ebay.de/usr/deals-independent"}'));
+      t.answers['https://www.ebay.de/itm/2'] = Canned(200, body: page('{"@type":"Organization","name":"Gitarren-Profi24"}'));
+      t.answers['https://www.ebay.de/itm/3'] = Canned(200, body: '${page('{"@type":"Organization","name":"Saitenwelt"}')}<a href="/usr/saitenwelt">Saitenwelt</a>');
+      t.answers['https://www.ebay.shop/itm/4'] = Canned(200, body: page('{"@type":"Organization","name":"Gitarren-Profi24","url":"https://www.ebay.shop/usr/x"}'));
+      final core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => now, trust: trust);
+      final w = store.addWatch(Watch(title: 'Guitar', areaId: 1, seedUrls: ['https://www.ebay.de/itm/1', 'https://www.ebay.de/itm/2', 'https://www.ebay.de/itm/3', 'https://www.ebay.shop/itm/4']));
+      await core.check(w.id);
+      final keys = [for (final o in store.offers(w.id)) store.shop(o.shopId!)!.key];
+      expect(keys, ['ebay.de|/usr/deals-independent', 'ebay.de', 'ebay.de|/usr/saitenwelt', 'ebay.shop']);
+      expect(store.shopByKey('ebay.de|/usr/deals-independent')!.name, 'eBay Deals Independent');
+      expect(store.shopByKey('ebay.de')!.name, '', reason: 'never named after a seller');
+      final lookalike = {for (final s in store.signals(store.shopByKey('ebay.shop')!.id)) s.kind};
+      expect(lookalike, containsAll(['rdap', 'impressum']), reason: 'all checks for a lookalike');
     });
 
     test('vendors from vendor lists link to their shop', () {
@@ -158,7 +205,7 @@ void main() {
       expect(s.expiresAt, now.add(const Duration(days: 1)));
       final de = store.signals(store.shopByKey('thomann.de')!.id).firstWhere((s) => s.kind == 'rdap');
       expect([de.state, de.detail['reason']], ['unknown', 'no_server']);
-      final a = assessShop(store, store.shopByKey('oldshop.com')!.id)!;
+      final a = assessShop(store, store.shopByKey('oldshop.com')!.id, now: now)!;
       expect(a.unchecked, contains('Domain age: the registry could not be asked.'));
     });
   });
@@ -221,14 +268,14 @@ void main() {
   group('payment and price', () {
     ShopSignal pay(List<List<String>?> claims) => paymentSignal(1, [for (final c in claims) Offer(watchId: 1, url: 'https://a.de/', domain: 'a.de', paymentMethods: c)], now, const Duration(days: 7));
 
-    test('only prepayment is a concern; protected methods claimed are a small credit; nothing named is unknown', () {
+    test('only prepayment is a concern; other claims are described, no credit; nothing named is unknown', () {
       expect(pay([['bank_transfer']]).state, 'concern');
       expect(pay([['bank_transfer'], null]).state, 'concern');
-      expect(pay([['bank_transfer', 'paypal']]).state, 'reassure');
+      expect(pay([['bank_transfer', 'paypal']]).state, 'ok');
       expect(pay([['card']]).detail['methods'], ['card']);
       expect(pay([['cash_on_delivery']]).state, 'ok');
       expect(pay([null, []]).state, 'unknown');
-      expect(trustWeights['payment'], {'concern': 20, 'reassure': -5});
+      expect(trustWeights['payment'], {'concern': 20}, reason: 'claims earn no credit');
     });
 
     test('a price far below at least three matched peers is an outlier, flagged on the offer and the shop', () async {
@@ -254,43 +301,44 @@ void main() {
 
   group('level', () {
     final shop = Shop(id: 1, key: 'newshop.com', domain: 'newshop.com');
+    final day = DateTime(2026, 11, 15, 12);
     ShopSignal sig(String kind, String state, [Map<String, Object?> detail = const {}]) =>
         ShopSignal(shopId: 1, kind: kind, state: state, detail: detail, source: 'test', observedAt: DateTime(2026, 11, 15), expiresAt: DateTime(2026, 11, 22));
 
     test('too little coverage stays insufficient, whatever the points', () {
-      final a = assess(shop, [sig('payment', 'concern', {'methods': ['bank_transfer']}), sig('rdap', 'unknown')], []);
+      final a = assess(shop, [sig('payment', 'concern', {'methods': ['bank_transfer']}), sig('rdap', 'unknown')], [], now: day);
       expect([a.level, a.points, a.coverage], [TrustLevel.insufficient, 20, 1]);
       expect(a.reasons.first.text, 'The shop’s pages name only prepayment by bank transfer.');
       expect(a.unchecked, containsAll(['Domain age: the registry could not be asked.', 'Impressum: not looked for yet.', 'Google Safe Browsing: off (no API key in Settings).']));
       expect(a.unchecked.last, 'Warning lists are not searched automatically: use the lookup links.');
     });
 
-    test('review advised from 20 points; a protected payment takes 5 off; fewer is "few observed concerns"', () {
+    test('review advised from 20 points; payment claims take nothing off; fewer is "few observed concerns"', () {
       final young = sig('rdap', 'concern', {'registered': '2026-10-20', 'age_days': 25});
       final noImpressum = sig('impressum', 'concern');
-      expect(assess(shop, [young, noImpressum], []).level, TrustLevel.reviewAdvised);
-      final withPaypal = assess(shop, [young, noImpressum, sig('payment', 'reassure', {'methods': ['paypal']})], []);
-      expect([withPaypal.level, withPaypal.points], [TrustLevel.fewConcerns, 15]);
-      final calm = assess(shop, [sig('rdap', 'ok', {'registered': '1998-03-11'}), sig('impressum', 'ok'), sig('tls', 'ok')], []);
+      expect(assess(shop, [young, noImpressum], [], now: day).level, TrustLevel.reviewAdvised);
+      final withPaypal = assess(shop, [young, noImpressum, sig('payment', 'ok', {'methods': ['paypal']})], [], now: day);
+      expect([withPaypal.level, withPaypal.points], [TrustLevel.reviewAdvised, 20], reason: 'a PayPal claim takes nothing off');
+      final calm = assess(shop, [sig('rdap', 'ok', {'registered': '1998-03-11'}), sig('impressum', 'ok'), sig('tls', 'ok')], [], now: day);
       expect([calm.level, calm.points, calm.summary], [TrustLevel.fewConcerns, 0, 'Nothing that counts was found; that proves little.']);
       expect(calm.reasons.map((r) => r.points), everyElement(0));
       expect(calm.reasons.map((r) => r.kind), isNot(contains('tls')), reason: 'a valid certificate is not shown as evidence');
-      final outlier = assess(shop, [sig('price', 'concern', {'watch': 'G', 'price': 1, 'median': 9, 'peers': 3, 'currency': 'EUR'}), sig('rdap', 'concern', {'registered': '2026-10-20', 'age_days': 25})], []);
+      final outlier = assess(shop, [sig('price', 'concern', {'watch': 'G', 'price': 1, 'median': 9, 'peers': 3, 'currency': 'EUR'}), sig('rdap', 'concern', {'registered': '2026-10-20', 'age_days': 25})], [], now: day);
       expect([outlier.level, outlier.points], [TrustLevel.reviewAdvised, 25]);
       expect(outlier.reasons.first.kind, 'price', reason: 'the biggest concern first');
       expect(outlier.summary, '2 concerns found: look at the evidence before you buy.');
-      expect(assess(shop, [sig('tls', 'concern'), sig('rdap', 'concern'), sig('impressum', 'ok')], []).points, 25);
+      expect(assess(shop, [sig('tls', 'concern'), sig('rdap', 'concern'), sig('impressum', 'ok')], [], now: day).points, 25);
     });
 
     test('an attached warning makes it a source warning, in the source’s words; Safe Browsing is separate', () {
       final w = ShopWarning(shopId: 1, source: 'Watchlist Internet', url: 'https://www.watchlist-internet.at/x', date: DateTime(2026, 11, 2));
-      final a = assess(shop, [sig('rdap', 'ok')], [w]);
+      final a = assess(shop, [sig('rdap', 'ok')], [w], now: day);
       expect(a.level, TrustLevel.sourceWarning);
       expect(a.summary, 'Watchlist Internet warns about this domain (2026-11-02).');
       expect(a.reasons.first.url, 'https://www.watchlist-internet.at/x');
-      final p = assess(shop, [], [ShopWarning(shopId: 1, source: 'Trustpilot', date: DateTime(2026, 9, 30), kind: 'problems')]);
+      final p = assess(shop, [], [ShopWarning(shopId: 1, source: 'Trustpilot', date: DateTime(2026, 9, 30), kind: 'problems')], now: day);
       expect(p.summary, 'Trustpilot lists problem reports about this domain (2026-09-30).');
-      final sb = assess(shop, [sig('safe_browsing', 'threat', {'threats': ['SOCIAL_ENGINEERING']}), sig('rdap', 'ok'), sig('impressum', 'ok')], [], safeBrowsingOn: true);
+      final sb = assess(shop, [sig('safe_browsing', 'threat', {'threats': ['SOCIAL_ENGINEERING']}), sig('rdap', 'ok'), sig('impressum', 'ok')], [], safeBrowsingOn: true, now: day);
       expect(sb.level, TrustLevel.fewConcerns, reason: 'a security warning is shown apart, not as a level');
       expect(sb.security!.text, 'Google Safe Browsing lists this site as unsafe (phishing).');
     });
@@ -301,7 +349,7 @@ void main() {
           for (final state in signalStates) sig(kind, state, {'registered': '2026-10-20', 'age_days': 3, 'methods': ['paypal'], 'watch': 'G', 'price': 1, 'median': 2, 'peers': 3, 'threats': ['MALWARE']}),
       ];
       for (final s in all) {
-        final a = assess(shop, [s], []);
+        final a = assess(shop, [s], [], now: day);
         for (final text in [a.summary, ...a.reasons.map((r) => r.text), ...a.unchecked]) {
           expect(text.toLowerCase(), isNot(anyOf(contains('fake'), contains('criminal'), contains('scam'), contains('fraud'))), reason: text);
         }
@@ -350,7 +398,7 @@ void main() {
       final entries = (jsonDecode(body)['threatInfo']['threatEntries'] as List).map((e) => e['url']);
       expect(entries, ['https://newshop.com/', 'https://newshop.com/p/1']);
       store.setMeta(safeBrowsingMeta, 'k3y');
-      final a = assessShop(store, store.shopByKey('newshop.com')!.id)!;
+      final a = assessShop(store, store.shopByKey('newshop.com')!.id, now: now)!;
       expect(a.security, isNotNull);
       t.answers[api] = Canned(400, body: '{"error":{"code":400}}');
       await trust.refresh(store.shopByKey('newshop.com')!, force: true);
@@ -358,8 +406,77 @@ void main() {
     });
   });
 
+  group('Codex review of step 3', () {
+    test('finding 4: expired signals don’t count; shown as older, not current', () {
+      final shop = Shop(id: 1, key: 'newshop.com', domain: 'newshop.com');
+      ShopSignal sig(String kind, String state, DateTime until) =>
+          ShopSignal(shopId: 1, kind: kind, state: state, detail: const {'registered': '2026-10-20', 'age_days': 25}, source: 'test', observedAt: DateTime(2026, 10, 1), expiresAt: until);
+      final signals = [sig('rdap', 'concern', DateTime(2026, 10, 8)), sig('impressum', 'concern', DateTime(2026, 10, 8)), sig('safe_browsing', 'threat', DateTime(2026, 10, 8))];
+      final current = assess(shop, signals, [], now: DateTime(2026, 10, 2));
+      expect([current.level, current.points, current.security != null], [TrustLevel.reviewAdvised, 20, true]);
+      final later = assess(shop, signals, [], now: DateTime(2026, 11, 15));
+      expect([later.level, later.points, later.coverage, later.security], [TrustLevel.insufficient, 0, 0, null]);
+      expect(later.stale.map((r) => r.kind), ['rdap', 'impressum', 'safe_browsing']);
+      expect(later.unchecked, contains('Domain age: what was found is older and no longer current.'));
+      expect(later.reasons, isEmpty);
+    });
+
+    test('finding 6: peers are shops, one price each; three pages of one shop are one peer', () {
+      final w = watch();
+      final cheap = offer(w.id, 'https://newshop.com/p', 40000);
+      for (final u in ['https://a.de/1', 'https://www.a.de/2', 'https://a.de/3']) {
+        offer(w.id, u, 100000);
+      }
+      expect(priceOutlier(cheap, store.offers(w.id)), isNull, reason: 'one peer shop');
+      offer(w.id, 'https://b.de/p', 95000);
+      expect(priceOutlier(cheap, store.offers(w.id)), isNull, reason: 'two peer shops');
+      offer(w.id, 'https://c.de/p', 99000);
+      final r = priceOutlier(cheap, store.offers(w.id))!;
+      expect([r.outlier, r.peers, r.median], [true, 3, 99000]);
+    });
+
+    test('finding 7: an Impressum behind a redirect to another site is not the shop’s', () async {
+      final impressum = fixture('impressum_de.html');
+      t.answers['https://moved.com/'] = Canned(301, headers: {'location': 'https://other-site.com/'});
+      t.answers['https://www.moved.com/'] = Canned(301, headers: {'location': 'https://other-site.com/'});
+      t.answers['https://other-site.com/'] = Canned(200, body: impressum);
+      t.answers['https://linked.com/'] = Canned(200, body: fixture('impressum_home_de.html'));
+      t.answers['https://linked.com/impressum'] = Canned(302, headers: {'location': 'https://other-site.com/'});
+      final w = watch(area: 2);
+      offer(w.id, 'https://moved.com/p', 100);
+      offer(w.id, 'https://linked.com/p', 100);
+      await trust.afterCheck(w.id);
+      for (final d in ['moved.com', 'linked.com']) {
+        final s = store.signals(store.shopByKey(d)!.id).firstWhere((s) => s.kind == 'impressum');
+        expect([s.state, s.detail['reason']], ['unknown', 'redirect_refused'], reason: d);
+      }
+      expect(t.urls, isNot(contains('https://other-site.com/')), reason: 'never even requested');
+    });
+
+    test('finding 8: a legal page that could not be read makes it unknown, not a concern', () async {
+      t.answers['https://half.com/robots.txt'] = Canned(200, body: 'User-agent: *\nDisallow: /impressum\n');
+      t.answers['https://half.com/'] = Canned(200, body: '<p>${'Gitarren und Saiten im Angebot. ' * 12}</p><a href="/impressum">Impressum</a> <a href="/kontakt">Kontakt</a>');
+      t.answers['https://half.com/kontakt'] = Canned(200, body: '<p>Schreib uns über das Formular.</p>');
+      final w = watch(area: 2);
+      offer(w.id, 'https://half.com/p', 100);
+      await trust.afterCheck(w.id);
+      final s = store.signals(store.shopByKey('half.com')!.id).firstWhere((s) => s.kind == 'impressum');
+      expect([s.state, s.detail['reason'], s.detail['page']], ['unknown', 'robots_disallowed', 'https://half.com/impressum']);
+    });
+
+    test('finding 9: a certificate failing already at robots.txt is a TLS concern', () async {
+      t.answers['https://badcert.com/robots.txt'] = (Map<String, String> _) => throw const HandshakeException('CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate');
+      final w = watch(area: 2);
+      offer(w.id, 'https://badcert.com/p', 100);
+      await trust.afterCheck(w.id);
+      final s = {for (final x in store.signals(store.shopByKey('badcert.com')!.id)) x.kind: x};
+      expect([s['tls']!.state, s['impressum']!.state, s['impressum']!.detail['reason']], ['concern', 'unknown', 'tls']);
+      expect(assessShop(store, store.shopByKey('badcert.com')!.id, now: now)!.reasons.map((r) => r.kind), contains('tls'));
+    });
+  });
+
   group('migration and checks', () {
-    test('schema 3 with data → 4: shops from offers (a marketplace seller apart) and vendors, links set, data kept', () {
+    test('schema 3 with data → 5: shops from offers and vendors, links set, data kept; a seller name is no identity', () {
       final old = PriceStore.memoryAt(3);
       addTearDown(old.close);
       final db = old.db;
@@ -372,15 +489,48 @@ void main() {
       db.execute("INSERT INTO vendors (list_id, name, domains) VALUES (1, 'Thomann', '[\"thomann.de\"]')");
       db.execute("INSERT INTO samples (offer_id, watch_id, at, price_minor, currency) VALUES (1, 1, '2026-11-02T00:00:00.000Z', 94900, 'EUR')");
       old.migrate();
-      expect(db.userVersion, 4);
-      expect(schemaVersion, 4);
+      expect(db.userVersion, 5);
+      expect(schemaVersion, 5);
       final keys = {for (final s in old.shops()) s.key: s.name};
-      expect(keys, {'ebay.de|gitarren-profi24': 'Gitarren-Profi24', 'example.co.uk': '', 'musik-produktiv.de': 'Musik Produktiv', 'thomann.de': 'Thomann'});
+      expect(keys, {'ebay.de': '', 'example.co.uk': '', 'musik-produktiv.de': 'Musik Produktiv', 'thomann.de': 'Thomann'});
       final offers = old.offers(1);
-      expect([for (final o in offers) old.shop(o.shopId!)!.key], ['thomann.de', 'ebay.de|gitarren-profi24', 'example.co.uk']);
+      expect([for (final o in offers) old.shop(o.shopId!)!.key], ['thomann.de', 'ebay.de', 'example.co.uk']);
       expect(old.vendorsOfShop(old.shopByKey('thomann.de')!.id).single.name, 'Thomann');
       expect(old.samples(1).single.priceMinor, 94900);
       expect(old.watchesOfShop(old.shopByKey('thomann.de')!.id), [(1, 'Guitar')]);
+    });
+
+    test('schema 4 → 5 relinks by the complete suffix list: merged tenants split, evidence moved only where it is one shop', () {
+      final old = PriceStore.memoryAt(4);
+      addTearDown(old.close);
+      final db = old.db;
+      db.execute("INSERT INTO watches (title, area_id, created_at, updated_at) VALUES ('Guitar', 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')");
+      const at = '2026-11-01T00:00:00.000Z';
+      // what step 3's subset made: one shop for every tenant of duckdns.org and of ddns.net
+      for (final (id, key) in [(1, 'duckdns.org'), (2, 'ddns.net'), (3, 'ebay.de|gitarren-profi24')]) {
+        db.execute("INSERT INTO shops (id, key, domain, seller, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '$at', '$at')", [id, key, key.split('|').first, id == 3 ? 'Gitarren-Profi24' : '', 'note $id']);
+        db.execute("INSERT INTO shop_warnings (shop_id, source, date, kind, added_at) VALUES (?, 'Watchlist Internet', '2026-11-02', 'fraud', '$at')", [id]);
+        db.execute("INSERT INTO shop_signals (shop_id, kind, state, observed_at, expires_at) VALUES (?, 'rdap', 'concern', '$at', '2026-12-01T00:00:00.000Z')", [id]);
+      }
+      db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://alice.duckdns.org/p', 'alice.duckdns.org', 'ok', 1)");
+      db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://bob.ddns.net/p', 'bob.ddns.net', 'ok', 2)");
+      db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://eve.ddns.net/p', 'eve.ddns.net', 'ok', 2)");
+      db.execute("INSERT INTO offers (watch_id, url, domain, seller, status, shop_id) VALUES (1, 'https://www.ebay.de/itm/1', 'www.ebay.de', 'Gitarren-Profi24', 'ok', 3)");
+      old.migrate();
+      expect(db.userVersion, 5);
+      Shop key(String k) => old.shopByKey(k)!;
+      expect([for (final o in old.offers(1)) old.shop(o.shopId!)!.key], ['alice.duckdns.org', 'bob.ddns.net', 'eve.ddns.net', 'ebay.de']);
+      // one shop: its notes and warning moved
+      expect(key('alice.duckdns.org').notes, 'note 1');
+      expect(old.warnings(key('alice.duckdns.org').id).length, 1);
+      expect(old.shopByKey('duckdns.org'), isNull);
+      // two shops: the evidence can't be split, so it stays where it was (shown, without links)
+      expect([key('ddns.net').notes, old.warnings(key('ddns.net').id).length], ['note 2', 1]);
+      expect(old.warnings(key('bob.ddns.net').id), isEmpty);
+      // a seller known only by its name: no seller shop; its evidence never goes to the marketplace
+      expect(old.warnings(key('ebay.de').id), isEmpty);
+      expect(key('ebay.de|gitarren-profi24').notes, 'note 3');
+      expect(old.db.select('SELECT COUNT(*) AS n FROM shop_signals').first['n'], 0, reason: 'found again for the new identities');
     });
 
     test('a check links its offers to shops and finds their payment and price evidence', () async {
@@ -393,7 +543,7 @@ void main() {
       expect(shop.name, 'Musikhaus Beispiel');
       expect(store.offers(w.id).single.shopId, shop.id);
       final signals = {for (final s in store.signals(shop.id)) s.kind: s.state};
-      expect(signals, {'impressum': 'unknown', 'payment': 'reassure', 'price': 'unknown', 'rdap': 'unknown'});
+      expect(signals, {'impressum': 'unknown', 'payment': 'ok', 'price': 'unknown', 'rdap': 'unknown'});
     });
 
     test('the notification of a drop at a shop with "Review advised" says so', () {
@@ -401,15 +551,15 @@ void main() {
       for (final s in [('rdap', 'concern'), ('impressum', 'concern')]) {
         store.putSignal(ShopSignal(shopId: shop.id, kind: s.$1, state: s.$2, observedAt: now, expiresAt: now.add(const Duration(days: 7))));
       }
-      final a = assessShop(store, shop.id)!;
+      final a = assessShop(store, shop.id, now: now)!;
       final e = AlertEvent(watchId: 1, at: now, oldMinor: 28900, newMinor: 24900, currency: 'EUR', shop: 'New Shop');
       final one = notificationFor([NamedDrop(e, 'Yamaha CG182C', trust: a)])!;
       expect(one.summary, 'Yamaha CG182C now €249.00 (−14\u00a0%) at New Shop · Review advised');
       expect(one.body, 'Before: €289.00\nReview advised for this shop: look at its evidence before you buy.');
       store.addWarning(ShopWarning(shopId: shop.id, source: 'Watchlist Internet', date: DateTime(2026, 11, 2)));
-      final warned = notificationFor([NamedDrop(e, 'Yamaha CG182C', trust: assessShop(store, shop.id))])!;
+      final warned = notificationFor([NamedDrop(e, 'Yamaha CG182C', trust: assessShop(store, shop.id, now: now))])!;
       expect(warned.body, 'Before: €289.00\nWatchlist Internet warns about this domain (2026-11-02).');
-      final calm = notificationFor([NamedDrop(e, 'Yamaha CG182C', trust: assess(Shop(key: 'a.de', domain: 'a.de'), [], []))])!;
+      final calm = notificationFor([NamedDrop(e, 'Yamaha CG182C', trust: assess(Shop(key: 'a.de', domain: 'a.de'), [], [], now: now))])!;
       expect(calm.summary, 'Yamaha CG182C now €249.00 (−14\u00a0%) at New Shop');
     });
   });
@@ -451,6 +601,11 @@ void main() {
       expect((shown['links'] as List)[1]['url'], 'https://www.watchlist-internet.at/?s=newshop.com');
       final noted = (await cli(['shops', 'note', 'newshop.com', 'Asked', 'for', 'an', 'invoice']))['shop'] as Map;
       expect(noted['notes'], 'Asked for an invoice');
+      // finding 10: without text it is a usage error and the notes stay; an explicit '' clears
+      await cli(['shops', 'note', 'newshop.com'], code: 2);
+      expect(((await cli(['shops', 'show', 'newshop.com']))['shop'] as Map)['notes'], 'Asked for an invoice');
+      expect(((await cli(['shops', 'note', 'newshop.com', '']))['shop'] as Map)['notes'], '');
+      await cli(['shops', 'note', 'newshop.com', 'Asked', 'for', 'an', 'invoice']);
       expect(noted['level'], 'review_advised', reason: 'notes have no weight');
       final warned = await cli(['shops', 'warn', 'newshop.com', '--source', 'Watchlist Internet', '--url', 'https://www.watchlist-internet.at/fake-shops/newshop', '--kind', 'fake-shop', '--date', '2026-11-02']);
       expect(warned['shop']['level'], 'source_warning');

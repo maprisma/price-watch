@@ -6,6 +6,7 @@ library;
 export 'src/background.dart';
 export 'src/desktop_look.dart';
 export 'src/domains.dart';
+export 'src/psl_generated.dart' show pslVersion;
 export 'src/drops.dart';
 export 'src/extractor.dart';
 export 'src/fetcher.dart';

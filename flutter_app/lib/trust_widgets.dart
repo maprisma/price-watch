@@ -202,6 +202,15 @@ class EvidencePanel extends StatelessWidget {
             for (final r in concerns) _ReasonRow(model: model, reason: r),
           ],
         ),
+        if (a != null && a.stale.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.lg),
+          SettingsSection(
+            key: const ValueKey('evidence-stale'),
+            title: tr('Older, not current'),
+            note: tr('Found once but expired: it counts for nothing until it is found again (Check again).'),
+            children: [for (final r in a.stale) _ReasonRow(model: model, reason: r)],
+          ),
+        ],
         if (a != null && a.unchecked.isNotEmpty) ...[
           const SizedBox(height: AppSpace.lg),
           SettingsSection(
@@ -281,7 +290,7 @@ class EvidencePanel extends StatelessWidget {
   }
 
   static TrustAssessment _withoutSecurity(TrustAssessment a) =>
-      TrustAssessment(level: a.level, points: a.points, coverage: a.coverage, reasons: a.reasons, unchecked: a.unchecked, warnings: a.warnings);
+      TrustAssessment(level: a.level, points: a.points, coverage: a.coverage, reasons: a.reasons, unchecked: a.unchecked, warnings: a.warnings, stale: a.stale);
 
   void _lookup(BuildContext context, LookupLink l) {
     if (l.copy.isNotEmpty) {
@@ -307,13 +316,13 @@ class _ReasonRow extends StatelessWidget {
       _ when r.kind == 'warning' => (scheme.error, Icons.report_outlined),
       'threat' => (scheme.error, Icons.gpp_bad_outlined),
       'concern' => (marks.fresh, Icons.warning_amber_rounded),
-      'reassure' => (scheme.primary, Icons.add_moderator_outlined),
+      'stale' => (scheme.onSurfaceVariant, Icons.history_toggle_off),
       _ => (scheme.onSurfaceVariant, Icons.check_circle_outline),
     };
     final when = r.date == null ? '' : day(r.date!);
     final until = r.expires == null || r.kind == 'warning' ? '' : trf('until {0}', [day(r.expires!)]);
     return SettingsItem(
-      key: ValueKey('reason-${r.kind}'),
+      key: ValueKey('${r.state == 'stale' ? 'stale' : 'reason'}-${r.kind}'),
       leading: Icon(icon, size: 18, color: color),
       title: r.text,
       description: [if (r.source.isNotEmpty) r.source, if (when.isNotEmpty) when, if (until.isNotEmpty) until].join(' · '),

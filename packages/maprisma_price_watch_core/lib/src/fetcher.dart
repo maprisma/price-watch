@@ -20,7 +20,7 @@ const robotsTtl = Duration(hours: 24);
 
 /// Why a fetch failed; [code] is stable (the CLI prints it, the window translates it):
 /// bad_url, not_https, bad_port, private_address, dns_failed, too_many_redirects,
-/// redirect_not_https, redirect_refused, http_status, robots_disallowed, timeout, network, too_large.
+/// redirect_not_https, redirect_refused, http_status, robots_disallowed, timeout, network, tls, too_large.
 final class FetchError implements Exception {
   FetchError(this.code, [this.message = '', this.status]);
   final String code, message;
@@ -296,8 +296,9 @@ final class Fetcher {
           throw FetchError('timeout', host);
         } on FetchError {
           rethrow;
-        } on HandshakeException catch (e) {
-          throw FetchError('network', 'TLS: ${e.message}');
+        } on TlsException catch (e) {
+          // its own code: a certificate that isn't valid is evidence about a shop (trust.dart)
+          throw FetchError('tls', 'TLS: ${e.message}');
         } on SocketException catch (e) {
           throw FetchError('network', e.message);
         } on HttpException catch (e) {
@@ -357,7 +358,8 @@ final class Fetcher {
     } on FetchError catch (e) {
       final status = e.status;
       if (status != null && status >= 400 && status < 500) return CachedRobots(status: status, body: '', fetchedAt: _clock());
-      if (e.code == 'private_address' || e.code == 'not_https' || e.code == 'bad_url') rethrow;
+      // a certificate that isn't valid is not "robots.txt unreachable": the caller sees it
+      if (e.code == 'private_address' || e.code == 'not_https' || e.code == 'bad_url' || e.code == 'tls') rethrow;
       return CachedRobots(status: status ?? 0, body: '', fetchedAt: _clock());
     }
   }

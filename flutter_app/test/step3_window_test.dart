@@ -35,8 +35,8 @@ void main() {
     expect(find.text('2 concerns found: look at the evidence before you buy.'), findsOneWidget);
     expect(find.text('The registry says the domain was registered on 2026-10-20, 25 days ago.'), findsOneWidget);
     expect(find.text('The shop’s certificate was not valid when its home page was read.'), findsOneWidget);
-    expect(find.text('Impressum: the shop’s pages could not be read.'), findsOneWidget);
-    expect(find.textContaining('PayPal, Invoice. The shop’s claim'), findsOneWidget);
+    expect(find.text('Impressum: the shop’s certificate is not valid, so its pages were not read.'), findsOneWidget);
+    expect(find.textContaining('PayPal, Invoice. The shop’s claim, not checked at the checkout; it earns nothing.'), findsOneWidget);
     expect(find.textContaining('rdap.example · 2026-11-15 · until 2026-11-22'), findsOneWidget);
     expect(find.text('Google Safe Browsing: off (no API key in Settings).'), findsOneWidget);
     expect(find.text('Warning lists are not searched automatically: use the lookup links.'), findsOneWidget);
@@ -126,7 +126,7 @@ void main() {
     final s = w.store.shopByKey('laden.example')!;
     expect(s.notes, 'Phoned them: nobody answered.');
     expect(w.services.store.signals(s.id).length, greaterThan(0));
-    expect(assessShop(w.store, s.id)!.level, TrustLevel.reviewAdvised);
+    expect(assessShop(w.store, s.id, now: testNow)!.level, TrustLevel.reviewAdvised);
   });
 
   testWidgets('Shops page: every shop with level, watches, notes, warnings; worst first; Esc back to the list', (tester) async {
@@ -148,6 +148,24 @@ void main() {
     expect(find.byKey(const ValueKey('shops-page')), findsOneWidget);
     await key(tester, LogicalKeyboardKey.escape);
     expect(find.byKey(const ValueKey('watches-page')), findsOneWidget);
+  });
+
+  testWidgets('expired evidence is shown apart as older, not current, and doesn’t count (Codex finding 4)', (tester) async {
+    final w = await openWindow(tester, trust: true, size: const Size(1280, 1100));
+    final s = w.store.shopByKey('laden.example')!;
+    for (final kind in ['rdap', 'tls']) {
+      final old = w.store.signals(s.id).firstWhere((x) => x.kind == kind);
+      w.store.putSignal(ShopSignal(shopId: s.id, kind: kind, state: old.state, detail: old.detail, source: old.source, observedAt: DateTime(2026, 10, 1), expiresAt: DateTime(2026, 10, 8)));
+    }
+    w.state(tester).model.reload();
+    await settle(tester);
+    expect(inCard(laden, find.text('Insufficient evidence')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('trust-$laden')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('evidence-stale')), findsOneWidget);
+    expect(find.byKey(const ValueKey('stale-rdap')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reason-rdap')), findsNothing);
+    expect(find.text('Domain age: what was found is older and no longer current.'), findsOneWidget);
   });
 
   testWidgets('vendor lists show the shop’s level too', (tester) async {

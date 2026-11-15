@@ -54,11 +54,16 @@ final class ExtractedOffer {
     this.shipping = const [],
     this.paymentMethods,
     this.seller = '',
+    this.sellerRefs = const [],
     this.url = '',
     this.aggregate = false,
     this.offerCount,
     this.condition,
   });
+
+  /// Where the page points for its seller (JSON-LD seller `@id` and `url`, absolute): on a
+  /// marketplace one of them may be the seller's profile (domains.dart, sellerIdFrom).
+  final List<String> sellerRefs;
   final int? priceMinor;
   final String? currency, availability, condition;
   final List<ShippingOption> shipping;
@@ -79,6 +84,7 @@ final class ExtractedOffer {
     'shipping': [for (final s in shipping) s.toJson()],
     'payment_methods': paymentMethods,
     'seller': seller,
+    if (sellerRefs.isNotEmpty) 'seller_refs': sellerRefs,
     'url': url,
     'aggregate': aggregate,
     if (aggregate) 'note': 'lowPrice of an AggregateOffer: may be another variant',
@@ -340,6 +346,12 @@ ExtractedOffer _ldOffer(Map o, Object? Function(Object?) deref, Uri? base, {requ
     shipping: shipping,
     paymentMethods: payment,
     seller: _str(seller),
+    sellerRefs: {
+      for (final node in [o['seller'], seller])
+        if (node is Map)
+          for (final k in ['@id', 'url'])
+            if (_url(node[k], base) case final u when u.isNotEmpty) u,
+    }.toList(),
     url: _url(o['url'], base),
     aggregate: aggregate,
     offerCount: int.tryParse(_str(o['offerCount'])),

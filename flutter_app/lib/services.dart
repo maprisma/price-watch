@@ -184,7 +184,7 @@ final class PriceModel extends ChangeNotifier {
     final sbOn = safeBrowsingKey.isNotEmpty;
     assessments
       ..clear()
-      ..addAll({for (final s in shops) s.id: assess(s, shopSignals[s.id] ?? const [], shopWarnings[s.id] ?? const [], safeBrowsingOn: sbOn)});
+      ..addAll({for (final s in shops) s.id: assess(s, shopSignals[s.id] ?? const [], shopWarnings[s.id] ?? const [], safeBrowsingOn: sbOn, now: now)});
   }
 
   /// The shop of an offer: its link, else by its domain (and seller on a marketplace).

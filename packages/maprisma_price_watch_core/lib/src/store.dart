@@ -253,6 +253,12 @@ const _migrations = <String>[
   ALTER TABLE vendors ADD COLUMN shop_id INTEGER REFERENCES shops(id) ON DELETE SET NULL;
   CREATE INDEX offers_shop ON offers(shop_id);
   ''',
+  // 5 (Codex review of step 3): the marketplace's own seller identity (a profile URL or seller
+  // id, never a display name) on offers, and every shop key made again with the complete Public
+  // Suffix List and the exact marketplace list (see _relinkShops).
+  '''
+  ALTER TABLE offers ADD COLUMN seller_id TEXT NOT NULL DEFAULT '';
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -345,6 +351,7 @@ final class PriceStore {
         if (v == 0) _seed();
         if (v == 2) _legacyTimesToUtc();
         if (v == 3) _linkShops();
+        if (v == 4) _relinkShops();
         db.userVersion = v + 1;
         return false;
       });
@@ -406,10 +413,61 @@ final class PriceStore {
     }
   }
 
+  /// Migration 5: every offer and vendor linked again by the complete Public Suffix List and the
+  /// exact marketplace list (step 3's subset merged tenants of hosting suffixes; display names
+  /// were taken for sellers). Existing offers have no seller identity yet, so they belong to the
+  /// marketplace page. An old shop that now maps to exactly one shop hands over its notes and
+  /// warnings; one that maps to none or to several keeps them (shown, without links) when it has
+  /// any and goes otherwise. Signals are found again at the next check (identities changed).
+  void _relinkShops() {
+    final newKeys = <int, Set<String>>{};
+    void link(int? old, Shop shop) {
+      if (old != null) (newKeys[old] ??= {}).add(shop.key);
+    }
+
+    for (final r in db.select('SELECT id, domain, seller, seller_id, shop_name, shop_id FROM offers')) {
+      final host = r['domain'] as String;
+      final (domain, sellerId) = shopIdentity(host, r['seller_id'] as String);
+      if (domain.isEmpty) continue;
+      final name = sellerId.isNotEmpty ? r['seller'] as String : offerShopName(r['shop_name'] as String, host, '');
+      final shop = ensureShop(domain, seller: sellerId, name: name);
+      link(r['shop_id'] as int?, shop);
+      db.execute('UPDATE offers SET shop_id = ? WHERE id = ?', [shop.id, r['id']]);
+    }
+    for (final r in db.select('SELECT id, name, domains, shop_id FROM vendors')) {
+      final domains = _strings(r['domains']);
+      if (domains.isEmpty) continue;
+      final shop = ensureShop(registrableDomain(domains.first), name: r['name'] as String);
+      link(r['shop_id'] as int?, shop);
+      db.execute('UPDATE vendors SET shop_id = ? WHERE id = ?', [shop.id, r['id']]);
+    }
+    db.execute('DELETE FROM shop_signals');
+    final linked = {for (final r in db.select('SELECT key FROM shops WHERE id IN (SELECT shop_id FROM offers UNION SELECT shop_id FROM vendors)')) r['key'] as String};
+    for (final old in shops()) {
+      final keys = newKeys[old.id] ?? const <String>{};
+      // a shop something links to now stays as it is
+      if (linked.contains(old.key)) continue;
+      final warned = (db.select('SELECT COUNT(*) AS n FROM shop_warnings WHERE shop_id = ?', [old.id]).first['n'] as int) > 0;
+      // a seller's evidence never passes to the marketplace or another seller
+      if (keys.length == 1 && !old.isSeller) {
+        final target = shopByKey(keys.single)!;
+        if (old.notes.isNotEmpty) {
+          db.execute('UPDATE shops SET notes = ? WHERE id = ?', [target.notes.isEmpty ? old.notes : '${target.notes}\n${old.notes}', target.id]);
+        }
+        db.execute('UPDATE shop_warnings SET shop_id = ? WHERE shop_id = ?', [target.id, old.id]);
+        db.execute('DELETE FROM shops WHERE id = ?', [old.id]);
+      } else if (old.notes.isEmpty && !warned) {
+        db.execute('DELETE FROM shops WHERE id = ?', [old.id]);
+      }
+    }
+  }
+
   /// The name an offer gives its shop (the seller on a marketplace), unless it is only its
   /// host or domain.
   static String offerShopName(String shopName, String host, String seller) {
     if (seller.isNotEmpty) return seller;
+    // on a marketplace an offer's name is its seller's: never the marketplace's own name
+    if (isMarketplace(registrableDomain(host))) return '';
     final n = shopName.trim();
     String bare(String h) => h.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
     if (n.isEmpty || bare(n) == bare(host) || bare(n) == registrableDomain(host)) return '';
@@ -804,6 +862,7 @@ final class PriceStore {
     ships: r['ships'] == null ? null : r['ships'] == 1,
     finalUrl: r['final_url'] as String,
     shopId: r['shop_id'] as int?,
+    sellerId: r['seller_id'] as String? ?? '',
   );
 
   /// Writes the offer for (watch, url), new or replacing the last state; returns its id.
@@ -811,8 +870,8 @@ final class PriceStore {
     db.execute(
       '''INSERT INTO offers (watch_id, url, domain, shop_name, title, image, price_minor, currency, shipping_minor,
            delivery_min_days, delivery_max_days, availability, payment_methods, seller, gtin, mpn, sku, brand, aggregate,
-           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only, ships, final_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only, ships, final_url, seller_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(watch_id, url) DO UPDATE SET domain = excluded.domain, shop_name = excluded.shop_name,
            title = excluded.title, image = excluded.image, price_minor = excluded.price_minor, currency = excluded.currency,
            shipping_minor = excluded.shipping_minor, delivery_min_days = excluded.delivery_min_days,
@@ -821,13 +880,14 @@ final class PriceStore {
            sku = excluded.sku, brand = excluded.brand, aggregate = excluded.aggregate, compared_minor = excluded.compared_minor,
            compared_currency = excluded.compared_currency, fx_date = excluded.fx_date,
            last_checked_at = excluded.last_checked_at, status = excluded.status, error = excluded.error,
-           link_only = excluded.link_only, ships = excluded.ships, final_url = excluded.final_url''',
+           link_only = excluded.link_only, ships = excluded.ships, final_url = excluded.final_url,
+           seller_id = excluded.seller_id''',
       [
         o.watchId, o.url, o.domain, o.shopName, o.title, o.image, o.priceMinor, o.currency, o.shippingMinor,
         o.deliveryMinDays, o.deliveryMaxDays, o.availability, o.paymentMethods == null ? null : jsonEncode(o.paymentMethods),
         o.seller, o.gtin, o.mpn, o.sku, o.brand, o.aggregate ? 1 : 0, o.comparedMinor, o.comparedCurrency, o.fxDate,
         o.lastCheckedAt == null ? null : stamp(o.lastCheckedAt!), o.status, o.error, o.linkOnly ? 1 : 0,
-        o.ships == null ? null : (o.ships! ? 1 : 0), o.finalUrl,
+        o.ships == null ? null : (o.ships! ? 1 : 0), o.finalUrl, o.sellerId,
       ],
     );
     return db.select('SELECT id FROM offers WHERE watch_id = ? AND url = ?', [o.watchId, o.url]).first['id'] as int;

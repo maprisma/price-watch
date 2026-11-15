@@ -73,6 +73,7 @@ String problemText(String code) => switch (code) {
   'http_status' => tr('The shop answered with an error.'),
   'timeout' => tr('The shop took too long to answer.'),
   'network' => tr('No connection to the shop.'),
+  'tls' => tr('The shop’s certificate is not valid: the page was not read.'),
   'no_product' => tr('The page has no product data that can be read.'),
   'no_price' => tr('The page names no price.'),
   'no_rate' => tr('No exchange rate for this currency yet.'),
