@@ -8,7 +8,9 @@ import 'services.dart';
 import 'window.dart';
 import 'window_size.dart';
 
-/// `maprisma-price-watch`: the window. Checks run in it (step 1: when asked); the database is
+/// `maprisma-price-watch [--show-watch <id>] [--page settings|runs]`: the window (`--toggle`
+/// is the runner's). Check now runs in it; background checks are the systemd timer's
+/// (`maprisma-price-watch-core run --due`). The database is
 /// ~/.local/state/maprisma-price-watch/watch.db, the settings ~/.config/maprisma-price-watch.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,5 +21,5 @@ Future<void> main(List<String> args) async {
   final size = parseWindowSize(settings['window_size']);
   if (size != null) unawaited(AppWindow.resize(size.$1, size.$2));
   final look = await desktopLook(LookContext()).catchError((_) => <String, dynamic>{});
-  runApp(PriceWatchApp(services: PriceServices.start(paths: paths), look: look));
+  runApp(PriceWatchApp(services: PriceServices.start(paths: paths), look: look, words: args));
 }

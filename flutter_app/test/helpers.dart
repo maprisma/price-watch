@@ -39,8 +39,28 @@ Map<String, Object> demoPages() => {
   ecbDailyUrl: Canned(200, body: fixture('ecb.xml')),
 };
 
+/// A fake `systemctl --user` for the background timer: records calls, keeps the timer's state.
+final class FakeSystemctl {
+  bool installed = true, enabled = false;
+  String error = '';
+  final calls = <List<String>>[];
+  Future<ProcessResult> call(String exe, List<String> args) async {
+    calls.add(args);
+    if (error.isNotEmpty) return ProcessResult(0, 1, '', error);
+    if (args.contains('show')) {
+      return ProcessResult(0, 0, installed
+          ? 'LoadState=loaded\nUnitFileState=${enabled ? 'enabled' : 'disabled'}\nActiveState=${enabled ? 'active' : 'inactive'}\nNextElapseUSecRealtime=${enabled ? '@1794733260' : ''}\nLastTriggerUSec=\n'
+          : 'LoadState=not-found\n', '');
+    }
+    if (args.contains('enable')) enabled = true;
+    if (args.contains('disable')) enabled = false;
+    return ProcessResult(0, 0, '', '');
+  }
+}
+
 final class TestWindow {
-  TestWindow(this.services, this.dir, this.pages, this.opened);
+  TestWindow(this.services, this.dir, this.pages, this.opened, this.systemctl);
+  final FakeSystemctl systemctl;
   final PriceServices services;
   final Directory dir;
   final Map<String, Object> pages;
@@ -98,7 +118,9 @@ Future<TestWindow> openWindow(
   final pages = demoPages();
   final fetcher = Fetcher(transport: FakeTransport(pages), resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero, clock: () => testNow);
   final opened = <String>[];
+  final systemctl = FakeSystemctl();
   final services = PriceServices(
+    background: BackgroundControl(run: systemctl.call, systemctl: 'fake-systemctl'),
     store: store,
     core: PriceWatchCore(store: store, fetcher: fetcher, clock: () => testNow),
     settings: settingsStore,
@@ -113,7 +135,7 @@ Future<TestWindow> openWindow(
   if (demo) await tester.runAsync(() => addDemo(services, pages));
   await tester.pumpWidget(PriceWatchApp(key: UniqueKey(), services: services, look: look, relook: null, screenshots: '${dir.path}/shots'));
   await settle(tester);
-  return TestWindow(services, dir, pages, opened);
+  return TestWindow(services, dir, pages, opened, systemctl);
 }
 
 /// Lets async work (fake fetches) finish and the frames settle.

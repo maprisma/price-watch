@@ -266,7 +266,8 @@ class WatchCard extends StatelessWidget {
     final offers = model.offers[watch.id] ?? const <Offer>[];
     final failed = offers.where((o) => o.status == 'error' || o.status == 'blocked').length;
     final checking = model.checking.contains(watch.id);
-    final next = watch.nextCheck(now);
+    // a watch without pages has nothing to check
+    final next = watch.seedUrls.isEmpty ? null : watch.nextCheck(now);
     final totalDays = watch.periodEnd.difference(watch.periodStart).inDays;
     final dayNow = now.difference(watch.periodStart).inDays + 1;
     final period = watch.ended(now)
@@ -275,8 +276,17 @@ class WatchCard extends StatelessWidget {
         ? trf('Starts {0}', [day(watch.periodStart)])
         : trf('Day {0} of {1}', [dayNow, totalDays]);
     final change = best?.change;
+    final unread = model.unread[watch.id] ?? 0;
+    final drop = model.latestDrop[watch.id];
     final badges = <Widget>[
       if (checking) Badge2(tr('Checking…'), color: scheme.primary, icon: Icons.sync),
+      if (unread > 0)
+        Badge2(
+          key: ValueKey('unread-${watch.id}'),
+          unread == 1 ? tr('New drop') : trf('{0} new drops', [unread]),
+          color: marks.running,
+          icon: Icons.trending_down,
+        ),
       if (watch.paused) Badge2(tr('Paused'), icon: Icons.pause),
       if (watch.snoozed(now)) Badge2(tr('Snoozed'), icon: Icons.notifications_paused_outlined),
       if (!watch.notify) Badge2(tr('No alerts'), icon: Icons.notifications_off_outlined),
@@ -301,6 +311,13 @@ class WatchCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(child: Text(watch.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleSmall)),
+                  if (unread > 0)
+                    IconButton(
+                      key: ValueKey('mark-read-${watch.id}'),
+                      tooltip: tr('Mark the drops as read'),
+                      onPressed: () => model.markRead(watch.id),
+                      icon: Icon(Icons.done_all, size: 20, color: marks.running),
+                    ),
                   IconButton(key: ValueKey('watch-params-${watch.id}'), tooltip: tr('Parameters'), onPressed: onParams, icon: const Icon(Icons.tune, size: 20)),
                 ],
               ),
@@ -346,6 +363,14 @@ class WatchCard extends StatelessWidget {
                       ].join(' · '),
                       style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
+                    if (drop != null && drop.oldMinor != null && drop.newMinor != null) ...[
+                      const SizedBox(height: AppSpace.xs),
+                      Text(
+                        trf('Dropped {0} → {1} at {2}', [money(drop.oldMinor!, drop.currency), money(drop.newMinor!, drop.currency), drop.shop.isEmpty ? '?' : drop.shop]),
+                        key: ValueKey('drop-line-${watch.id}'),
+                        style: text.bodySmall?.copyWith(color: marks.running, fontWeight: FontWeight.w600),
+                      ),
+                    ],
                     if (badges.isNotEmpty) ...[
                       const SizedBox(height: AppSpace.sm),
                       Wrap(spacing: AppSpace.xs, runSpacing: AppSpace.xs, children: badges),
@@ -485,6 +510,8 @@ class VendorCard extends StatelessWidget {
     final o = offer;
     final e = eligibility(o, watch);
     final lists = model.listsWith(o.domain);
+    final drop = model.latestDrop[watch.id];
+    final dropped = drop != null && o.id != 0 && drop.offerId == o.id;
     final headline = switch (o.status) {
       'ok' when o.comparedMinor != null => money(o.comparedMinor!, o.comparedCurrency!),
       'link_only' => tr('Link only'),
@@ -496,7 +523,7 @@ class VendorCard extends StatelessWidget {
     final muted = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     return Material(
       color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(corners(context)), side: BorderSide(color: scheme.outlineVariant)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(corners(context)), side: BorderSide(color: dropped ? marks.running : scheme.outlineVariant, width: dropped ? 1.5 : 1)),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -515,6 +542,16 @@ class VendorCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(o.shopName.isEmpty ? o.domain : o.shopName, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        if (dropped)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Badge2(
+                              key: ValueKey('dropped-${o.url}'),
+                              drop.oldMinor == null ? tr('Dropped') : trf('Dropped from {0}', [money(drop.oldMinor!, drop.currency)]),
+                              color: marks.running,
+                              icon: Icons.trending_down,
+                            ),
+                          ),
                         if (lists.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),

@@ -25,8 +25,12 @@ final windowShot = GlobalKey(debugLabel: 'window');
 /// Maprisma Price Watch's window in the desktop's colours and corners (re-read while it runs),
 /// with the family's Esc, F12, Language, Corners, Appearance and remembered size.
 class PriceWatchApp extends StatefulWidget {
-  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots});
+  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const []});
   final PriceServices services;
+
+  /// The start's words (`--show-watch 3`, `--page settings`); a second start's come through
+  /// the runner's "open".
+  final List<String> words;
   final Map<String, dynamic> look;
 
   /// How often the look is read again; null: only on focus and a light/dark change.
@@ -45,7 +49,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final home = GlobalKey<PriceHomeState>();
-  Timer? _relook, _lookCooling;
+  Timer? _relook, _lookCooling, _poll;
   /// Maprisma Settings › App windows: see-through windows for all Maprisma apps (window_style.dart).
   WindowStyleWatcher? _windowStyle;
   bool _busy = false;
@@ -78,7 +82,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     configureLanguage(settings['language'] as String?);
     WidgetsBinding.instance.addObserver(this);
     esc.attach();
-    AppWindow.listen(onCloseRequest: () async {
+    AppWindow.listen(onOpen: openWords, onCloseRequest: () async {
       // a resize right before closing is saved first (the process may end)
       await _windowSize.flush();
       await AppWindow.close();
@@ -89,7 +93,10 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     if (widget.relook case final every?) {
       _relook = Timer.periodic(every, (_) => _reloadLook());
       _windowStyle = WindowStyleWatcher();
+      // the timer's runs, the tray's Check all now and the CLI write the database too
+      _poll = Timer.periodic(const Duration(seconds: 3), (_) => model.pollExternal());
     }
+    if (widget.words.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => openWords(widget.words));
     _titlebar();
   }
 
@@ -103,6 +110,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     _windowSize.dispose();
     _windowPlace.dispose();
     _relook?.cancel();
+    _poll?.cancel();
     _windowStyle?.dispose();
     _lookCooling?.cancel();
     super.dispose();
@@ -147,6 +155,12 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   void _titlebar() {
     final platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     AppWindow.titlebar(theme(platform, 12).brightness == Brightness.dark);
+  }
+
+  /// `--show-watch <id>` (a notification's Open) or `--page <name>`: the window shows it.
+  void openWords(List<String> words) {
+    model.pollExternal();
+    home.currentState?.openWords(words);
   }
 
   /// Settings › Language, Corners, F12 and the rest: saved, then shown at once.

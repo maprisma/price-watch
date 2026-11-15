@@ -489,7 +489,7 @@ class ParamsForm extends StatelessWidget {
             SettingsToggle(
               key: const ValueKey('param-notify'),
               title: tr('Notify me'),
-              description: tr('A desktop notification after a check with a drop (from the next version on).'),
+              description: tr('A desktop notification after a check with a drop; snoozed watches keep their drops quietly.'),
               value: w.notify,
               onChanged: (v) => onChanged(w.copyWith(notify: v)),
             ),

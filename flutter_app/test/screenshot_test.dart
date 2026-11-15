@@ -68,6 +68,19 @@ void main() {
     await saveShot(tester, 'dark-13-vendors-hidden');
   });
 
+  testWidgets('shots: runs, background checks', (tester) async {
+    final w = await openWindow(tester, size: const Size(1280, 1400));
+    await tester.tap(find.byKey(const ValueKey('nav-runs')));
+    await settle(tester);
+    await tester.tap(find.byKey(ValueKey('batch-${w.store.batches().firstWhere((b) => b.drops > 0).id}')));
+    await settle(tester);
+    await saveShot(tester, 'dark-14-runs');
+    w.systemctl.enabled = true;
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await settle(tester);
+    await saveShot(tester, 'dark-15-settings-background');
+  });
+
   testWidgets('shots: first start', (tester) async {
     await openWindow(tester, demo: false, size: const Size(1000, 640));
     await saveShot(tester, 'dark-11-first-start');

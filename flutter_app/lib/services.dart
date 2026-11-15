@@ -14,7 +14,8 @@ final class PriceServices {
     this.openUrl,
     this.openAiSettings,
     this.now,
-  });
+    BackgroundControl? background,
+  }) : background = background ?? BackgroundControl();
 
   final PriceStore store;
   final PriceWatchCore core;
@@ -29,6 +30,9 @@ final class PriceServices {
 
   /// The clock (tests).
   final DateTime Function()? now;
+
+  /// The systemd user timer (Settings › Background checks); tests give a fake systemctl.
+  final BackgroundControl background;
 
   static PriceServices start({PricePaths? paths}) {
     final where = paths ?? PricePaths.fromEnvironment();
@@ -95,6 +99,18 @@ final class PriceModel extends ChangeNotifier {
   List<ParamSet> paramSets = const [];
   final offers = <int, List<Offer>>{};
   final best = <int, BestPrice?>{};
+
+  /// Unread drops per watch, and each watch's newest unread one (its shop is marked).
+  Map<int, int> unread = const {};
+  final latestDrop = <int, AlertEvent>{};
+
+  /// The newest batches (the Runs page).
+  List<RunBatch> batches = const [];
+
+  /// The background timer as systemd sees it (null: not asked yet).
+  TimerStatus? timer;
+  bool timerBusy = false;
+  int? _dataVersion;
   int? selected;
   final checking = <int>{};
   bool checkingAll = false;
@@ -117,6 +133,13 @@ final class PriceModel extends ChangeNotifier {
       offers[w.id] = store.offers(w.id);
       best[w.id] = store.bestPrice(w.id);
     }
+    unread = store.unreadCounts();
+    latestDrop.clear();
+    for (final e in store.alerts(unreadOnly: true)) {
+      latestDrop.putIfAbsent(e.watchId, () => e);
+    }
+    batches = store.batches(limit: 100);
+    _dataVersion = store.dataVersion;
     if (selected != null && !watches.any((w) => w.id == selected)) selected = null;
     selected ??= watches.firstOrNull?.id;
     notifyListeners();
@@ -159,20 +182,71 @@ final class PriceModel extends ChangeNotifier {
     }
   }
 
+  /// Check all now: one batch under the runner lock (the same code as the timer's run).
   Future<void> checkAll() async {
     if (checkingAll) return;
     checkingAll = true;
     notifyListeners();
     try {
-      final t = now;
-      for (final w in [...watches]) {
-        if (w.paused || w.ended(t) || !w.started(t)) continue;
-        await check(w.id);
-      }
+      final r = await services.core.checkAll(
+        onWatch: (id) {
+          checking
+            ..clear()
+            ..add(id);
+          notifyListeners();
+        },
+      );
+      if (r.status == 'busy') notice = 'busy';
     } finally {
+      checking.clear();
       checkingAll = false;
       reload();
     }
+  }
+
+  int get unreadTotal => unread.values.fold(0, (a, b) => a + b);
+
+  /// The drops of [watchId] (null: all) are read.
+  void markRead([int? watchId]) {
+    store.markRead(watchId: watchId);
+    reload();
+  }
+
+  /// Another process (the timer's run, the tray's Check all now, the CLI) changed the database:
+  /// read it again. Cheap (PRAGMA data_version); the window calls it every few seconds.
+  bool pollExternal() {
+    if (busy) return false;
+    final v = store.dataVersion;
+    if (v == _dataVersion) return false;
+    reload();
+    return true;
+  }
+
+  /// Reads the timer's state from systemd.
+  Future<void> refreshTimer() async {
+    timer = await services.background.status();
+    notifyListeners();
+  }
+
+  /// Settings › Background checks: the timer on or off; the setting follows what systemd did.
+  Future<TimerStatus> setBackground(bool on) async {
+    timerBusy = true;
+    notifyListeners();
+    try {
+      final t = await services.background.set(on);
+      timer = t;
+      if (t.error.isEmpty && t.installed) services.settings.set('background_checks', on);
+      return t;
+    } finally {
+      timerBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Snooze for a day (true) or not any more (false): alerts muted, checks go on.
+  void snooze(int watchId, bool on) {
+    store.setSnoozed([watchId], on ? now.add(const Duration(days: 1)) : null);
+    reload();
   }
 
   // --- vendor lists, areas, parameter sets ------------------------------------------------

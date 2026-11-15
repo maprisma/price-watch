@@ -8,6 +8,7 @@ import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'app_look.dart';
 import 'areas_page.dart';
 import 'params_page.dart';
+import 'runs_page.dart';
 import 'services.dart';
 import 'settings_page.dart';
 import 'theme.dart';
@@ -17,7 +18,7 @@ import 'watch_dialog.dart';
 import 'watches_page.dart';
 
 /// The window's pages, in the sidebar's order.
-enum Section { watches, vendorLists, areas, params, settings }
+enum Section { watches, runs, vendorLists, areas, params, settings }
 
 /// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
 /// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
@@ -52,6 +53,25 @@ class PriceHomeState extends State<PriceHome> {
     section = s;
     listId = list;
   });
+
+  /// A notification's Open (`--show-watch <id>`): the Watches page with that watch selected.
+  void showWatch(int id) {
+    if (model.watches.any((w) => w.id == id)) model.select(id);
+    open(Section.watches);
+  }
+
+  /// The words of a start (`--show-watch 3`, `--page settings|runs|watches`).
+  void openWords(List<String> words) {
+    for (var i = 0; i + 1 < words.length; i++) {
+      if (words[i] == '--show-watch') {
+        final id = int.tryParse(words[i + 1]);
+        if (id != null) showWatch(id);
+      } else if (words[i] == '--page') {
+        final page = Section.values.where((s) => s.name == words[i + 1]).firstOrNull;
+        if (page != null) open(page);
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -111,6 +131,7 @@ class PriceHomeState extends State<PriceHome> {
       onNewList: newList,
     ),
     Section.vendorLists => VendorListsPage(key: ValueKey('lists-$listId'), model: model, listId: listId, onOpen: (id) => open(Section.vendorLists, list: id), onNewList: newList),
+    Section.runs => RunsPage(key: const ValueKey('runs-page'), model: model, onShowWatch: showWatch),
     Section.areas => AreasPage(key: const ValueKey('areas-page'), model: model),
     Section.params => ParamsPage(key: const ValueKey('params-page'), model: model),
     Section.settings => PriceSettingsPage(
@@ -235,6 +256,7 @@ class PriceSidebar extends StatelessWidget {
 
   static IconData icon(Section s, {bool on = false}) => switch (s) {
     Section.watches => on ? Icons.local_offer : Icons.local_offer_outlined,
+    Section.runs => on ? Icons.history : Icons.history_outlined,
     Section.vendorLists => on ? Icons.storefront : Icons.storefront_outlined,
     Section.areas => on ? Icons.public : Icons.public_outlined,
     Section.params => on ? Icons.tune : Icons.tune_outlined,
@@ -243,6 +265,7 @@ class PriceSidebar extends StatelessWidget {
 
   static String name(Section s) => switch (s) {
     Section.watches => tr('Watches'),
+    Section.runs => tr('Runs'),
     Section.vendorLists => tr('Vendor lists'),
     Section.areas => tr('Areas'),
     Section.params => tr('Default parameters'),
@@ -255,10 +278,11 @@ class PriceSidebar extends StatelessWidget {
     final radius = cornerSizes(context);
     final pill = min(radius.radius, 16.0);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    Widget entry(String key, IconData icon, String label, bool on, VoidCallback onTap, {String? badge, double indent = 0, Widget? busy, VoidCallback? onLongPress}) => Padding(
+    Widget entry(String key, IconData icon, String label, bool on, VoidCallback onTap, {String? badge, String? alert, double indent = 0, Widget? busy, VoidCallback? onLongPress}) => Padding(
       padding: const EdgeInsets.only(bottom: gap),
-      child: SidebarEntry(key: ValueKey(key), icon: icon, label: label, on: on, radius: pill, rail: collapsed, onTap: onTap, badge: badge, indent: indent, busy: busy, onLongPress: onLongPress),
+      child: SidebarEntry(key: ValueKey(key), icon: icon, label: label, on: on, radius: pill, rail: collapsed, onTap: onTap, badge: badge, alert: alert, indent: indent, busy: busy, onLongPress: onLongPress),
     );
+    final unread = model.unreadTotal;
     final divider = Divider(height: AppSpace.md, color: scheme.outlineVariant.withValues(alpha: .6));
     final checking = model.checkingAll || model.checking.isNotEmpty;
     return AnimatedContainer(
@@ -288,7 +312,16 @@ class PriceSidebar extends StatelessWidget {
                     busy: checking ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
                   ),
                   divider,
-                  entry('nav-watches', icon(Section.watches, on: section == Section.watches), name(Section.watches), section == Section.watches, () => onOpen(Section.watches), badge: model.watches.isEmpty ? null : '${model.watches.length}'),
+                  entry(
+                    'nav-watches',
+                    icon(Section.watches, on: section == Section.watches),
+                    name(Section.watches),
+                    section == Section.watches,
+                    () => onOpen(Section.watches),
+                    badge: model.watches.isEmpty ? null : '${model.watches.length}',
+                    alert: unread == 0 ? null : trf('{0} new', [unread]),
+                  ),
+                  entry('nav-runs', icon(Section.runs, on: section == Section.runs), name(Section.runs), section == Section.runs, () => onOpen(Section.runs)),
                   entry('nav-vendorLists', icon(Section.vendorLists, on: section == Section.vendorLists && listId == null), name(Section.vendorLists), section == Section.vendorLists && listId == null, () => onOpen(Section.vendorLists)),
                   if (!collapsed)
                     for (final l in model.vendorLists)
@@ -325,6 +358,7 @@ class SidebarEntry extends StatelessWidget {
     required this.radius,
     required this.onTap,
     this.badge,
+    this.alert,
     this.rail = false,
     this.indent = 0,
     this.busy,
@@ -333,6 +367,9 @@ class SidebarEntry extends StatelessWidget {
   final IconData icon;
   final String label;
   final String? badge;
+
+  /// A highlighted count (unread drops); on the rail a dot on the icon.
+  final String? alert;
   final bool on, rail;
   final double radius, indent;
   final VoidCallback onTap;
@@ -346,7 +383,7 @@ class SidebarEntry extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     // while the sidebar animates its width the names come and go with the room
     final entry = LayoutBuilder(builder: (context, box) => _entry(context, rail || box.maxWidth < 120, color, text));
-    final tip = rail ? label : '';
+    final tip = rail ? (alert == null ? label : '$label · $alert') : '';
     return Semantics(selected: on, button: true, label: label, child: Tooltip(message: tip, waitDuration: const Duration(milliseconds: 600), child: entry));
   }
 
@@ -364,7 +401,15 @@ class SidebarEntry extends StatelessWidget {
         child: SizedBox(
           height: PriceSidebar.itemHeight,
           child: rail
-              ? Center(child: busy ?? Icon(icon, size: 18, color: color))
+              ? Center(
+                  child: Badge(
+                    key: alert == null ? null : ValueKey('${(key as ValueKey?)?.value}-alert'),
+                    isLabelVisible: alert != null,
+                    backgroundColor: scheme.primary,
+                    smallSize: 7,
+                    child: busy ?? Icon(icon, size: 18, color: color),
+                  ),
+                )
               : Padding(
                   padding: EdgeInsets.only(left: AppSpace.md + indent, right: AppSpace.md),
                   child: Row(
@@ -374,6 +419,14 @@ class SidebarEntry extends StatelessWidget {
                       Expanded(
                         child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodyMedium?.copyWith(color: color, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
                       ),
+                      if (alert != null)
+                        Container(
+                          key: ValueKey('${(key as ValueKey?)?.value}-alert'),
+                          margin: const EdgeInsets.only(right: AppSpace.xs),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(radius)),
+                          child: Text(alert!, style: text.labelSmall?.copyWith(color: scheme.onPrimary, fontWeight: FontWeight.w600)),
+                        ),
                       if (badge != null)
                         Text(badge!, style: text.labelSmall?.copyWith(color: on ? scheme.primary : scheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()])),
                     ],
