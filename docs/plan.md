@@ -9,6 +9,7 @@ described in [architecture.md](architecture.md).
 | 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`** (Codex review: [codex-review-step2.md](research/codex-review-step2.md), 9 findings fixed), not installed |
 | 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | **done on branch `step-3`** (Codex review: [codex-review-step3.md](research/codex-review-step3.md), 10 findings fixed; round 2: 4 more fixed), not installed |
 | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | **done on branch `step-4`** (fake helper and fake shops in tests; the real end-to-end run is still to do: web search is off on this PC), not installed |
+| 4b | **Find shops**: a watch without product pages finds them in the shops' own search pages (no AI) and with the AI's web search when allowed | **done on branch `find-shops`** (fake shops in tests; one real smoke run), not installed |
 | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
 
 ## Step 2 in detail
@@ -80,3 +81,31 @@ described in [architecture.md](architecture.md).
 - [x] Codex review of step 4 ([codex-review-step4.md](research/codex-review-step4.md), 7 findings fixed + delivery days)
 - [ ] install
 
+
+## Find shops in detail (Uwe, 2026-11-15: "if no product pages are defined then look for them", "or search without")
+
+- [x] search URL templates per vendor (`{q}`), detected once from the home page (SearchAction,
+      OpenSearch, a GET form), kept and editable (vendor editor: Detect; CLI `vendors search-url`)
+- [x] built-in starter shops per area (data/starter_shops.json; templates checked against the real
+      home pages on 2026-11-15) as the vendor list "Starter shops"; a watch's list in "only" mode
+      restricts the search, "prefer" adds the starter shops
+- [x] GTIN → model + variant → title; result links (JSON-LD ItemList/Product, links naming the
+      product), at most 5 per shop; step 4's strict identity; robots.txt (skip with the reason);
+      link-only and comparison sites never read (browser links); politeness, time cap, Cancel
+- [x] the AI helper's web search only when allowed, the same verification
+- [x] confirmed pages added up to the seller limit with "N shops found automatically on …"; offered
+      ones with Add; nothing found: what was searched, per shop the reason, browser links, paste
+- [x] on a watch's first check without pages (Check now, Check all now, the timer: one per tick),
+      at most once a day; Find shops in the empty view, the vendor header and the watch dialog
+- [x] CLI `find-shops`, `vendors search-url`; schema 7; 8 languages; tests (core, Flutter), shots 28–32
+- [x] smoke run on real shops (temporary XDG folders, no AI): "Cordoba C9 Crossover", Germany, no
+      pages. Searched: Thomann, MediaMarkt, Cyberport, Alternate (each one search); skipped by
+      robots.txt: Music Store, Musik Produktiv, Session, Saturn, Galaxus, Conrad; refused or failed:
+      OTTO (400), Kaufland (403), notebooksbilliger.de (404, since dropped from the list); link only:
+      Amazon.de, eBay. Found: Thomann's "Cordoba C 9 Crossover Cedar" (€999.00) — with only the title
+      it was offered, not added; with the model "C9 Crossover" it was confirmed, added and checked
+      (€999.00 delivered). MediaMarkt, Cyberport and Alternate don't carry it (their results named
+      other products). About 12 s.
+- [ ] Codex review; install
+- [ ] later: more starter shops per area as they are checked; shops whose result pages are built
+      by scripts find nothing here (the AI's web search or a pasted page then)
