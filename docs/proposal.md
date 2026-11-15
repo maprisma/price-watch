@@ -1,0 +1,103 @@
+# Maprisma Price Watch: proposal (draft 1, 2026-11-15)
+
+**Decided (Uwe, 2026-11-15):**
+- Finding prices: the AI helper's **web search** (free; Maprisma Settings › AI must allow web search),
+  the app checks every product page itself. eBay and a paid search API stay optional, later.
+- Area: **Germany + EU, EUR**; the destination country is chosen per watch.
+- Trust: **evidence + lookup links** (automatic signals, one-click lookups on warning sites, warnings
+  you attach); never an AI verdict.
+- Repo: **public**, `maprisma/price-watch` (pushed only when Uwe says so).
+
+Sources: [brief.md](brief.md) (Uwe's requests and the web research), Antigravity's design
+([round 1](research/antigravity-round1.md)) and Codex's critique ([round 2](research/codex-round2.md)).
+Where they differ, the choice and the reason are given.
+
+## Shape
+
+- Flutter window (`flutter_app/`) + pure-Dart core with a CLI (`packages/maprisma_price_watch_core`),
+  like Maprisma Mail. Family look, Esc order, remembered size, Settings (Language, Corners, F12), 8 languages.
+- **Data:** SQLite for watches, offers, samples, runs and alert events (transactions, one runner lock);
+  JSON for settings (`~/.config/maprisma-price-watch/settings.json`). *(Both agree.)*
+- **Runs while the window is closed:** a systemd user timer ticks **every minute** and starts
+  `maprisma-price-watch-core run --due`; each watch runs at its own interval; after sleep an overdue
+  watch is checked **once** (missed intervals are not replayed). Runs only while you are logged in;
+  no wake from sleep. *(Codex: Antigravity's 15-min tick made hourly checks approximate.)*
+- **Bar icon:** COSMIC applet; KDE/Hyprland SNI tray (a small resident process that also receives the
+  notification buttons). States: idle, running, new drops (count), attention (a source blocked).
+
+## Where prices come from
+
+| Source | v1? | Notes |
+|---|---|---|
+| **Shop product pages** (schema.org JSON-LD → microdata → OpenGraph) | yes | free; robots.txt respected for automated checks; HTTPS only; no private-network URLs; bounded size and rate (one request per shop at a time, a few seconds apart, cached across watches) |
+| **AI helper's web search** (only when Settings › AI allows web search) | yes, for *finding* products | the helper returns candidate products with URLs; the app fetches each page itself and only shows prices it found there ("checked" with time) |
+| **eBay Browse API** | optional | needs a developer key with production approval; seller feedback, delivery estimate, payment methods |
+| **Paid search API** (SerpApi / Google Shopping, your own key) | optional, later | broad multi-shop coverage; costs per request |
+| idealo, Geizhals, Amazon, Google Shopping scraping | **no** | no public API; terms; bot walls. Amazon: links and pasted URLs/ASINs only |
+
+Unknown values (shipping, delivery, payment) stay **unknown** and are shown so; payment logos and
+JSON-LD are the shop's claims, never "verified at checkout".
+
+## Ask AI: a request becomes watches
+
+1. "Look for a nylon string guitar for around 1000 euro" (mic button as everywhere).
+2. The app shows its reading of it (category, budget ≈ €1000 ± 15 %, country, new) to edit.
+3. The helper proposes products (model, variant, shop URLs); the app opens each page and fills in
+   the checked price, shipping, delivery, payment claims and the shop's trust level.
+4. A **list of products**, each with **Define watch** → a dialog pre-filled with the product, seed
+   URLs, country, currency and the defaults (30 days, daily, 10 sellers, any drop). Save adds the watch,
+   the row shows "Watching", and **the list stays** until Back. No silent re-run of the search.
+5. Without web search: the helper can only suggest models and search terms; the list shows them
+   unchecked with "search in the browser" links and a field to paste product URLs.
+
+AI only proposes; the app validates every answer against a closed schema; web pages are data.
+
+## Watches and drops
+
+- A watch: product identity (EAN/GTIN, model, variant, condition), seed URLs or query, **destination
+  country** (and optionally a postcode; "Europe" can't decide shipping), currency (EUR first), period
+  (from–to or N days), interval, max delivery days, payment methods, unknown-handling, seller limit
+  (default 10), preferred-vendor mode, drop rule, notify on/off.
+- Compared price: item + known shipping to the destination, as the shop quotes it (VAT never guessed).
+- **Drop:** compared with the previous successful check's best eligible offer; the first check sets the
+  baseline. Rules: any drop / below a target price / at least N %. *(Codex: Antigravity's hidden €0.50
+  floor and all-time anchor would miss real drops after a rebound.)* Offers with unknown required values
+  are shown flagged but don't trigger constrained alerts. No hidden "too cheap" filter: an unusually low
+  price is flagged for review (also a trust signal) instead of being dropped.
+- **Notification** after a run with drops, grouped ("3 products dropped"), buttons Open and Snooze
+  (Snooze = mute alerts, checks go on; Pause = stop checking).
+
+## Shops: notes and trust
+
+Evidence, never a verdict. Per shop: your own notes, and signals with their source and date:
+
+| Signal | Effect |
+|---|---|
+| A warning list (Verbraucherzentrale fake-shop list, Watchlist Internet, police) names this exact domain | **Source warning**, shown prominently with the source |
+| Google Safe Browsing match (phishing/malware) | separate security warning |
+| Domain younger than 90 days (RDAP) | concern |
+| No contact/Impressum found where a German/EU shop must have one | concern |
+| Only prepayment / bank transfer offered | concern |
+| Price far below several matched shops | concern |
+| eBay feedback (with count) | concern or reassurance |
+| Old domain, valid TLS, payment logos | no credit (prove little) |
+
+Shown as **Insufficient evidence · Few concerns · Review advised · Source warning**, always with the
+reasons. Warning lists have no public API: v1 gives one-click lookup links (Fakeshop-Finder, Watchlist
+Internet) and lets you attach a warning URL; the AI may summarise what you looked up, but never labels a
+shop "criminal" on its own.
+
+## Settings
+
+Language, Corners, F12; **preferred vendors** (ordered list of shops/domains, prefer or only; Amazon etc.
+as links and pasted URLs); default country, currency, interval, period, seller limit, drop rule; payment
+methods you want; optional keys (eBay, paid search); background checks on/off and timer status;
+politeness (requests per shop); the shared AI helper is set in Maprisma Settings › AI (link).
+
+## Steps (each usable)
+
+1. Family shell, settings, SQLite, URL watches with the JSON-LD preview, EUR + destination, unknowns.
+2. Timer, lock, history, drop events, notifications, bar icon.
+3. Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier).
+4. Ask AI search sessions with page verification and Define watch (the list stays).
+5. Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry.

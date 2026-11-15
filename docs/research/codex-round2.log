@@ -1,0 +1,422 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: /mnt/Data/Projects/maprisma-price-watch
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a1df12-839d-7e72-9be5-298f0dc8f8bc
+--------
+user
+Read docs/brief.md (requirements incl. the later additions: shop notes, trust level and scam/criminal warnings; Ask AI that turns a request like 'look for a nylon string guitar for around 1000 euro' into a product list with a Define watch button per product and a parameter dialog, the list staying until Back; preferred vendors in Settings) and docs/research/antigravity-round1.md (a first architecture draft). Act as a critical second architect (read-only, do not modify files). Give: (1) what in the draft is wrong, risky or over-built for a single-user local desktop app (e.g. SQLite vs JSON, scheduling, politeness numbers, eBay API terms for consumer price watching, robots.txt on user-given URLs, VAT/FX handling, the 40% median floor, Snooze from notifications); (2) a concrete design for the parts the draft misses: the Ask AI product search flow (how the helper can find real products and prices: the shared helper is one-shot with no tools unless web search is enabled in the shared settings; how results are verified by fetching the product pages before showing prices; schema for the list; what Define watch pre-fills), shop trust (signals with weights: RDAP domain age, TLS, Impressum/contact presence, Safe Browsing, fake-shop lists like Verbraucherzentrale/Watchlist Internet without public API, eBay feedback, payment methods offered, price far below market, user notes; how to show a trust level honestly and never defame a shop), preferred vendors (Amazon has no free price API for consumers: what is realistic), and notifications; (3) the smallest useful v1 in steps; (4) the decisions the user must make (list them with your recommendation). Markdown, under 1500 words.
+codex
+I’ll read both documents, check the external API and trust-data assumptions, and give a read-only architecture review.
+exec
+/usr/bin/bash -lc 'cat docs/brief.md docs/research/antigravity-round1.md' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+# Maprisma Price Watch: brief (Uwe, 2026-11-15)
+
+A Flutter app of the Maprisma family (COSMIC, KDE, Hyprland; Arch/CachyOS Linux desktop) that
+watches prices of products.
+
+## What Uwe asked for
+
+- Watch prices for products **in an area** (Europe, Germany, …) for a **definable period** (from/to,
+  or "for 30 days") and **interval** (every hour, every 6 h, daily …).
+- **After each run, a notification if the price dropped** (desktop notification; the family has
+  Maprisma Notifier, a freedesktop notification centre).
+- Extra parameters per watch: **delivery time** (e.g. at most 3 days), **payment methods** (e.g.
+  PayPal), and a **limit of watched sellers/places per product** (default 10).
+- **Ask AI** (the shared helper of every Maprisma app, chosen in Maprisma Settings › AI: Claude Code,
+  Codex, local models …; one-shot, no tools by default, web search only when the shared setting
+  allows it) and a **Settings page**.
+- A **bar icon** (COSMIC applet, KDE/Hyprland SNI tray) that toggles the window.
+
+## Family constraints (must)
+
+- Flutter window app + a pure-Dart core package with a CLI (`packages/maprisma_price_watch_core`), like
+  Maprisma Mail/Settings/Theme. Desktop colours/corners, Esc closes innermost first, window size
+  remembered, Settings: Language (8 languages), Corners, F12 screenshot. Single instance; second
+  start toggles.
+- Background work keeps running when the window closes (a watch must run while the window is closed:
+  a systemd user timer or a small daemon).
+- AI only proposes; the app acts after a click. Untrusted web content is data, never instructions.
+- Local first: data in `~/.config/maprisma-price-watch`, `~/.local/state/…`; no cloud account of our own.
+
+## Research so far (2026-11-15, web)
+
+- **No official public price-comparison API** for idealo or Geizhals (idealo's Partner Web Service is
+  for merchants uploading their own offers). Third-party scrapers (Apify actors, PriceAPI) exist, paid.
+  idealo's pages carry total price incl. shipping, delivery time, carrier; payment methods not exposed.
+- **eBay Browse API** (`item_summary/search`): free developer key (application token), filters such as
+  `deliveryCountry`, `price:[a..b],priceCurrency`, conditions; marketplaces EBAY_DE, EBAY_FR, … Delivery
+  estimates and shipping costs are in item summaries/details.
+- **Google Shopping**: no official consumer API (Merchant API is for merchants). Paid SERP APIs
+  (SerpApi `gl=de` etc., ~$0.6–25 / 1000 requests).
+- **Shop product pages**: most carry schema.org `Product`/`Offer` JSON-LD (price, priceCurrency,
+  availability, shippingDetails with deliveryTime, acceptedPaymentMethod sometimes);
+  changedetection.io's design: HTTP fetch first, headless browser fallback, JSON-LD → microdata →
+  OpenGraph → CSS/text, then diff and notify.
+- Keepa/camelcamelcamel: alerts on threshold price, % drop, or "lowest ever"; channels email/Telegram/app.
+- Legal/etiquette: respect robots.txt and terms, low request rates, identify honestly, cache.
+
+## Added by Uwe (2026-11-15, later)
+
+- **Shops: notes, trust level, scam and criminal warnings.** Analyse and show per shop/seller: notes
+  (the user's own and found ones), a trust level, and look for fraud/scam reports and warnings
+  (e.g. fake-shop warnings by consumer centres, police/authority warnings, review sites).
+- **Ask AI sets up a watch.** Prompt example: "Look for a nylon string guitar for around 1000 euro".
+  The answer is a **list of products**, each with a **Define watch** button that opens a dialog for
+  the extra parameters (area, period, interval, delivery time, payment methods, seller limit, drop rule).
+- **The list stays** after a watch was defined, until the user goes back, so more watches can be
+  defined for other products of the same list.
+- **Preferred vendors in Settings** (e.g. Amazon, Thomann, MediaMarkt …): the user sets up shops to
+  prefer (searched first, shown first, maybe "only these").
+
+## Research on trust (2026-11-15)
+
+- Verbraucherzentrale **Fakeshop-Finder** (traffic light; database of reported fake shops + whitelist;
+  ~200,000 addresses/month); no public API found. Verbraucherzentrale Hamburg keeps a fake-shop list;
+  **Watchlist Internet** (AT) publishes fake shops. Lists go stale quickly.
+- Signals used by detectors: **domain age (RDAP, which replaced WHOIS for gTLDs in 2025)**, privacy-masked
+  registrant, cheap TLDs (.shop/.store/.online), missing/odd contact data and Impressum, prices 70–90 %
+  below market, only prepayment/bank transfer, no buyer protection; a labelled dataset (Mendeley,
+  1140 shops) uses WHOIS, TLS certificate, Trustpilot/SiteJabber reviews, Tranco rank.
+- Google Safe Browsing (free API key) flags phishing/malware URLs. Trustpilot's API needs a paid business
+  plan; eBay gives seller feedback score and percentage.
+I'll start by reading [brief.md](file:///mnt/Data/Projects/maprisma-price-watch/docs/brief.md) and inspecting the workspace structure to understand the requirements, family constraints, and research context.
+# Maprisma Price Watch — System Architecture
+
+Based on [brief.md](file:///mnt/Data/Projects/maprisma-price-watch/docs/brief.md), **Maprisma Price Watch** splits into a pure-Dart core library and CLI (`packages/maprisma_price_watch_core`) plus a single-instance Flutter Linux app. Configuration lives in `~/.config/maprisma-price-watch/` and SQLite WAL state/logs in `~/.local/state/maprisma-price-watch/`. (See [implementation_plan.md](file:///home/uwe/.gemini/antigravity-cli/brain/297a8881-18cf-41fa-9989-8923f24554b1/implementation_plan.md) for the package layout and build/test plan.)
+
+---
+
+## (A) Data Sources (Ranked by Reliability, Legality, Cost)
+
+| Rank & Stage | Source | Reliability / Legality / Cost | Price & Shipping | Delivery Time | Payment Methods | Seller |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1 · v1** | **eBay Browse API** (`item_summary/search`, `getItem`) | **Very high** · Official ToS-compliant OAuth2 app token (`EBAY_DE`, `EBAY_FR`, …) · **€0** (BYO free dev key) | `price` + `shippingOptions[0].shippingCost` filtered by `deliveryCountry` | `maxEstimatedDeliveryDate − now` (days) | `paymentMethods` on `getItem` (`PAYPAL`, `CREDIT_CARD`, `KLARNA`, …) | `seller.username` + feedback %/score |
+| **2 · v1** | **Direct Shop URLs — Structured Data** (`schema.org` JSON-LD → Microdata → OpenGraph) | **High** · Legal plain-HTTP fetch of user-supplied public URLs obeying `robots.txt` · **€0** | `Offer.price` / `lowPrice` + `OfferShippingDetails.shippingRate` | `ShippingDeliveryTime` (`handling + transit` max days) + `availability` | `Offer.acceptedPaymentMethod` URI/enum when present; checkout-badge lexicon scan | `Offer.seller.name`, fallback to canonical eTLD+1 |
+| **3 · v1** | **Direct URLs — User CSS/JSONPath Rule** (HTTP-only) | **Medium** (fragile on site redesigns) · Legal with `robots.txt` · **€0** | Extracted via user/preset selector; shipping optional selector | Optional regex/selector (`1–3 Werktage` → `3d`) | Rarely exposed; defaults to `unknown` | Canonical domain |
+| **4 · v1.1** | **BYO-Key Aggregator APIs** (SerpApi Google Shopping `gl=de`, PriceAPI) | **High** · Commercially licensed API · **Paid** (~$0.60–$25 / 1k calls) | Multi-seller item + shipping totals per GTIN/query | Structured delivery annotations when indexed | Usually absent (`unknown`) | Merchant name & target URL |
+| **5 · v1.2** | **Merchant Affiliate Feeds / Optional Headless Fallback** | **Medium** · Legal on public/feed endpoints · **€0** (high RAM for browser) | Full feed columns or hydrated DOM | Feed `delivery_time` column | Feed `payment_methods` if provided | Feed merchant |
+
+**When a source has no payment-method data:**
+Every offer stores `paymentConfidence: verified | domainKnown | unknown`:
+1. **`verified`**: Parsed directly from API or `acceptedPaymentMethod`.
+2. **`domainKnown`**: Matched against a shipped, user-editable local dictionary (`sellers_eu.json`) of common EU shops (`alternate.de`, `galaxus.de`, `thomann.de`, …) with known checkout options.
+3. **`unknown`**: Controlled per watch via `unverifiedPaymentPolicy` — default **`includeFlagged`** (retains the offer in charts/alerts with a *"Payment unverified — confirm PayPal at checkout"* badge so good deals aren't silently lost) vs **`strictExclude`** (drops offers lacking confirmed match). Users can one-click save a seller's payment methods locally.
+
+---
+
+## (B) Data Model (SQLite in `watch.db`)
+
+- **`Watch`**:
+  - *Identity*: `id` (UUID), `title`, `gtin` (EAN-13/GTIN-14, optional), `seedUrls` (`List<Uri>`), `searchQuery` (`String?` + `brand`, `requiredTokens`, `excludedTokens`).
+  - *Scope & Schedule*: `area` (`DE`, `AT`, `EU_EUROZONE`, …), `currency` (`EUR`), `activeFrom`, `activeUntil` (explicit date or `createdAt + days`), `intervalMinutes` (`60`, `360`, `1440`), `nextRunAt`, `snoozedUntil`, `enabled`.
+  - *Constraints*: `maxDeliveryDays` (`int?`), `requiredPaymentMethods` (`Set<PaymentMethod>`), `unverifiedPaymentPolicy` (`includeFlagged | strictExclude`), `sellerLimit` (`int`, default `10`).
+  - *Drop Rule & Alerting*: `dropRule` (`anyDrop | belowTarget | percentDrop`), `targetTotalMinor` (`int?`, cents), `dropPercent` (`double?`), `baselineTotalMinor` (`int?`), `lastNotifiedTotalMinor` (`int?`), `notify` (`bool`).
+- **`Offer`** (one seller's tracked listing for a `Watch`):
+  - `id`, `watchId`, `source`, `sellerKey` (`domain` or `ebay:<user>`), `sellerName`, `url`, `matchedGtin`, `matchConfidence` (`exactGtin | pinnedUrl | tokenVerified | rejected`), `availability` (`inStock | outOfStock | preOrder`), `deliveryDays` (`int?`), `paymentMethods`, `paymentConfidence`, `eligible` (`bool`), `healthState` (`ok | robotsBlocked | rateLimited | challengeBlocked`).
+- **`PriceSample`** (immutable time-series row per `Offer` × `Run`):
+  - `id`, `runId`, `watchId`, `offerId`, `sampledAtUtc`, raw `(itemOrig, shippingOrig, origCurrency)`, normalised minor units `(itemMinor, shippingMinor, totalMinor, unitPriceMinor)`, `shippingKnown` (`bool`), `deliveryDays`, `inStock`.
+- **`Run`** (audit & notification batch):
+  - `id`, `startedAt`, `finishedAt`, `trigger` (`timer | manual | cli`), `watchesChecked`, `httpRequests`, `cacheHits`, `status` (`ok | partial | offline | error`), `domainErrorsJson`, `alertsJson` (`[{watchId, offerId, prevMinor, newMinor, deltaPct}]`).
+
+---
+
+## (C) The Run Engine
+
+1. **Scheduling while closed (`systemd --user` timer vs daemon)**:
+   - Use a **`systemd --user` timer** (`OnCalendar=*:0/15`, `RandomizedDelaySec=2m`, `Persistent=true`) invoking `maprisma-price-watch-cli run --due`. Unlike a resident Flutter background daemon (~150 MB RSS), a oneshot Dart CLI uses **0 MB idle RAM**, survives crashes cleanly, and `Persistent=true` automatically catches up missed runs after laptop suspend.
+   - Concurrency between timer runs and UI *"Run Now"* is serialised via `flock` (`run.lock`) + SQLite WAL. A tiny (~5 MB) D-Bus/tray helper handles the bar icon and notification callbacks without keeping Flutter's GPU surface loaded; fallback internal ticker runs only on non-`systemd` setups.
+2. **Politeness**:
+   - **`robots.txt`**: Cached 24 h per origin; honours `Disallow` and `Crawl-delay` for honest `User-Agent: MaprismaPriceWatch/1.0 (+local-desktop)`. Disallowed URLs mark `robotsBlocked` immediately.
+   - **Rate limits & caching**: Per-eTLD+1 token bucket (≤1 req / 5 s, concurrency 1 per domain, 4 global) + ±10% schedule jitter. Conditional GET (`ETag` / `If-Modified-Since`) turns `304 Not Modified` into zero-parse sample carry-overs.
+   - **Backoff & challenges**: Honour `Retry-After` on `429`/`503`, else exponential backoff (`15m → 1h → 6h → 24h`). On `403` or CAPTCHA/Turnstile pages, trip `challengeBlocked` and pause auto-fetching that URL — never attempt bypass.
+3. **Price Normalisation**:
+   - **Primary comparison metric**: `totalMinor` = **VAT-inclusive item price + cheapest shipping to `Watch.area`**, converted to `Watch.currency` in integer cents using cached daily ECB FX rates (`eurofxref-daily.xml`).
+   - **VAT & Shipping**: EU B2C prices include VAT; `valueAddedTaxIncluded: false` adds destination standard VAT. Non-EU origins flag potential import VAT. Offers missing shipping cost set `shippingKnown = false` and cannot undercut known landed totals unless shipping estimate is configured.
+   - **Per-unit**: Parse JSON-LD `referenceQuantity` / EU PAngV text (`€/kg`, `€/l`, per piece) into `unitPriceMinor` to prevent smaller pack sizes from faking price drops.
+4. **Cross-Seller Product Matching & Seller Limit**:
+   - **Priority**: (1) Exact normalised **EAN/GTIN** match (`Product.gtin13`), (2) user-pinned `seedUrls`, (3) query match requiring brand + model tokens, default negative keywords (`hülle`, `case`, `defekt`, `ersatzteil`, `b-ware`), `New` condition filter, and a **median-floor guard** rejecting listings `< 40%` of median offer price (catches cables/accessories).
+   - Deduplicate to best offer per `sellerKey`, rank eligible offers by `(totalMinor ASC, deliveryDays ASC, paymentConfidence DESC)`, and retain top `sellerLimit` (default 10).
+5. **Deciding "Price Drops" Without False Alarms**:
+   - Compute `effectiveBest` = `min(totalMinor)` across offers that are **in stock**, match product identity, satisfy `deliveryDays <= maxDeliveryDays` and payment policy, and pass sanity bounds (`itemMinor > 0`, no single-sample >75% parser-glitch cliff on unverified selectors).
+   - **Hysteresis against yo-yo & FX jitter**: Compare against `anchor = lastNotifiedTotalMinor ?? baselineTotalMinor` with a noise floor `ε = max(€0.50, 1.0%)`:
+     - `anyDrop`: `effectiveBest <= anchor - ε`
+     - `belowTarget`: `effectiveBest <= targetTotalMinor` and (`lastNotifiedTotalMinor == null` or `effectiveBest <= lastNotifiedTotalMinor - ε`)
+     - `percentDrop`: `effectiveBest <= baselineTotalMinor * (1 - dropPercent/100)` and `<= anchor - ε`
+   - Out-of-stock dips never trigger alerts and disappearing low offers do not reset `lastNotifiedTotalMinor` upward (optional manual *"Reset baseline"* button in UI). Respect `[activeFrom, activeUntil]` and `snoozedUntil`.
+
+---
+
+## (D) Notifications (`org.freedesktop.Notifications`)
+
+- Emitted **once per `Run`** to **Maprisma Notifier** (with `desktop-entry: "maprisma-price-watch"` and `replaces_id` updating unread run alerts):
+  - **Single drop**: Title `"Sony WH-1000XM5 dropped to €249.00 (−14%)"`, body `"€249.00 incl. shipping · Alternate.de · ≤2d · PayPal"`.
+  - **Multiple drops**: Grouped summary `"3 watched products dropped in price"` with bulleted top deltas.
+- **Actions**: `Open` (`default` + button) activates `org.maprisma.PriceWatch1` over D-Bus to open/focus the Watch detail (or `"Last Run Drops"` filter); `Snooze 24h` and `Snooze 7d` update `snoozedUntil` in SQLite directly without opening the window.
+
+---
+
+## (E) Ask AI & Strict Security Rules
+
+Uses the shared **Maprisma Settings › AI** provider (one-shot, no tools by default; web search only when globally permitted):
+1. **Wish → Draft Watch**: Turns free text (*"2TB NVMe SSD in DE ≤3d delivery with PayPal under €130 for 30 days"*) into a structured Watch Editor draft + candidate EANs and negative keywords.
+2. **Variant Disambiguation**: Flags storage/colour/regional/OEM mismatches across candidate offer titles and proposes `requiredTokens`/`excludedTokens`.
+3. **Price History Explanation**: Summarises numeric `PriceSample` series (*"Pre-sale bump before fake discount; €249 equals 60-day low; €6 shipping offsets item cut"*).
+4. **Seller Sanity Check**: Flags statistical anomalies (*"31% below 9 peers + unknown payment methods + low feedback count"*).
+
+**Hard Guardrails**:
+- **AI proposes, app acts**: Responses validate against a strict local JSON schema and render as reviewable diff cards (`[Apply]`, `[Ignore]`); AI never mutates SQLite, triggers fetches, or opens URLs.
+- **Untrusted web data**: Strip all HTML/scripts/hidden DOM; pass only truncated scalar fields wrapped in randomised XML tags (`<untrusted_data_...>`), with system instructions treating tag contents strictly as inert data.
+
+---
+
+## (F) UI & Desktop Integration
+
+Follows Maprisma conventions: desktop palette & corner radius, remembered window size, single-instance toggle on second launch, `F12` screenshot, and layered `Esc` dismissal (`Popup → AI Proposal → Watch Editor → Detail Pane → Search`).
+
+- **Main Window Pages**:
+  - *Watches (2-pane split)*: Filter bar (`All`, `Drops`, `Snoozed`, `Attention`, `Expired`); list with 30d sparkline, best landed total, delta badge, seller count (`7/10`), and `[Run Now]`; right pane shows Watch Detail + ranked Sellers table + `[Ask AI ✦]`.
+  - *Runs*: Audit timeline of timer/manual runs, cache hit rate, and `robots.txt`/HTTP backoff diagnostics.
+- **Watch Editor**: URL/EAN/query inputs with `[Ask AI]` drafter and live `[Test Fetch]` preview; Area, Period (`30d` / `From–To`), Interval, Max delivery days, Payment chips + unverified toggle, Seller limit (default 10), Drop rule (`Any` / `Target €` / `%`), Notify switch.
+- **History Chart**: Step-line of **best eligible landed total**, shaded min–max band across tracked sellers, dashed target/baseline line, hollow gaps for out-of-stock periods, markers on sent alerts, hover breakdown (`item + shipping`, seller, FX).
+- **Settings Page**: **Language** (8 languages), **Corners**, `F12` screenshot info, `systemd` timer status toggle, eBay/aggregator API keys, Seller Payment Overrides, and deep link to **Maprisma Settings › AI**.
+- **Bar Icon States** (COSMIC applet + KDE/Hyprland SNI; click toggles window): `idle` (monochrome), `running` (sync pulse), `drop_unread` (accent badge with drop count), `attention` (amber dot on blocked/expired source), `paused` (dimmed).
+
+---
+
+## (G) Key Risks & What to Leave Out of v1
+
+- **Risks**: Shop layout churn & bot walls (mitigated via JSON-LD + eBay API priority and clean `challengeBlocked` halting); accessory/variant pollution causing false alerts (mitigated via GTIN matching, negative keywords, 40%-median floor, and hysteresis); hidden shipping/payment methods (explicitly badged, never silently undercutting known landed totals).
+- **Leave Out of v1**:
+  1. Direct scraping of **idealo, Geizhals, Amazon, or Google Shopping** (ToS/legal/CAPTCHA risk; defer aggregator coverage to v1.1 licensed APIs).
+  2. **Bundled headless Chromium/Playwright** (~300 MB bloat; plain HTTP + JSON-LD covers v1 cleanly).
+  3. **Automated checkout / shop login sessions** (security & financial liability).
+  4. **Cloud sync, accounts, or proxy rotation** (breaks local-first & politeness rules).
+  5. **Speculative coupon/cashback calculations** (high false-drop rate).
+
+web search: 
+web search: site.developer.ebay.com Buy API requirements price monitoring restricted use ...
+web search: 
+web search: site.developer.ebay.com "price" "tracking" "Buy" ...
+web search: 
+web search: site.developer.ebay.com "price tracking" ...
+web search: 
+web search: 'price'
+codex
+The Dart core/CLI split is sound. The draft’s main weakness is promising reliable discovery, eligibility and trust from sources that are incomplete or access-restricted. It also misses the required Ask AI product-list workflow.
+
+## 1. What I would change
+
+- **SQLite versus JSON:** SQLite is justified for transactional history, concurrent UI/runner access and notification deduplication. Use JSON for small settings; avoid duplicating watch records across both. WAL is optional tuning, not a concurrency design: use transactions, migrations, a busy timeout and one runner lock.
+- **Scheduling:** Keep one systemd user timer invoking `run --due`; a one-minute tick is sufficient. The proposed 15-minute tick plus two-minute jitter makes hourly schedules approximate. After resume, check each overdue watch once—never replay missed intervals. `Persistent=true` catches inactive periods; it does not make checks run while asleep. User-manager lifetime and desktop-session availability need explicit handling. [systemd documentation](https://www.freedesktop.org/software/systemd/man/259/systemd.timer.html)
+- **Desktop plumbing:** The asserted 5 MB helper is speculative. Reuse family infrastructure where available; otherwise accept a small resident process for tray and notification actions. Separate COSMIC integration from SNI work.
+- **eBay:** “Free key, therefore compliant” is wrong. Production access requires approval; consumer monitoring, retained history and cross-market comparisons need checking against the approved use and licence. Neither blanket permission nor a blanket consumer-watch prohibition is established. Make eBay optional until access and retention/display rights are confirmed. [Production requirements](https://developer.ebay.com/api-docs/buy/static/buy-requirements.html), [licence](https://developer.ebay.com/join/api-license-agreement)
+- **Politeness:** One request per five seconds is a conservative starting policy, not a universal permission or requirement. Share cached fetches across watches, bound requests per run, honour provider limits and backoff. `Crawl-delay` is an extension. Robots rules are not access authorization; a user-pasted URL does not settle terms or legality. Default to respecting robots for automated checks and explain blocked sources. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html)
+- **Prices:** Require destination country and optionally postcode; “Europe” cannot determine shipping. Never automatically add standard VAT: product rates, seller status and checkout rules vary. Preserve quoted tax status and mark unknown landed costs. Start with EUR; later retain original amounts and FX date, and separate FX movement from merchant price changes.
+- **Extraction:** `AggregateOffer.lowPrice` may describe another variant. Payment logos and JSON-LD are merchant claims, not checkout verification. Delivery requires business-day, cutoff and handling-time semantics. Unknown constraints must remain unknown.
+- **Matching:** Delete the 40% median rejection floor: it hides genuine bargains and depends on an already-correct sample. Flag unusual prices for confirmation. Match model, variant, condition and pack quantity first.
+- **Alerts:** The draft’s all-time notification anchor suppresses later falls after rebounds; its €0.50/1% floor contradicts literal “any drop.” Define these behaviours explicitly.
+- **Scope:** Defer generic CSS editors, unit-price parsing, elaborate charts, AI history commentary and headless browsers.
+- **Security:** Random XML tags do not prevent prompt injection. Enforce schema validation and capabilities outside the model; reject private-network URLs, unsafe redirects and oversized responses.
+
+## 2. Missing designs
+
+### Ask AI: request → products → watches
+
+1. **Search click authorizes discovery**, without creating watches. Parse the request into category, approximate budget, currency, attributes and destination. Treat “around €1,000” as a visible, editable interpretation.
+2. **Without helper web search:** the one-shot helper can propose models and search terms, but cannot establish current availability or prices. The app uses separately configured discovery adapters—permitted vendor search/feed or a paid search API. With none available, show unverified model suggestions and browser-search links; accept pasted product URLs. Never invent URLs or prices.
+3. **With shared web search enabled:** request bounded structured candidates with source URLs. The helper supplies candidates, never authoritative prices. No conversational tool loop is assumed.
+4. **App verification:** fetch each candidate product page through the controlled fetcher. Confirm product identity, variant, condition, currency, availability and offer price. Only page-matched prices appear as “checked,” with timestamp and provenance; shipping remains separately known/unknown. Blocked or ambiguous pages show “Price unavailable.” Conflicting prices require review.
+5. **Persistent results:** keep a `SearchSession` with query, interpreted constraints, candidates and scroll position. **Define watch** opens a dialog; saving returns to the same list with a “Watching” marker. Back leaves the list. Do not silently rerun discovery.
+
+Minimal schema:
+
+```text
+SearchSession {
+  id, query, constraints, discoveryMode, createdAt, products[]
+}
+ProductCandidate {
+  id, title, brand?, model?, gtin?, variant?, condition,
+  discoverySources[], offers[], verificationStatus, warnings[]
+}
+Offer {
+  sellerKey, productUrl, finalUrl, checkedAt,
+  itemAmount?, currency?, shippingAmount?, taxStatus,
+  availability, deliveryEstimate?, paymentClaims[],
+  identityEvidence, priceEvidence, verificationStatus
+}
+```
+
+Use decimal strings or currency-aware minor units. Store evidence source/time, not large page dumps.
+
+**Define watch** pre-fills confirmed identity and seed URLs, destination, currency, interpreted constraints, preferred-vendor mode and verified baseline. Default to 30 days, daily checks, ten sellers and a visible drop rule. Budget is not automatically an alert threshold. Creating a watch requires Save.
+
+### Shop trust: evidence, not a verdict
+
+Keep merchant identity separate from marketplace identity. Store each signal’s value, source, observation date, expiry and confidence.
+
+Suggested **heuristic concern weights**, not fraud probabilities:
+
+| Signal | Weight |
+|---|---:|
+| Exact-domain current authority/consumer warning | Override: prominent sourced warning |
+| Safe Browsing match | Separate prominent security warning |
+| RDAP age under 90 days | +10 |
+| Invalid TLS | +15; stop normal fetch |
+| Contact/Impressum not found where expected | +10 |
+| Confirmed inconsistencies in contact details | +20 |
+| Only irreversible prepayment observed | +20 |
+| Credibly offered protected payment | −5 |
+| Price substantially below several matched peers | +15 |
+| Strong eBay feedback with substantial count | −10 |
+| Poor eBay feedback with substantial count | +15 |
+| User notes | 0 automatic weight |
+
+Valid TLS and old domains prove little; give them no positive credit. RDAP unavailable means unknown. Privacy masking and cheap TLDs receive zero weight. Feedback requires count and context; payment badges alone earn no credit.
+
+Show **“Insufficient evidence,” “Few observed concerns,” “Review advised,” or “Source warning.”** Internally, use 20 points for review, while inadequate coverage always stays insufficient. Display reasons and coverage rather than a public numeric trust score.
+
+For Verbraucherzentrale/Watchlist Internet, start with manual lookup links and user-attached warning URLs. Automate only through permitted feeds/access; no invented public API or silent scraping dependency. Record exact-domain matches and dates, distinguish problematic-shop reports from fraud warnings, and never turn missing results into reassurance. [Fakeshop-Finder](https://www.verbraucherzentrale.de/fakeshopfinder-71560)
+
+Use attributed wording: “Source X warns about this domain,” never an AI-generated “criminal shop.” Separate private notes from sourced reports. Safe Browsing detects security threats, not general merchant honesty; its free API is noncommercial and has usage/display conditions. [Google guidance](https://developers.google.com/safe-browsing/reference/Appropriate.Usage)
+
+### Preferred vendors and notifications
+
+Settings should hold ordered vendor identities/domains, enabled status, **prefer/only** mode and discovery capability. Apply preference before the seller cap; show incomplete coverage. Marketplace merchant identity still matters.
+
+Amazon preference can provide browser-search links and accept ASINs/URLs, but cannot promise automatic prices. Affiliate API access is conditional, not a free consumer-price service. Offer a licensed paid connector later. [Amazon requirements](https://partnernet.amazon.de/creatorsapi/docs/en-us/onboarding/register-for-creators-api)
+
+Persist alert events and delivery attempts. Notify through the active freedesktop server; Maprisma Notifier receives them when it owns that service. Keep history in-app. Actions require a live receiver; a departed oneshot cannot handle Snooze. [Notification specification](https://specifications.freedesktop.org/notification/latest-single/)
+
+Define Snooze as **mute alerts while checking continues**, separate from Pause. Group drops per run; Open shows details, and Snooze identifies its affected watches. Unsupported actions fall back to in-app controls.
+
+## 3. Smallest useful v1
+
+1. Family shell, settings, SQLite, URL watches, JSON-LD preview, EUR/destination and explicit unknowns.
+2. Timer, locking, history, drop events, notifications and tray lifecycle.
+3. Shop notes, evidence panel, manual warning links and basic signals.
+4. Ask AI sessions, verification and Define watch; use one working discovery adapter.
+5. Preferred-vendor ordering/filtering, failure states and recovery.
+
+## 4. Decisions required
+
+- **Discovery cost:** recommend optional BYO paid search; otherwise model suggestions plus pasted URLs.
+- **Initial coverage:** recommend Germany, EUR, new products and explicitly supported sources.
+- **Unknown constraints:** recommend display flagged offers, but exclude them from constrained alerts.
+- **Drop semantics:** recommend comparison with the previous successful eligible best; first check establishes baseline, with no hidden minimum.
+- **Trust automation:** recommend explainable evidence and manual warning lookup first.
+- **Background operation:** recommend checks during the logged-in session, no wake-from-sleep promise; Snooze mutes only.
+- **Storage:** recommend SQLite state/history plus JSON preferences.
+tokens used
+38,158
+The Dart core/CLI split is sound. The draft’s main weakness is promising reliable discovery, eligibility and trust from sources that are incomplete or access-restricted. It also misses the required Ask AI product-list workflow.
+
+## 1. What I would change
+
+- **SQLite versus JSON:** SQLite is justified for transactional history, concurrent UI/runner access and notification deduplication. Use JSON for small settings; avoid duplicating watch records across both. WAL is optional tuning, not a concurrency design: use transactions, migrations, a busy timeout and one runner lock.
+- **Scheduling:** Keep one systemd user timer invoking `run --due`; a one-minute tick is sufficient. The proposed 15-minute tick plus two-minute jitter makes hourly schedules approximate. After resume, check each overdue watch once—never replay missed intervals. `Persistent=true` catches inactive periods; it does not make checks run while asleep. User-manager lifetime and desktop-session availability need explicit handling. [systemd documentation](https://www.freedesktop.org/software/systemd/man/259/systemd.timer.html)
+- **Desktop plumbing:** The asserted 5 MB helper is speculative. Reuse family infrastructure where available; otherwise accept a small resident process for tray and notification actions. Separate COSMIC integration from SNI work.
+- **eBay:** “Free key, therefore compliant” is wrong. Production access requires approval; consumer monitoring, retained history and cross-market comparisons need checking against the approved use and licence. Neither blanket permission nor a blanket consumer-watch prohibition is established. Make eBay optional until access and retention/display rights are confirmed. [Production requirements](https://developer.ebay.com/api-docs/buy/static/buy-requirements.html), [licence](https://developer.ebay.com/join/api-license-agreement)
+- **Politeness:** One request per five seconds is a conservative starting policy, not a universal permission or requirement. Share cached fetches across watches, bound requests per run, honour provider limits and backoff. `Crawl-delay` is an extension. Robots rules are not access authorization; a user-pasted URL does not settle terms or legality. Default to respecting robots for automated checks and explain blocked sources. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html)
+- **Prices:** Require destination country and optionally postcode; “Europe” cannot determine shipping. Never automatically add standard VAT: product rates, seller status and checkout rules vary. Preserve quoted tax status and mark unknown landed costs. Start with EUR; later retain original amounts and FX date, and separate FX movement from merchant price changes.
+- **Extraction:** `AggregateOffer.lowPrice` may describe another variant. Payment logos and JSON-LD are merchant claims, not checkout verification. Delivery requires business-day, cutoff and handling-time semantics. Unknown constraints must remain unknown.
+- **Matching:** Delete the 40% median rejection floor: it hides genuine bargains and depends on an already-correct sample. Flag unusual prices for confirmation. Match model, variant, condition and pack quantity first.
+- **Alerts:** The draft’s all-time notification anchor suppresses later falls after rebounds; its €0.50/1% floor contradicts literal “any drop.” Define these behaviours explicitly.
+- **Scope:** Defer generic CSS editors, unit-price parsing, elaborate charts, AI history commentary and headless browsers.
+- **Security:** Random XML tags do not prevent prompt injection. Enforce schema validation and capabilities outside the model; reject private-network URLs, unsafe redirects and oversized responses.
+
+## 2. Missing designs
+
+### Ask AI: request → products → watches
+
+1. **Search click authorizes discovery**, without creating watches. Parse the request into category, approximate budget, currency, attributes and destination. Treat “around €1,000” as a visible, editable interpretation.
+2. **Without helper web search:** the one-shot helper can propose models and search terms, but cannot establish current availability or prices. The app uses separately configured discovery adapters—permitted vendor search/feed or a paid search API. With none available, show unverified model suggestions and browser-search links; accept pasted product URLs. Never invent URLs or prices.
+3. **With shared web search enabled:** request bounded structured candidates with source URLs. The helper supplies candidates, never authoritative prices. No conversational tool loop is assumed.
+4. **App verification:** fetch each candidate product page through the controlled fetcher. Confirm product identity, variant, condition, currency, availability and offer price. Only page-matched prices appear as “checked,” with timestamp and provenance; shipping remains separately known/unknown. Blocked or ambiguous pages show “Price unavailable.” Conflicting prices require review.
+5. **Persistent results:** keep a `SearchSession` with query, interpreted constraints, candidates and scroll position. **Define watch** opens a dialog; saving returns to the same list with a “Watching” marker. Back leaves the list. Do not silently rerun discovery.
+
+Minimal schema:
+
+```text
+SearchSession {
+  id, query, constraints, discoveryMode, createdAt, products[]
+}
+ProductCandidate {
+  id, title, brand?, model?, gtin?, variant?, condition,
+  discoverySources[], offers[], verificationStatus, warnings[]
+}
+Offer {
+  sellerKey, productUrl, finalUrl, checkedAt,
+  itemAmount?, currency?, shippingAmount?, taxStatus,
+  availability, deliveryEstimate?, paymentClaims[],
+  identityEvidence, priceEvidence, verificationStatus
+}
+```
+
+Use decimal strings or currency-aware minor units. Store evidence source/time, not large page dumps.
+
+**Define watch** pre-fills confirmed identity and seed URLs, destination, currency, interpreted constraints, preferred-vendor mode and verified baseline. Default to 30 days, daily checks, ten sellers and a visible drop rule. Budget is not automatically an alert threshold. Creating a watch requires Save.
+
+### Shop trust: evidence, not a verdict
+
+Keep merchant identity separate from marketplace identity. Store each signal’s value, source, observation date, expiry and confidence.
+
+Suggested **heuristic concern weights**, not fraud probabilities:
+
+| Signal | Weight |
+|---|---:|
+| Exact-domain current authority/consumer warning | Override: prominent sourced warning |
+| Safe Browsing match | Separate prominent security warning |
+| RDAP age under 90 days | +10 |
+| Invalid TLS | +15; stop normal fetch |
+| Contact/Impressum not found where expected | +10 |
+| Confirmed inconsistencies in contact details | +20 |
+| Only irreversible prepayment observed | +20 |
+| Credibly offered protected payment | −5 |
+| Price substantially below several matched peers | +15 |
+| Strong eBay feedback with substantial count | −10 |
+| Poor eBay feedback with substantial count | +15 |
+| User notes | 0 automatic weight |
+
+Valid TLS and old domains prove little; give them no positive credit. RDAP unavailable means unknown. Privacy masking and cheap TLDs receive zero weight. Feedback requires count and context; payment badges alone earn no credit.
+
+Show **“Insufficient evidence,” “Few observed concerns,” “Review advised,” or “Source warning.”** Internally, use 20 points for review, while inadequate coverage always stays insufficient. Display reasons and coverage rather than a public numeric trust score.
+
+For Verbraucherzentrale/Watchlist Internet, start with manual lookup links and user-attached warning URLs. Automate only through permitted feeds/access; no invented public API or silent scraping dependency. Record exact-domain matches and dates, distinguish problematic-shop reports from fraud warnings, and never turn missing results into reassurance. [Fakeshop-Finder](https://www.verbraucherzentrale.de/fakeshopfinder-71560)
+
+Use attributed wording: “Source X warns about this domain,” never an AI-generated “criminal shop.” Separate private notes from sourced reports. Safe Browsing detects security threats, not general merchant honesty; its free API is noncommercial and has usage/display conditions. [Google guidance](https://developers.google.com/safe-browsing/reference/Appropriate.Usage)
+
+### Preferred vendors and notifications
+
+Settings should hold ordered vendor identities/domains, enabled status, **prefer/only** mode and discovery capability. Apply preference before the seller cap; show incomplete coverage. Marketplace merchant identity still matters.
+
+Amazon preference can provide browser-search links and accept ASINs/URLs, but cannot promise automatic prices. Affiliate API access is conditional, not a free consumer-price service. Offer a licensed paid connector later. [Amazon requirements](https://partnernet.amazon.de/creatorsapi/docs/en-us/onboarding/register-for-creators-api)
+
+Persist alert events and delivery attempts. Notify through the active freedesktop server; Maprisma Notifier receives them when it owns that service. Keep history in-app. Actions require a live receiver; a departed oneshot cannot handle Snooze. [Notification specification](https://specifications.freedesktop.org/notification/latest-single/)
+
+Define Snooze as **mute alerts while checking continues**, separate from Pause. Group drops per run; Open shows details, and Snooze identifies its affected watches. Unsupported actions fall back to in-app controls.
+
+## 3. Smallest useful v1
+
+1. Family shell, settings, SQLite, URL watches, JSON-LD preview, EUR/destination and explicit unknowns.
+2. Timer, locking, history, drop events, notifications and tray lifecycle.
+3. Shop notes, evidence panel, manual warning links and basic signals.
+4. Ask AI sessions, verification and Define watch; use one working discovery adapter.
+5. Preferred-vendor ordering/filtering, failure states and recovery.
+
+## 4. Decisions required
+
+- **Discovery cost:** recommend optional BYO paid search; otherwise model suggestions plus pasted URLs.
+- **Initial coverage:** recommend Germany, EUR, new products and explicitly supported sources.
+- **Unknown constraints:** recommend display flagged offers, but exclude them from constrained alerts.
+- **Drop semantics:** recommend comparison with the previous successful eligible best; first check establishes baseline, with no hidden minimum.
+- **Trust automation:** recommend explainable evidence and manual warning lookup first.
+- **Background operation:** recommend checks during the logged-in session, no wake-from-sleep promise; Snooze mutes only.
+- **Storage:** recommend SQLite state/history plus JSON preferences.
