@@ -125,10 +125,24 @@ class _FindShopsViewState extends State<FindShopsView> {
     final r = model.lastFind[w.id];
     final web = model.services.search?.webSearchAllowed ?? false;
     final busy = job != null || model.checking.contains(w.id) || model.checkingAll;
+    final removed = model.services.store.removedPages(w.id);
     return ListView(
       key: const ValueKey('find-shops-view'),
       padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.lg, AppSpace.lg),
       children: [
+        if (removed.isNotEmpty) ...[
+          Text(tr('Removed pages'), style: text.titleSmall),
+          for (final page in removed)
+            ListTile(
+              key: ValueKey('removed-${page['url']}'),
+              dense: true,
+              title: Text(page['shop'] as String),
+              subtitle: Text('${switch (page['why']) { 'gone' => tr('Page gone'), 'other_product' => tr('Other product'), 'user' => tr('Removed by you'), _ => tr('Page failing') }} · ${day(page['at'] as DateTime)}'),
+              trailing: IconButton(tooltip: tr('Open in the browser'), icon: const Icon(Icons.open_in_new), onPressed: () => model.services.open(page['url'] as String)),
+              onTap: () => model.services.open(page['url'] as String),
+            ),
+          const SizedBox(height: AppSpace.sm),
+        ],
         if (mine)
           FindingCard(model: model, job: job)
         else

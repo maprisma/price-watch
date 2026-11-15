@@ -130,6 +130,52 @@ final class World {
 }
 
 void main() {
+  group('managed pages', () {
+    test('a watch with an existing page checks it before its first shop search', () async {
+      final world = World(pages: shops());
+      addTearDown(world.close);
+      final watch = world.watch(gtin: gtin, model: 'C9 Crossover');
+      world.store.updateWatch(watch.copyWith(seedUrls: ['https://www.a.example/p/cordoba-c9-crossover-natural']));
+      expect(world.finder.autoDue(world.store.watch(watch.id)!, world.now), isFalse);
+      await world.core.check(watch.id);
+      expect(world.store.lastShopSearch(watch.id), isNull);
+      expect(world.store.watch(watch.id)!.seedUrls, ['https://www.a.example/p/cordoba-c9-crossover-natural']);
+    });
+
+    test('three failures remove pages with reasons; a due search refills without adding them again', () async {
+      final world = World(pages: {...shops(), 'https://gone.example/p/c9': Canned(410), 'https://failing.example/p/c9': Canned(500)});
+      addTearDown(world.close);
+      final watch = world.watch(gtin: gtin, model: 'C9 Crossover', variant: 'Natural', sellers: 3);
+      const mismatch = 'https://f.example/item/cordoba-c9-crossover-cutaway';
+      const gone = 'https://gone.example/p/c9';
+      const failing = 'https://failing.example/p/c9';
+      world.store.addVendor(world.list.id, Vendor(name: 'Gone', domains: ['gone.example']));
+      world.store.addVendor(world.list.id, Vendor(name: 'Failing', domains: ['failing.example']));
+      world.store.updateWatch(watch.copyWith(seedUrls: [mismatch, gone, failing]));
+      world.core.finder = null;
+      for (var i = 0; i < 3; i++) {
+        await world.core.check(watch.id);
+        expect(world.store.watch(watch.id)!.seedUrls.length, i == 2 ? 0 : 3);
+      }
+      expect({for (final p in world.store.removedPages(watch.id)) p['url']: p['why']}, {mismatch: 'other_product', gone: 'gone', failing: 'failing'});
+      expect(world.finder.autoDue(world.store.watch(watch.id)!, world.now), isTrue);
+      world.core.finder = world.finder;
+      await world.core.checkAll();
+      expect(world.store.lastShopSearch(watch.id)!['added'], 2);
+      expect(world.store.watch(watch.id)!.seedUrls, isNot(contains(mismatch)));
+      expect(world.finder.autoDue(world.store.watch(watch.id)!, world.now), isFalse);
+      world.store.removeSeedUrl(watch.id, world.store.watch(watch.id)!.seedUrls.first, at: world.now);
+      expect(world.store.removedPages(watch.id).any((p) => p['why'] == 'user'), isTrue);
+      expect(world.finder.autoDue(world.store.watch(watch.id)!, world.now.add(const Duration(days: 6))), isFalse);
+      expect(world.finder.autoDue(world.store.watch(watch.id)!, world.now.add(const Duration(days: 7))), isTrue);
+      world.now = world.now.add(const Duration(days: 7));
+      await world.core.runDue();
+      expect(world.store.watch(watch.id)!.seedUrls.length, 1);
+      expect(world.finder.addPage(watch.id, mismatch), isTrue);
+      expect(world.store.wasRemoved(watch.id, mismatch), isFalse);
+    });
+  });
+
   group('search page templates', () {
     test('a GET form with a search field: action + field, hidden fields kept, tokens left out', () {
       final page = '''<form action="/en/search" method="get" class="header-search"><input type="hidden" name="cat" value="all">

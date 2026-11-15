@@ -168,6 +168,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('vendor-remove-https://s1.example/p/savarez-540j-high')));
     await settle(tester);
     expect(w.store.watch(watch.id)!.seedUrls, isEmpty);
+    expect(w.store.removedPages(watch.id).single['why'], 'user');
+    expect(find.byKey(const ValueKey('removed-https://s1.example/p/savarez-540j-high')), findsOneWidget);
+    expect(find.textContaining('Removed by you'), findsOneWidget);   // "Removed by you · <date>"
     expect(find.byKey(const ValueKey('find-result')), findsOneWidget);
   });
 

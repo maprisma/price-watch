@@ -25,7 +25,13 @@ final class PriceServices {
   final ShopFinder? finder;
 
   /// Quick watch: the one prompt "What would you like to watch?" (Find shops + Ask AI's search).
-  late final QuickWatch quick = QuickWatch(store: store, core: core, finder: finder, search: search, clock: now);
+  late final QuickWatch quick = QuickWatch(
+    store: store,
+    core: core,
+    finder: finder,
+    search: search,
+    clock: now,
+  );
 
   /// Ask AI's search (step 4; null: no Ask AI, tests of other parts).
   final PriceSearch? search;
@@ -58,9 +64,21 @@ final class PriceServices {
     where.ensure();
     final settings = SettingsStore(where.settingsFile);
     final store = PriceStore.open(where.database);
-    final fetcher = Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings.read()['politeness_seconds'] as int));
-    final trust = ShopTrust(store: store, fetcher: fetcher, options: trustOptionsFrom(settings, store));
-    final core = PriceWatchCore(store: store, fetcher: fetcher, lockPath: where.runnerLock, trust: trust);
+    final fetcher = Fetcher(
+      cache: StoreFetchCache(store),
+      gap: Duration(seconds: settings.read()['politeness_seconds'] as int),
+    );
+    final trust = ShopTrust(
+      store: store,
+      fetcher: fetcher,
+      options: trustOptionsFrom(settings, store),
+    );
+    final core = PriceWatchCore(
+      store: store,
+      fetcher: fetcher,
+      lockPath: where.runnerLock,
+      trust: trust,
+    );
     final env = Platform.environment;
     final search = PriceSearch(
       store: store,
@@ -72,7 +90,8 @@ final class PriceServices {
       stateDir: where.state,
       debugLog: () => settings.read()['ai_debug_log'] == true,
     )..pruneDebugLog();
-    final finder = ShopFinder(store: store, core: core, ai: search.pagesFor)..aiCancel = search.cancelPages;
+    final finder = ShopFinder(store: store, core: core, ai: search.pagesFor)
+      ..aiCancel = search.cancelPages;
     core.finder = finder;
     return PriceServices(
       finder: finder,
@@ -93,14 +112,21 @@ final class PriceServices {
       custom(url);
       return;
     }
-    unawaited(Process.start('xdg-open', [url], mode: ProcessStartMode.detached).then((_) {}, onError: (_) {}));
+    unawaited(
+      Process.start('xdg-open', [
+        url,
+      ], mode: ProcessStartMode.detached).then((_) {}, onError: (_) {}),
+    );
   }
 
   Future<bool> openAi() async {
     final custom = openAiSettings;
     if (custom != null) return custom();
     try {
-      await Process.start('maprisma-settings', ['--page', 'ai'], mode: ProcessStartMode.detached);
+      await Process.start('maprisma-settings', [
+        '--page',
+        'ai',
+      ], mode: ProcessStartMode.detached);
       return true;
     } on ProcessException {
       return false;
@@ -113,7 +139,12 @@ final class PriceServices {
   /// session.
   Future<Uint8List?> image(String url) => _images[url] ??= () async {
     try {
-      final r = await core.fetcher.fetch(url, automated: false, maxBytes: 2 * 1024 * 1024, accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8');
+      final r = await core.fetcher.fetch(
+        url,
+        automated: false,
+        maxBytes: 2 * 1024 * 1024,
+        accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+      );
       return r.truncated ? null : r.body;
     } on FetchError {
       return null;
@@ -176,13 +207,23 @@ final class PriceModel extends ChangeNotifier {
 
   /// Watch on a product of the last prompt (Enter on the Ready card): made from the existing
   /// save path with the pages read copied in, then selected; the list of products stays.
-  Future<int?> quickWatch(QuickCandidate c, {Set<String> include = const {}, int? target}) async {
+  Future<int?> quickWatch(
+    QuickCandidate c, {
+    Set<String> include = const {},
+    int? target,
+  }) async {
     final r = quickResult;
-    if (r == null || c.watchId != null && watches.any((w) => w.id == c.watchId)) return c.watchId;
+    if (r == null || c.watchId != null && watches.any((w) => w.id == c.watchId))
+      return c.watchId;
     checking.add(0);
     notifyListeners();
     try {
-      final id = await services.quick.createWatch(r, c, include: include, targetMinor: target);
+      final id = await services.quick.createWatch(
+        r,
+        c,
+        include: include,
+        targetMinor: target,
+      );
       _created(id);
       final b = services.quick.background[id];
       if (b != null) unawaited(b.whenComplete(reload));
@@ -287,8 +328,11 @@ final class PriceModel extends ChangeNotifier {
     }
     final w = store.watch(watchId);
     if (w == null) return null;
-    if (w.seedUrls.length >= w.sellerLimit) return trf('The watch already has {0} shops (“Shops to check”).', [w.sellerLimit]);
-    store.addFoundPages(watchId, [c.url!], at: now, note: false);
+    if (w.seedUrls.length >= w.sellerLimit)
+      return trf('The watch already has {0} shops (“Shops to check”).', [
+        w.sellerLimit,
+      ]);
+    store.addFoundPages(watchId, [c.url!], at: now, note: false, user: true);
     reload();
     return null;
   }
@@ -306,7 +350,9 @@ final class PriceModel extends ChangeNotifier {
   }
 
   /// Detects a shop's search page from its home page now (the vendor dialog's Detect).
-  Future<({String? template, String how, String error})> detectSearch(String domain) async {
+  Future<({String? template, String how, String error})> detectSearch(
+    String domain,
+  ) async {
     final f = services.finder;
     if (f == null) return (template: null, how: '', error: 'unavailable');
     return f.detectTemplate(registrableDomain(domain));
@@ -336,6 +382,7 @@ final class PriceModel extends ChangeNotifier {
     store.removeSession(id);
     notifyListeners();
   }
+
   final PriceServices services;
   PriceStore get store => services.store;
   DateTime get now => (services.now ?? DateTime.now)();
@@ -377,9 +424,15 @@ final class PriceModel extends ChangeNotifier {
   String? notice;
 
   /// A check or an Ask AI search runs (the close button hides then).
-  bool get busy => checking.isNotEmpty || checkingAll || services.search?.job != null || services.finder?.job != null || quickRunning;
+  bool get busy =>
+      checking.isNotEmpty ||
+      checkingAll ||
+      services.search?.job != null ||
+      services.finder?.job != null ||
+      quickRunning;
 
-  Watch? get selectedWatch => watches.where((w) => w.id == selected).firstOrNull;
+  Watch? get selectedWatch =>
+      watches.where((w) => w.id == selected).firstOrNull;
 
   void reload() {
     // a search left running by a process that is gone: interrupted (its results stay)
@@ -403,10 +456,13 @@ final class PriceModel extends ChangeNotifier {
     }
     batches = store.batches(limit: 100);
     quickRecords = store.watchQuicks();
-    if (lastCreated != null && !watches.any((w) => w.id == lastCreated!.watchId)) lastCreated = null;
+    if (lastCreated != null &&
+        !watches.any((w) => w.id == lastCreated!.watchId))
+      lastCreated = null;
     _loadShops();
     _dataVersion = store.dataVersion;
-    if (selected != null && !watches.any((w) => w.id == selected)) selected = null;
+    if (selected != null && !watches.any((w) => w.id == selected))
+      selected = null;
     selected ??= watches.firstOrNull?.id;
     notifyListeners();
   }
@@ -416,8 +472,14 @@ final class PriceModel extends ChangeNotifier {
 
   void _loadShops() {
     final all = store.shops();
-    shops = [for (final s in all) if (!s.unassigned) s];
-    unassignedShops = [for (final s in all) if (s.unassigned) s];
+    shops = [
+      for (final s in all)
+        if (!s.unassigned) s,
+    ];
+    unassignedShops = [
+      for (final s in all)
+        if (s.unassigned) s,
+    ];
     shopById
       ..clear()
       ..addAll({for (final s in shops) s.id: s});
@@ -433,7 +495,16 @@ final class PriceModel extends ChangeNotifier {
     final sbOn = safeBrowsingKey.isNotEmpty;
     assessments
       ..clear()
-      ..addAll({for (final s in shops) s.id: assess(s, shopSignals[s.id] ?? const [], shopWarnings[s.id] ?? const [], safeBrowsingOn: sbOn, now: now)});
+      ..addAll({
+        for (final s in shops)
+          s.id: assess(
+            s,
+            shopSignals[s.id] ?? const [],
+            shopWarnings[s.id] ?? const [],
+            safeBrowsingOn: sbOn,
+            now: now,
+          ),
+      });
   }
 
   /// The shop of an offer: its link, else by its domain (and seller on a marketplace).
@@ -445,9 +516,11 @@ final class PriceModel extends ChangeNotifier {
   }
 
   /// The shop of a vendor in a list (by its first domain).
-  Shop? shopOfVendor(Vendor v) => v.domains.isEmpty ? null : shopByKey[registrableDomain(v.domains.first)];
+  Shop? shopOfVendor(Vendor v) =>
+      v.domains.isEmpty ? null : shopByKey[registrableDomain(v.domains.first)];
 
-  TrustAssessment? assessmentOf(Shop? s) => s == null ? null : assessments[s.id];
+  TrustAssessment? assessmentOf(Shop? s) =>
+      s == null ? null : assessments[s.id];
 
   /// The watches a shop appears in: (id, title).
   List<(int, String)> watchesOfShop(int shopId) => store.watchesOfShop(shopId);
@@ -484,7 +557,8 @@ final class PriceModel extends ChangeNotifier {
   Future<void> refreshShop(int shopId) async {
     final shop = shopById[shopId];
     final trust = services.trust;
-    if (shop == null || trust == null || refreshingShops.contains(shopId)) return;
+    if (shop == null || trust == null || refreshingShops.contains(shopId))
+      return;
     refreshingShops.add(shopId);
     notifyListeners();
     try {
@@ -504,10 +578,14 @@ final class PriceModel extends ChangeNotifier {
   }
 
   Area? area(int id) => areas.where((a) => a.id == id).firstOrNull;
-  VendorList? vendorList(int? id) => id == null ? null : vendorLists.where((l) => l.id == id).firstOrNull;
+  VendorList? vendorList(int? id) =>
+      id == null ? null : vendorLists.where((l) => l.id == id).firstOrNull;
 
   /// The vendor lists [domain] is in.
-  List<VendorList> listsWith(String domain) => [for (final l in vendorLists) if (l.vendorFor(domain) != null) l];
+  List<VendorList> listsWith(String domain) => [
+    for (final l in vendorLists)
+      if (l.vendorFor(domain) != null) l,
+  ];
 
   void select(int id) {
     selected = id;
@@ -515,7 +593,9 @@ final class PriceModel extends ChangeNotifier {
   }
 
   Watch saveWatch(Watch w) {
-    final saved = w.id == 0 ? store.addWatch(w, now: now) : store.updateWatch(w, now: now);
+    final saved = w.id == 0
+        ? store.addWatch(w, now: now)
+        : store.updateWatch(w, now: now);
     if (w.id != 0) store.pruneOffers(saved.id, saved.seedUrls);
     selected = saved.id;
     reload();
@@ -596,7 +676,8 @@ final class PriceModel extends ChangeNotifier {
     try {
       final t = await services.background.set(on);
       timer = t;
-      if (t.error.isEmpty && t.installed) services.settings.set('background_checks', on);
+      if (t.error.isEmpty && t.installed)
+        services.settings.set('background_checks', on);
       return t;
     } finally {
       timerBusy = false;
@@ -648,7 +729,14 @@ final class PriceModel extends ChangeNotifier {
     final list = vendorList(listId);
     if (list == null || list.vendorFor(o.domain) != null) return;
     final domain = o.domain.replaceFirst(RegExp(r'^www\.'), '');
-    store.addVendor(listId, Vendor(name: o.shopName.isEmpty ? domain : o.shopName, domains: [domain], linkOnly: o.linkOnly));
+    store.addVendor(
+      listId,
+      Vendor(
+        name: o.shopName.isEmpty ? domain : o.shopName,
+        domains: [domain],
+        linkOnly: o.linkOnly,
+      ),
+    );
     reload();
   }
 

@@ -1,5 +1,22 @@
 # Shop Watch review backport
 
+## Managed pages: test fixes
+
+- **Core trust, CLI shops list** — Code fix: a check of an existing page no longer starts an unrequested shop search, which had created extra shops before `list.single`.
+- **Core Quick watch, address watched at once** — Code fix: the first check keeps only the address page; its explicit background task adds more shops afterward.
+- **Core Quick watch, address drop baseline** — Code fix: the background check again runs separately, so the target alert and batch row exist when asserted.
+- **Flutter Find shops, nothing confirmed** — Test fix: moved the new removed-page assertions to after the test actually removes its pasted page; the earlier empty watch had no removed page.
+- **Flutter Find shops, vendor editor** — Code fix: demo setup no longer searches shops while checking existing pages, so it does not pre-create the starter list and hide Restore.
+- **Flutter Quick watch, wish cards (dark)** — Code fix: demo setup no longer makes an extra AI request before the wish; `asked.single` is meaningful again.
+- **Flutter Quick watch, wish cards (light)** — Same code fix as dark mode; the fixture request count is restored.
+- **Flutter review 4, interrupted session** — Code fix: demo setup no longer makes an unrelated AI request, so continuing the session leaves `asked` empty.
+- **Flutter step 3, Shops page** — Code fix: demo setup no longer adds discovered shops, so the expected unassigned shop action is reachable.
+- **Flutter step 4, prompt to list** — Code fix: demo setup no longer creates a shop-search session, so the Ask AI session is the only one.
+- **Flutter step 4, Search again** — Code fix: the two intended Ask AI sessions are the only sessions; the extra shop-search session is gone.
+- **Flutter step 4, cancel while asking** — Code fix: demo setup no longer starts a search that waits on the held AI response before the test can release it.
+
+`ShopFinder.autoDue` now starts a search for a partially filled watch only after an earlier shop search or a recorded page removal. A new watch with existing pages still checks those pages first. A focused core regression test covers this boundary. The three affected core test files pass locally; Flutter cases remain unrun in this sandbox.
+
 Each line records the finding's applicability to Price Watch. Paths and line numbers refer to this branch. `deferred` means the matching behavior still needs work. Python-only API shapes are mapped to the corresponding Dart feature, where one exists.
 
 ## Antigravity core round 1

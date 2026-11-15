@@ -27,20 +27,37 @@ import 'store.dart';
 
 /// Pages the AI helper proposes for [w] in [area] within [timeout], or why it wasn't asked
 /// (`reason`: off · no_web · no_helper · busy · failed · '').
-typedef AiPages = Future<({List<String> urls, String reason})> Function(Watch w, Area area, Duration timeout);
+typedef AiPages =
+    Future<({List<String> urls, String reason})> Function(
+      Watch w,
+      Area area,
+      Duration timeout,
+    );
 
 /// A search page not found on a home page is looked for again after this long.
 const searchRecheck = Duration(days: 30);
 
 /// Find shops runs by itself at most this often per watch.
 const autoFindEvery = Duration(hours: 24);
+const autoRefillEvery = Duration(days: 7);
 
 /// What one shop's search did. [status]: found (a confirmed page) · maybe (only not confirmed
 /// ones) · no_match (pages read, none the product) · no_results (no product links on the result
 /// page) · no_search_page · robots (the shop asks not to be searched automatically) · link_only
 /// · error ([error] the fetch code) · not_reached (time ran out) · cancelled.
 final class ShopRun {
-  ShopRun({required this.name, required this.domain, this.list = '', this.source = 'list', this.template = '', this.how = '', this.status = 'not_reached', this.error = '', this.query = '', this.links = 0});
+  ShopRun({
+    required this.name,
+    required this.domain,
+    this.list = '',
+    this.source = 'list',
+    this.template = '',
+    this.how = '',
+    this.status = 'not_reached',
+    this.error = '',
+    this.query = '',
+    this.links = 0,
+  });
   final String name, domain, list;
 
   /// list (a vendor list) · starter · ai (proposed by the helper)
@@ -98,7 +115,16 @@ final class FoundPage {
     this.sellerId = '',
     this.offer,
   });
-  final String url, finalUrl, domain, shop, status, reason, title, gtin, mpn, image;
+  final String url,
+      finalUrl,
+      domain,
+      shop,
+      status,
+      reason,
+      title,
+      gtin,
+      mpn,
+      image;
 
   /// What the page said, as read (shipping, delivery, payment …; not stored with the result):
   /// a Quick watch copies it instead of reading the page again.
@@ -109,10 +135,12 @@ final class FoundPage {
 
   /// The shop this page belongs to (shops.dart's key: domain, or domain|seller on a marketplace).
   String get shopKeyOf {
-    final host = Uri.tryParse(finalUrl.isEmpty ? url : finalUrl)?.host ?? domain;
+    final host =
+        Uri.tryParse(finalUrl.isEmpty ? url : finalUrl)?.host ?? domain;
     final (d, seller) = shopIdentity(host.isEmpty ? domain : host, sellerId);
     return shopKey(d, seller);
   }
+
   final int? priceMinor, comparedMinor;
   final String? currency, comparedCurrency;
 
@@ -209,8 +237,14 @@ final class ShopFindResult {
   /// The stored row (null: a draft's search, nothing stored).
   int? searchId;
 
-  List<FoundPage> get confirmed => [for (final p in pages) if (p.confirmed) p];
-  List<FoundPage> get offered => [for (final p in pages) if (p.offered) p];
+  List<FoundPage> get confirmed => [
+    for (final p in pages)
+      if (p.confirmed) p,
+  ];
+  List<FoundPage> get offered => [
+    for (final p in pages)
+      if (p.offered) p,
+  ];
 
   Map<String, Object?> toJson() => {
     'watch_id': watchId,
@@ -223,7 +257,9 @@ final class ShopFindResult {
     'shops': [for (final s in shops) s.toJson()],
     'pages': [for (final p in pages) p.toJson()],
     'ai': {'used': aiUsed, 'reason': aiReason, 'pages': aiPages},
-    'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
+    'browser_links': [
+      for (final l in browserLinks) {'name': l.name, 'url': l.url},
+    ],
     'added': added,
     'search_id': searchId,
   };
@@ -234,12 +270,19 @@ final class ShopFindResult {
       watchId: j['watch_id'] as int? ?? 0,
       trigger: '${j['trigger'] ?? ''}',
       status: '${j['status'] ?? ''}',
-      startedAt: DateTime.tryParse('${j['started_at']}')?.toLocal() ?? DateTime(2000),
+      startedAt:
+          DateTime.tryParse('${j['started_at']}')?.toLocal() ?? DateTime(2000),
       finishedAt: DateTime.tryParse('${j['finished_at']}')?.toLocal(),
       identity: '${j['identity'] ?? ''}',
       queries: [for (final q in (j['queries'] as List? ?? const [])) '$q'],
-      shops: [for (final s in (j['shops'] as List? ?? const [])) if (s is Map) ShopRun.fromJson(s)],
-      pages: [for (final p in (j['pages'] as List? ?? const [])) if (p is Map) FoundPage.fromJson(p)],
+      shops: [
+        for (final s in (j['shops'] as List? ?? const []))
+          if (s is Map) ShopRun.fromJson(s),
+      ],
+      pages: [
+        for (final p in (j['pages'] as List? ?? const []))
+          if (p is Map) FoundPage.fromJson(p),
+      ],
       aiUsed: ai['used'] == true,
       aiReason: '${ai['reason'] ?? ''}',
       aiPages: ai['pages'] is int ? ai['pages'] as int : 0,
@@ -266,8 +309,15 @@ final class ShopFindJob {
 }
 
 final class ShopFinder {
-  ShopFinder({required this.store, required this.core, this.ai, DateTime Function()? clock, this.workers = 4, this.timeCap = const Duration(minutes: 4), this.autoTimeCap = const Duration(minutes: 3)})
-    : _clock = clock ?? DateTime.now;
+  ShopFinder({
+    required this.store,
+    required this.core,
+    this.ai,
+    DateTime Function()? clock,
+    this.workers = 4,
+    this.timeCap = const Duration(minutes: 4),
+    this.autoTimeCap = const Duration(minutes: 3),
+  }) : _clock = clock ?? DateTime.now;
 
   final PriceStore store;
   final PriceWatchCore core;
@@ -307,20 +357,29 @@ final class ShopFinder {
     _changed();
   }
 
-  /// Whether a check of [w] looks for shops first: no product pages, not paused, inside its
-  /// period, and no shop search for it in the last [autoFindEvery].
+  /// Empty watches search as before. A watch with pages joins the refill schedule only
+  /// after a previous search; checking a newly created watch must check its pages first.
   bool autoDue(Watch w, DateTime now) {
-    if (w.seedUrls.isNotEmpty || w.paused || !w.started(now) || w.ended(now)) return false;
+    if (w.seedUrls.length >= w.sellerLimit ||
+        w.paused ||
+        !w.started(now) ||
+        w.ended(now))
+      return false;
     final last = store.lastShopSearch(w.id);
     final at = last?['started_at'] as DateTime?;
-    return at == null || now.difference(at) >= autoFindEvery;
+    if (w.seedUrls.isNotEmpty && at == null)
+      return store.removedPages(w.id).isNotEmpty;
+    return at == null || now.difference(at) >=
+        (w.seedUrls.isEmpty ? autoFindEvery : autoRefillEvery);
   }
 
   /// The shops a search of [w] asks, in order: its vendor list's (in "prefer" mode then the
   /// starter shops of its area too); without a list the starter shops of its area (the user's
   /// lists when the starter list was deleted). One per registrable domain.
   List<(Vendor, String list, String source)> plannedShops(Watch w, Area area) {
-    final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+    final list = w.vendorListId == null
+        ? null
+        : store.vendorList(w.vendorListId!);
     final out = <(Vendor, String, String)>[];
     final seen = <String>{};
     void add(Iterable<Vendor> vendors, VendorList l) {
@@ -351,17 +410,27 @@ final class ShopFinder {
   ///
   /// [inArea]: the area to search for (a Quick watch's country before its area is stored; null:
   /// the watch's own).
-  Future<ShopFindResult> find(Watch w, {String trigger = 'manual', Duration? cap, bool useAi = true, Area? inArea}) async {
+  Future<ShopFindResult> find(
+    Watch w, {
+    String trigger = 'manual',
+    Duration? cap,
+    bool useAi = true,
+    Area? inArea,
+  }) async {
     if (_job != null) throw StateError('busy');
     final job = _job = ShopFindJob(w.id);
     final started = _clock();
-    final deadline = started.add(cap ?? (trigger == 'auto' || trigger == 'timer' ? autoTimeCap : timeCap));
+    final deadline = started.add(
+      cap ?? (trigger == 'auto' || trigger == 'timer' ? autoTimeCap : timeCap),
+    );
     final budget = _budget = FetchBudget(deadline, clock: _clock);
     // at the cap the helper stops too
     var aiRunning = false;
-    unawaited(budget.over.then((_) {
-      if (aiRunning) aiCancel?.call();
-    }));
+    unawaited(
+      budget.over.then((_) {
+        if (aiRunning) aiCancel?.call();
+      }),
+    );
     final area = inArea ?? store.area(w.areaId) ?? store.areas().first;
     final queries = shopQueries(w);
     final result = ShopFindResult(
@@ -369,7 +438,9 @@ final class ShopFinder {
       trigger: trigger,
       startedAt: started,
       queries: queries,
-      identity: w.gtin.isNotEmpty ? 'gtin' : (w.model.isNotEmpty ? 'model' : 'title'),
+      identity: w.gtin.isNotEmpty
+          ? 'gtin'
+          : (w.model.isNotEmpty ? 'model' : 'title'),
     );
     bool over() => job.cancelled || budget.isOver;
     try {
@@ -392,24 +463,47 @@ final class ShopFinder {
             return;
           }
           aiRunning = true;
-          final r = await aiPages(w, area, left).whenComplete(() => aiRunning = false);
+          final r = await aiPages(
+            w,
+            area,
+            left,
+          ).whenComplete(() => aiRunning = false);
           if (over()) return;
           result.aiReason = r.reason;
           result.aiUsed = r.reason.isEmpty;
           final urls = <String>[];
           // a vendor list in "only" mode keeps the helper to its shops too
-          final only = w.vendorListId == null ? null : all.where((l) => l.id == w.vendorListId && l.mode == 'only').firstOrNull;
+          final only = w.vendorListId == null
+              ? null
+              : all
+                    .where((l) => l.id == w.vendorListId && l.mode == 'only')
+                    .firstOrNull;
           for (final u in r.urls) {
             final c = checkCandidateUrl(u, lists: all);
             if (c.url == null || c.linkOnly) continue;
-            if (only != null && only.vendorFor(Uri.parse(c.url!).host) == null) continue;
+            if (only != null && only.vendorFor(Uri.parse(c.url!).host) == null)
+              continue;
+            if (w.id != 0 && store.wasRemoved(w.id, c.url!)) continue;
             if (!seenUrls.add(c.url!)) continue;
             urls.add(c.url!);
           }
           result.aiPages = urls.length;
           for (final u in urls) {
             if (over()) break;
-            final p = await _verify(w, u, area, fx, source: 'ai', allow: only == null ? null : (x) => only.vendorFor(x.host) != null);
+            final p = await _verify(
+              w,
+              u,
+              area,
+              fx,
+              source: 'ai',
+              allow: only == null
+                  ? null
+                  : (x) => only.vendorFor(x.host) != null,
+            );
+            if (w.id != 0 &&
+                p.finalUrl.isNotEmpty &&
+                store.wasRemoved(w.id, p.finalUrl))
+              continue;
             if (p.confirmed || p.offered) result.pages.add(p);
             if (p.confirmed) job.found++;
             _changed();
@@ -420,7 +514,13 @@ final class ShopFinder {
       Future<void> worker() async {
         while (next < shops.length) {
           final (v, listName, source) = shops[next++];
-          final run = ShopRun(name: v.name, domain: v.domains.first, list: listName, source: source, template: v.searchUrl);
+          final run = ShopRun(
+            name: v.name,
+            domain: v.domains.first,
+            list: listName,
+            source: source,
+            template: v.searchUrl,
+          );
           result.shops.add(run);
           if (over()) {
             run.status = job.cancelled ? 'cancelled' : 'not_reached';
@@ -429,7 +529,18 @@ final class ShopFinder {
           job.current.add(run.domain);
           _changed();
           try {
-            await _searchShop(w, v, run, result, area, fx, all, queries, seenUrls, over);
+            await _searchShop(
+              w,
+              v,
+              run,
+              result,
+              area,
+              fx,
+              all,
+              queries,
+              seenUrls,
+              over,
+            );
           } on FetchError catch (e) {
             if (e.code == 'aborted') {
               run.status = job.cancelled ? 'cancelled' : 'not_reached';
@@ -456,13 +567,26 @@ final class ShopFinder {
         _changed();
         await aiRun;
       }
-      result.browserLinks.add((name: 'DuckDuckGo', url: browserSearchUrl(queries.length > 1 && w.gtin.isNotEmpty ? queries[1] : (queries.firstOrNull ?? w.title))));
+      result.browserLinks.add((
+        name: 'DuckDuckGo',
+        url: browserSearchUrl(
+          queries.length > 1 && w.gtin.isNotEmpty
+              ? queries[1]
+              : (queries.firstOrNull ?? w.title),
+        ),
+      ));
       // cheapest confirmed first
       result.pages.sort((a, b) {
         final r = (a.confirmed ? 0 : 1).compareTo(b.confirmed ? 0 : 1);
-        return r != 0 ? r : (a.comparedMinor ?? 1 << 50).compareTo(b.comparedMinor ?? 1 << 50);
+        return r != 0
+            ? r
+            : (a.comparedMinor ?? 1 << 50).compareTo(
+                b.comparedMinor ?? 1 << 50,
+              );
       });
-      result.status = job.cancelled ? 'cancelled' : (budget.isOver ? 'timeout' : 'done');
+      result.status = job.cancelled
+          ? 'cancelled'
+          : (budget.isOver ? 'timeout' : 'done');
     } finally {
       budget.close();
       if (identical(_budget, budget)) _budget = null;
@@ -491,11 +615,18 @@ final class ShopFinder {
     final linkOnly = v.linkOnly || linkOnlyHost(run.domain, null, all);
     if (linkOnly) {
       run.status = 'link_only';
-      if (template.isNotEmpty && queries.isNotEmpty) result.browserLinks.add((name: v.name, url: searchPageUrl(template, _browserQuery(w, queries))));
+      if (template.isNotEmpty && queries.isNotEmpty)
+        result.browserLinks.add((
+          name: v.name,
+          url: searchPageUrl(template, _browserQuery(w, queries)),
+        ));
       return;
     }
     if (template.isEmpty) {
-      final again = v.searchSource != 'none' || v.searchCheckedAt == null || _clock().difference(v.searchCheckedAt!) >= searchRecheck;
+      final again =
+          v.searchSource != 'none' ||
+          v.searchCheckedAt == null ||
+          _clock().difference(v.searchCheckedAt!) >= searchRecheck;
       if (again) {
         final d = await detectTemplate(domain, budget: _budget);
         if (d.error == 'aborted') throw FetchError('aborted');
@@ -522,7 +653,9 @@ final class ShopFinder {
       }
     }
     run.template = template;
-    bool sameShop(Uri u) => registrableDomain(u.host) == domain && !linkOnlyHost(u.host.toLowerCase(), null, all);
+    bool sameShop(Uri u) =>
+        registrableDomain(u.host) == domain &&
+        !linkOnlyHost(u.host.toLowerCase(), null, all);
     var links = <String>[];
     // at most two searches per shop: the best one and, when it finds nothing, the next
     for (final q in queries.take(2)) {
@@ -534,7 +667,12 @@ final class ShopFinder {
       final url = searchPageUrl(template, q);
       FetchResult page;
       try {
-        page = await core.fetcher.fetch(url, automated: true, allow: sameShop, budget: _budget);
+        page = await core.fetcher.fetch(
+          url,
+          automated: true,
+          allow: sameShop,
+          budget: _budget,
+        );
       } on FetchError catch (e) {
         if (e.code == 'aborted') rethrow;
         if (e.code == 'robots_disallowed') {
@@ -543,14 +681,23 @@ final class ShopFinder {
         } else {
           run
             ..status = 'error'
-            ..error = e.code == 'http_status' && e.status != null ? 'http_${e.status}' : e.code;
+            ..error = e.code == 'http_status' && e.status != null
+                ? 'http_${e.status}'
+                : e.code;
           // the shop refused or failed: the user can still search there
           result.browserLinks.add((name: v.name, url: url));
         }
         return;
       }
       final text = page.text;
-      links = resultIsProduct(text, page.url, w) ? ['${page.url}'] : resultLinks(text, page.url, w, exact: w.gtin.isNotEmpty && q == w.gtin);
+      links = resultIsProduct(text, page.url, w)
+          ? ['${page.url}']
+          : resultLinks(
+              text,
+              page.url,
+              w,
+              exact: w.gtin.isNotEmpty && q == w.gtin,
+            );
       if (links.isNotEmpty) break;
     }
     run.links = links.length;
@@ -566,9 +713,21 @@ final class ShopFinder {
         run.status = 'found';
         return;
       }
+      if (w.id != 0 && store.wasRemoved(w.id, u)) continue;
       if (!seenUrls.add(u)) continue;
       // a result may only lead to a page of this shop (redirects and cached final addresses too)
-      final p = await _verify(w, u, area, fx, shop: v.name, allow: (x) => registrableDomain(x.host) == domain);
+      final p = await _verify(
+        w,
+        u,
+        area,
+        fx,
+        shop: v.name,
+        allow: (x) => registrableDomain(x.host) == domain,
+      );
+      if (w.id != 0 &&
+          p.finalUrl.isNotEmpty &&
+          store.wasRemoved(w.id, p.finalUrl))
+        continue;
       if (p.offered) {
         maybe = true;
         result.pages.add(p);
@@ -582,22 +741,43 @@ final class ShopFinder {
         return;
       }
     }
-    run.status = maybe ? 'maybe' : (over() ? (_job?.cancelled == true ? 'cancelled' : 'not_reached') : 'no_match');
+    run.status = maybe
+        ? 'maybe'
+        : (over()
+              ? (_job?.cancelled == true ? 'cancelled' : 'not_reached')
+              : 'no_match');
   }
 
-  String _browserQuery(Watch w, List<String> queries) => queries.length > 1 && w.gtin.isNotEmpty ? queries[1] : queries.first;
+  String _browserQuery(Watch w, List<String> queries) =>
+      queries.length > 1 && w.gtin.isNotEmpty ? queries[1] : queries.first;
 
   /// A shop's search page from its home page (`https://<domain>/`, robots.txt honoured):
   /// SearchAction, then OpenSearch, then a search form. [error]: the home page couldn't be read.
-  Future<({String? template, String how, String error})> detectTemplate(String domain, {FetchBudget? budget}) async {
+  Future<({String? template, String how, String error})> detectTemplate(
+    String domain, {
+    FetchBudget? budget,
+  }) async {
     bool sameShop(Uri u) => registrableDomain(u.host) == domain;
     FetchResult home;
     try {
-      home = await core.fetcher.fetch('https://$domain/', automated: true, allow: sameShop, budget: budget);
+      home = await core.fetcher.fetch(
+        'https://$domain/',
+        automated: true,
+        allow: sameShop,
+        budget: budget,
+      );
     } on FetchError catch (e) {
       try {
-        if (e.code == 'robots_disallowed' || e.code == 'redirect_refused' || e.code == 'aborted') rethrow;
-        home = await core.fetcher.fetch('https://www.$domain/', automated: true, allow: sameShop, budget: budget);
+        if (e.code == 'robots_disallowed' ||
+            e.code == 'redirect_refused' ||
+            e.code == 'aborted')
+          rethrow;
+        home = await core.fetcher.fetch(
+          'https://www.$domain/',
+          automated: true,
+          allow: sameShop,
+          budget: budget,
+        );
       } on FetchError catch (e2) {
         return (template: null, how: '', error: e2.code);
       }
@@ -608,11 +788,20 @@ final class ShopFinder {
     final link = openSearchLink(page, home.url);
     if (link != null && sameShop(link)) {
       try {
-        final x = await core.fetcher.fetch('$link', automated: true, allow: sameShop, budget: budget, maxBytes: 64 * 1024, accept: 'application/opensearchdescription+xml,application/xml;q=0.9,*/*;q=0.5');
+        final x = await core.fetcher.fetch(
+          '$link',
+          automated: true,
+          allow: sameShop,
+          budget: budget,
+          maxBytes: 64 * 1024,
+          accept:
+              'application/opensearchdescription+xml,application/xml;q=0.9,*/*;q=0.5',
+        );
         final t = templateFromOpenSearch(x.text, domain: domain);
         if (t != null) return (template: t, how: 'opensearch', error: '');
       } on FetchError catch (e) {
-        if (e.code == 'aborted') return (template: null, how: '', error: 'aborted');
+        if (e.code == 'aborted')
+          return (template: null, how: '', error: 'aborted');
         // the form may still say it
       }
     }
@@ -624,19 +813,50 @@ final class ShopFinder {
   /// Reads one product page for [w] with step 4's strict identity: the whole of its GTIN, model
   /// and variant confirms; the same model with another GTIN, the model without the variant, or —
   /// a watch with only a title — a page naming the title are offered (not confirmed).
-  Future<FoundPage> _verify(Watch w, String url, Area area, FxRates? fx, {String shop = '', String source = 'shop', bool Function(Uri uri)? allow}) async {
+  Future<FoundPage> _verify(
+    Watch w,
+    String url,
+    Area area,
+    FxRates? fx, {
+    String shop = '',
+    String source = 'shop',
+    bool Function(Uri uri)? allow,
+  }) async {
     final base = Watch(title: w.title, areaId: area.id, condition: w.condition);
     final ids = <(Watch, String)>[
-      if (w.gtin.isNotEmpty || w.model.isNotEmpty) (base.copyWith(gtin: w.gtin, model: w.model, variant: w.variant), ''),
-      if (w.gtin.isNotEmpty && w.model.isNotEmpty) (base.copyWith(model: w.model, variant: w.variant), 'gtin_differs'),
-      if (w.model.isNotEmpty && w.variant.isNotEmpty) (base.copyWith(gtin: w.gtin, model: w.model), 'variant_unconfirmed'),
+      if (w.gtin.isNotEmpty || w.model.isNotEmpty)
+        (base.copyWith(gtin: w.gtin, model: w.model, variant: w.variant), ''),
+      if (w.gtin.isNotEmpty && w.model.isNotEmpty)
+        (base.copyWith(model: w.model, variant: w.variant), 'gtin_differs'),
+      if (w.model.isNotEmpty && w.variant.isNotEmpty)
+        (base.copyWith(gtin: w.gtin, model: w.model), 'variant_unconfirmed'),
       // only a title: the page's main product, when its name says most of the title's words
       if (w.gtin.isEmpty && w.model.isEmpty) (base, 'title_only'),
     ];
-    final r = await core.readProductPage(url, identities: [for (final i in ids) i.$1], area: area, fx: fx, automated: true, allow: allow, budget: _budget);
+    final r = await core.readProductPage(
+      url,
+      identities: [for (final i in ids) i.$1],
+      area: area,
+      fx: fx,
+      automated: true,
+      allow: allow,
+      budget: _budget,
+    );
     var x = r.offer;
-    if (w.gtin.isEmpty && w.model.isEmpty && r.matched >= 0 && !linkNamesProduct('${x.title} ${x.mpn}', w)) {
-      x = Offer(watchId: 0, url: url, finalUrl: x.finalUrl, domain: x.domain, shopName: x.shopName, title: x.title, status: 'mismatch', error: 'mismatch');
+    if (w.gtin.isEmpty &&
+        w.model.isEmpty &&
+        r.matched >= 0 &&
+        !linkNamesProduct('${x.title} ${x.mpn}', w)) {
+      x = Offer(
+        watchId: 0,
+        url: url,
+        finalUrl: x.finalUrl,
+        domain: x.domain,
+        shopName: x.shopName,
+        title: x.title,
+        status: 'mismatch',
+        error: 'mismatch',
+      );
     }
     String status, reason = '';
     switch (x.status) {
@@ -665,7 +885,9 @@ final class ShopFinder {
       url: url,
       finalUrl: x.finalUrl,
       domain: x.domain,
-      shop: shop.isNotEmpty ? shop : (x.shopName.isEmpty ? x.domain : x.shopName),
+      shop: shop.isNotEmpty
+          ? shop
+          : (x.shopName.isEmpty ? x.domain : x.shopName),
       status: status,
       reason: reason,
       title: x.title,
@@ -685,15 +907,31 @@ final class ShopFinder {
   /// Find shops for a stored watch: searches ([find]), then adds the confirmed pages (cheapest
   /// first, up to the seller limit) with the note "N shops found automatically", and keeps the
   /// result (the window's view, the CLI). Throws [StoreError] not_found.
-  Future<ShopFindResult> findAndAdd(int watchId, {String trigger = 'manual', Duration? cap, bool useAi = true}) async {
+  Future<ShopFindResult> findAndAdd(
+    int watchId, {
+    String trigger = 'manual',
+    Duration? cap,
+    bool useAi = true,
+  }) async {
     final w = store.watch(watchId);
     if (w == null) throw StoreError('not_found', 'watch $watchId');
-    final searchId = store.startShopSearch(watchId, trigger: trigger, at: _clock());
+    final searchId = store.startShopSearch(
+      watchId,
+      trigger: trigger,
+      at: _clock(),
+    );
     ShopFindResult r;
     try {
       r = await find(w, trigger: trigger, cap: cap, useAi: useAi);
     } on Object {
-      if (store.watch(watchId) != null) store.finishShopSearch(searchId, status: 'failed', added: 0, result: const {}, at: _clock());
+      if (store.watch(watchId) != null)
+        store.finishShopSearch(
+          searchId,
+          status: 'failed',
+          added: 0,
+          result: const {},
+          at: _clock(),
+        );
       rethrow;
     }
     r.searchId = searchId;
@@ -708,23 +946,53 @@ final class ShopFinder {
         r.status = 'stale';
         return const <String>[];
       }
-      return store.addFoundPages(watchId, pagesToAdd(r.confirmed, existing: now.seedUrls, offers: store.offers(watchId)), at: _clock());
+      return store.addFoundPages(
+        watchId,
+        pagesToAdd(
+          [
+            for (final p in r.confirmed)
+              if (!store.wasRemoved(watchId, p.url) &&
+                  (p.finalUrl.isEmpty ||
+                      !store.wasRemoved(watchId, p.finalUrl)))
+                p,
+          ],
+          existing: now.seedUrls,
+          offers: store.offers(watchId),
+        ),
+        at: _clock(),
+      );
     });
     for (final p in r.pages) {
       if (added.contains(p.url)) p.added = true;
     }
     r.added = added.length;
-    store.finishShopSearch(searchId, status: r.status, added: r.added, result: r.toJson(), at: _clock());
+    store.finishShopSearch(
+      searchId,
+      status: r.status,
+      added: r.added,
+      result: r.toJson(),
+      at: _clock(),
+    );
     return r;
   }
 
   /// What a search of [w] depends on: its product (title, GTIN, model, variant, condition), area
   /// and vendor list (with its mode and, in "only" mode, its shops).
   String searchKey(Watch w) {
-    final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+    final list = w.vendorListId == null
+        ? null
+        : store.vendorList(w.vendorListId!);
     return [
-      w.title, w.gtin, w.model, w.variant, w.condition, w.areaId, w.vendorListId, list?.mode,
-      if (list?.mode == 'only') ([for (final v in list!.vendors) ...v.domains]..sort()).join(','),
+      w.title,
+      w.gtin,
+      w.model,
+      w.variant,
+      w.condition,
+      w.areaId,
+      w.vendorListId,
+      list?.mode,
+      if (list?.mode == 'only')
+        ([for (final v in list!.vendors) ...v.domains]..sort()).join(','),
     ].join('\u0000');
   }
 
@@ -738,7 +1006,13 @@ final class ShopFinder {
 
   /// "Add" on a page that was offered: it joins the watch's pages (no automatic note).
   bool addPage(int watchId, String url, {int? searchId}) {
-    final added = store.addFoundPages(watchId, [url], at: _clock(), note: false);
+    final added = store.addFoundPages(
+      watchId,
+      [url],
+      at: _clock(),
+      note: false,
+      user: true,
+    );
     if (searchId != null) store.markCandidateAdded(searchId, url);
     return added.isNotEmpty;
   }
@@ -748,13 +1022,20 @@ final class ShopFinder {
 /// marketplace seller), none for a shop the watch already has a page of, none whose address or
 /// final address it already has. [existing]: the watch's pages; [offers]: what its checks found
 /// on them (their final addresses and sellers).
-List<String> pagesToAdd(List<FoundPage> confirmed, {List<String> existing = const [], List<Offer> offers = const []}) {
+List<String> pagesToAdd(
+  List<FoundPage> confirmed, {
+  List<String> existing = const [],
+  List<Offer> offers = const [],
+}) {
   final shops = <String>{};
   final urls = <String>{...existing};
   for (final u in existing) {
     final o = offers.where((o) => o.url == u).firstOrNull;
     if (o != null) {
-      final (d, seller) = shopIdentity(Uri.tryParse(o.finalUrl.isEmpty ? o.url : o.finalUrl)?.host ?? o.domain, o.sellerId);
+      final (d, seller) = shopIdentity(
+        Uri.tryParse(o.finalUrl.isEmpty ? o.url : o.finalUrl)?.host ?? o.domain,
+        o.sellerId,
+      );
       shops.add(shopKey(d, seller));
       if (o.finalUrl.isNotEmpty) urls.add(o.finalUrl);
     } else {
@@ -763,7 +1044,9 @@ List<String> pagesToAdd(List<FoundPage> confirmed, {List<String> existing = cons
   }
   final out = <String>[];
   for (final p in confirmed) {
-    if (urls.contains(p.url) || (p.finalUrl.isNotEmpty && urls.contains(p.finalUrl))) continue;
+    if (urls.contains(p.url) ||
+        (p.finalUrl.isNotEmpty && urls.contains(p.finalUrl)))
+      continue;
     // a marketplace seller is its own shop; a page without a known seller counts as the domain's
     final key = p.shopKeyOf;
     if (shops.contains(key)) continue;

@@ -634,6 +634,24 @@ maximum: a minimum-only duration leaves the maximum unknown.
 
 ## Find shops: a watch without pages looks for them
 
+### Managed product pages
+
+After each check, a page that returns HTTP 404 or 410 (`gone`), shows another
+product (`other_product`), or cannot be read (`failing`) advances its own
+consecutive failure count. A successful check or a readable page with no price resets it.
+On the third failed check the page and its current offer leave the watch in the
+same database transaction; `removed_pages` records its URL, shop, reason and
+time. **Remove from this watch** records `user` in the same history. Find shops
+excludes these addresses, including redirects to them; a user can explicitly
+add one again, which clears its exclusion. The vendor column shows the count
+of automatic removals and the history with browser links. `watches show <id>`
+includes `removed_pages`.
+
+An active watch below its seller limit searches automatically when its last
+shop search is at least seven days old. An empty watch keeps the existing
+24-hour interval. Timer `run --due` and **Check all now** use this rule, so a
+subsequent due search refills spaces up to the limit, one page per shop.
+
 Uwe's note on a screenshot (2026-11-15): "if no product pages are defined then look for them" —
 "or search without [AI]". A watch with no product pages (or **Find shops** pressed) searches the
 shops itself: in their **own search pages** (no AI), and with the shared helper's **web search**
