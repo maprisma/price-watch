@@ -1,0 +1,32 @@
+# Maprisma Price Watch: plan
+
+The five steps of [proposal.md](proposal.md) ("Steps"), each usable on its own. What is built is
+described in [architecture.md](architecture.md).
+
+| # | Step | State |
+|---|---|---|
+| 1 | Family shell, settings, SQLite, URL watches with the JSON-LD preview, areas (EUR + destination, America, Japan; ECB rates), unknowns; vendor lists, parameter sets, pin a vendor, three-part window, appearance | **done** (main, 7be710c; two Codex reviews) |
+| 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`**, not installed, not reviewed by Codex yet |
+| 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | open |
+| 4 | Ask AI search sessions with page verification and Define watch (the list stays) | open |
+| 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
+
+## Step 2 in detail
+
+- [x] systemd user timer (every minute, `Persistent=true`) + oneshot service (`run --due`, idle
+      priority, timeout); installed by `tools/install-local`, enabled only from Settings ›
+      Background checks (`systemctl --user enable --now` / `disable --now`), its state shown
+- [x] `run --due`: runner lock (skip when busy), due selection (interval from the last finished
+      check, inside the period, not paused), overdue once after sleep, batches
+- [x] the window's Check now / Check all now through the same lock and code
+- [x] drops: best alertable price against the previous successful check's, baseline, any / below /
+      percent, unknown required values never alert, alert events with the shop; Snooze vs Pause;
+      Pause all
+- [x] one grouped notification per run, through the bar process with Open / Snooze 1 day, else plain
+- [x] bar icon: SNI tray (KDE, Hyprland) and COSMIC applet; idle, running, new drops, attention, paused
+- [x] window: Runs page, unread drops (sidebar, cards, mark read, the dropped shop), Settings ›
+      Background checks, `--show-watch`
+- [x] 8 languages, tests (core, Rust unit + private-bus, Flutter)
+- [ ] on the real desktops: install, the applet in the COSMIC panel, the tray on KDE and in
+      Maprisma Shell, a real notification through each desktop's server and Maprisma Notifier
+- [ ] Codex review of step 2

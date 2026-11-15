@@ -1,15 +1,19 @@
-# Maprisma Price Watch: architecture (step 1)
+# Maprisma Price Watch: architecture (steps 1 and 2)
 
 Step 1 of [proposal.md](proposal.md): the family shell, settings, SQLite, URL watches with the
 schema.org preview, areas with currencies (ECB rates), vendor lists, named parameter sets, and a
-manual "Check now". Scheduling, drop events, notifications and the bar icon are step 2.
+manual "Check now". Step 2 (section [Step 2](#step-2-background-checks-drops-notifications-bar-icon)
+below): the systemd user timer, batches under the runner lock, drop events, notifications and
+the bar icon. The plan: [plan.md](plan.md).
 
 ```
 flutter_app/                         the window (Flutter, GTK runner)
-packages/maprisma_price_watch_core/  pure Dart: store, fetcher, extractor, FX, checks, CLI
-translations/*.json                  8 languages → core/lib/src/translations_generated.dart
-tools/                               gen-translations, i18n-keys [--check], install-local, procs.sh
-packaging/                           desktop entry, app icon, symbolic icon (currentColor)
+packages/maprisma_price_watch_core/  pure Dart: store, fetcher, extractor, FX, checks, drops, notifications, CLI
+bar/                                 Rust: the tray (KDE, Hyprland) and the COSMIC applet, the notification relay
+translations/*.json                  8 languages → core/lib/src/translations_generated.dart; the bar reads them built in
+tools/                               gen-translations, i18n-keys [--check] (Dart and Rust), install-local, procs.sh
+packaging/                           desktop entry, app icon, symbolic icon; bar/ (applet entry, tray autostart,
+                                     state icons); systemd/ (the user timer and its oneshot service)
 ```
 
 ## Files on disk
@@ -18,12 +22,15 @@ packaging/                           desktop entry, app icon, symbolic icon (cur
 |---|---|
 | Settings (JSON, atomic, unknown keys kept, broken values → defaults) | `~/.config/maprisma-price-watch/settings.json` |
 | Watches, offers, samples, runs, alert events, areas, vendor lists, parameter sets, FX rates, page cache, robots.txt cache | `~/.local/state/maprisma-price-watch/watch.db` (SQLite, 0600 in a 0700 folder) |
-| Runner lock (one checking run at a time; `flock`) | `~/.local/state/maprisma-price-watch/runner.lock` |
+| Runner lock (one checking run at a time; `flock`; the holder's pid inside while held) | `~/.local/state/maprisma-price-watch/runner.lock` |
+| The timer (installed by tools/install-local, enabled from Settings) | `~/.config/systemd/user/maprisma-price-watch.{timer,service}` |
+| Bar icon | `~/.local/bin/maprisma-price-watch-{tray,applet}`, `~/.config/autostart/io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray.desktop`, `~/.local/share/applications/io.github.ubruckhaus.CosmicMaprismaPriceWatch.desktop` |
 | F12 screenshots (+ note) | `~/Pictures/Maprisma Price Watch/` |
 
 Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `screenshot_key`,
 `sidebar_collapsed`, `vendors_collapsed`, `watch_column_width` (260–900), `politeness_seconds` (2–60, default 5),
-`background_checks` (placeholder, step 2), `window_size`, `window_position`.
+`background_checks` (the timer should run; set with it), `checks_paused` (Pause all: `run --due`
+does nothing), `window_size`, `window_position`.
 
 ## Core (`packages/maprisma_price_watch_core`)
 
@@ -125,8 +132,144 @@ the GTK runner (`linux/`, single instance `com.maprisma.PriceWatch`, `--toggle`,
   catalogs, every language draws, German without "Sie"), plus Mail's window size/style/place,
   fonts and runner tests. `MAPRISMA_SHOTS=<dir>` makes `screenshot_test.dart` save pictures.
 
-## Step 2 hooks already in place
+## Step 2: background checks, drops, notifications, bar icon
 
-`runs`, `alert_events`, the `eligible` flag on samples, `DropRule`, `snoozed_until`, `notify`,
-`last_check_at`/`nextCheck()`, the runner lock, `background_checks` in the settings, and the
-`busy` close behaviour of the runner.
+### Batches under one lock
+
+Every check is part of a **batch** (schema version 3: `batches`, `runs.batch_id`, `errors`,
+`blocked`): a timer tick, Check all now (window or bar menu), or Check now on one watch.
+`PriceWatchCore.runWatches(pick)` takes the runner lock first (busy: nothing written, status
+`busy`), then asks `pick` which watches to check (so two runs never check the same due watch),
+checks them one after the other and closes the batch with its totals. `check(id)`, `checkAll()`
+and `runDue()` are all `runWatches`; the window, the CLI and the timer share this code. A tick with
+nothing due writes nothing.
+
+The lock holder writes its pid into `runner.lock` (emptied on release); `RunnerLock.holder()` (and
+the bar's `lock.rs`) read that pid and look for its exclusive flock in `/proc/locks`, so "a run is
+going on" is known without ever taking the lock.
+
+### Due (`schedule.dart`)
+
+`isDue`: not paused, has product pages, inside its period (from local midnight to the end of the
+last day), and `last_check_at + interval ≤ now + 45 s` (the tick fires on the minute; without the
+grace each check would slip up to a minute per interval). Never-checked watches are due at once.
+After sleep (`Persistent=true` fires the missed tick at resume) an overdue watch is checked
+**once**; its next check counts from that one, missed intervals are never replayed. Most overdue
+first. `nextDue` gives the window's "Next check".
+
+Times are stored in UTC with a `Z` from step 2 on (step 1's local times without an offset are still
+read) and read back as local times: a change of time zone never moves a stored moment. Periods are
+local dates. A daily interval is 24 h, so it moves by an hour across a DST change.
+
+### Drops (`drops.dart`)
+
+- A sample is **alertable** when it is counted for the best price and nothing the watch asks for
+  is unknown: delivery days (when the watch has a maximum), payment (when it names methods), the
+  exact variant (an AggregateOffer's lowPrice). Unknown *shipping* alone doesn't stop it (the
+  compared price is item + known shipping, the same way at every check). With unknown handling
+  `accept` unknowns count as fine; `exclude` already leaves the offer out.
+- After a successful check (ok or partial) its best alertable price is compared with the best
+  alertable price of the newest earlier successful run of the watch that had one (a failed check
+  or one without an alertable offer is skipped; the first one is the **baseline**; another
+  currency, e.g. after changing the area, starts a new baseline). No hidden minimum, no all-time
+  anchor: a fall after a rebound counts.
+- Rules: `any` (lower), `below` (lower and ≤ the target), `percent` (at least N % lower).
+- A drop is an `alert_events` row: watch, run, batch, old → new, currency, the offer, its shop and
+  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off:
+  kept and shown, never notified), `notified`.
+- **Snooze** = `snoozed_until` (alerts muted, checks go on). **Pause** = the watch's `paused` (no
+  checks). **Pause all** = the `checks_paused` setting (the timer's `run --due` does nothing; asked
+  checks still run).
+
+### Notifications (`notify.dart`)
+
+After `run` (timer or the bar's Check all now) the batch's drops that are neither muted nor
+notified become **one** notification: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
+body "Before: €289.00"; several → "3 products dropped in price" and the top three by percent, then
+"and N more". App name "Maprisma Price Watch", icon and `desktop-entry` hint
+`com.maprisma.PriceWatch`, category `x-maprisma.price-drop`. Sent with `gdbus call` (GLib, argv
+only, the JSON as a GVariant string literal):
+
+1. to `com.maprisma.PriceWatch.Tray` `Notify(s) → u` — the bar process (tray or applet) shows it
+   with the actions `default`/`open` (Open) and `snooze` (Snooze 1 day) and, being alive, receives
+   `ActionInvoked`: Open → `maprisma-price-watch --show-watch <id>` (the window's single instance
+   selects that watch), Snooze → `maprisma-price-watch-core snooze <ids> --for 1d`; each notification
+   acts once, `NotificationClosed` forgets it;
+2. else straight to `org.freedesktop.Notifications` without actions (a oneshot run can't hear a
+   click). Maprisma Notifier receives both when it owns the name.
+
+The window's own Check now / Check all now don't notify (the window shows the drops).
+
+### The timer (`background.dart`, packaging/systemd)
+
+`maprisma-price-watch.timer`: `OnCalendar=minutely`, `AccuracySec=5s`, `Persistent=true`,
+`WantedBy=timers.target`. `maprisma-price-watch.service`: oneshot, `ExecStart=<core> run --due
+--trigger timer`, `Nice=10`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=batch`,
+`TimeoutStartSec=20min` (no network-online wait: the fetcher bounds each request). Only in
+`~/.config/systemd/user`; install-local installs and reloads them and re-enables the timer when
+`background_checks` is on. `BackgroundControl` runs `systemctl --user enable --now / disable --now /
+show --timestamp=unix` (the program can be replaced: tests, `MAPRISMA_PRICE_WATCH_SYSTEMCTL`);
+states on · off · not_installed · unavailable.
+
+### CLI (step 2)
+
+```
+maprisma-price-watch-core run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+maprisma-price-watch-core status          # what the bar icon shows (JSON, ~5 ms)
+maprisma-price-watch-core background on | off | status
+maprisma-price-watch-core alerts list [--unread] [--watch <id>] | read [--watch <id>]
+maprisma-price-watch-core snooze <watch-id>… [--for 1d|6h|<minutes>|off]
+maprisma-price-watch-core pause-all on | off
+```
+
+`status`: `running` (lock holder), `unread`, `attention` (active watches with a page that failed or
+was blocked at their last check), `paused`, `background`, `watches` (active), `last_batch`,
+`next_due`.
+
+### Bar icon (`bar/`, Rust, zbus 5 + libcosmic)
+
+| Part | Does |
+|---|---|
+| `state.rs` | `Status` from the core's `status`; `look()`: running › new drops › paused › attention › idle; one symbolic icon each (`io.github.ubruckhaus.CosmicMaprismaPriceWatch{,-running-active,-drops,-paused,-attention}-symbolic`, currentColor + ColorScheme-Text, the running one ColorScheme-Highlight); tooltip lines. `Poller`: the lock every 3 s (cheap), `status` only when watch.db, its WAL or settings.json changed, or once a minute. |
+| `relay.rs` | `com.maprisma.PriceWatch.Tray` (see Notifications). |
+| `programs.rs` | The window and the core next to the bar program, else ~/.local/bin, else PATH; argv only. |
+| `i18n.rs` | translations/*.json built in; the language from settings.json. |
+| `tray/main.rs` | SNI + dbusmenu (as maprisma-dictation's tray): left click `maprisma-price-watch --toggle`, middle click Check all now; menu Open Price Watch, Check all now (off while a run goes on), Pause all checks / Resume checks, Settings… (`--page settings`), Quit tray. `NeedsAttention` while drops are unread. One per session (`io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray`, DoNotQueue). Autostart `OnlyShowIn=KDE;Hyprland;`. |
+| `applet/main.rs` | COSMIC panel applet, minimal: the state icon (accent while running, the unread count beside it), click = `--toggle`, tooltip = the state. It also serves the relay. |
+
+### Window (step 2)
+
+- Sidebar: **Runs** page (batches: time, trigger, watches, drops, pages failed/blocked; a batch
+  opens to its watches, a watch opens on the Watches page); the Watches entry shows "N new"
+  (a dot on the rail).
+- Watch card: "New drop"/"N new drops", "Dropped €999.00 → €949.00 at <shop>", a ✓✓ button marks
+  them read. Vendor card: the shop of the newest unread drop is outlined and says "Dropped from …".
+- Settings › **Background checks**: Check while the window is closed (the timer through
+  systemctl; disabled with the reason when not installed or systemd can't be asked), Pause all
+  checks, Last run, Next check, Bar icon (how to add it per desktop).
+- `--show-watch <id>`, `--page settings|runs|…` at start or from a second start (the runner's
+  "open").
+- Every 3 s `PRAGMA data_version`: when another process (timer, tray, CLI) committed, the lists are
+  read again.
+
+### Tests (step 2)
+
+- Core `test/step2_test.dart`: due (interval, grace, paused, period edges, no pages, ordering,
+  next due), sleep (one check, no replay), UTC storage and the same due instant under
+  TZ=Asia/Tokyo/America/New_York/UTC (the CLI in a subprocess), drop rules and baseline, rebound,
+  failed checks skipped, percent/below, unknown required values, currency change, snooze vs pause,
+  alerts off, lock skip (nothing written) and the holder from /proc/locks, batches with errors and
+  blocked pages, notification texts (one, grouped, German), tray-then-plain sending with a fake
+  `gdbus`, GVariant quoting, CLI run/status/alerts/snooze/pause-all, background on/off with a fake
+  systemctl (`--user` only), missing/failing systemctl.
+- Rust unit tests: languages, /proc/locks (also a real flock), paths, programs and commands, status
+  parsing, icon priority, tooltip (English, German), the poller, payloads, buttons → commands, tray
+  menu (labels, enabled, events, dbusmenu layout).
+- Rust bus tests on a private bus (`dbus-run-session -- cargo test --no-default-features --test
+  relay_bus --test tray_bus -- --ignored`): the relay with a fake notification server and
+  `gdbus` as the core calls it (buttons, act once, others' ids ignored, closed forgotten, bad
+  payload refused); the real tray program with a fake StatusNotifierWatcher and a fake window/core
+  in a temporary home (registration, icon from status, click/menu commands, notification + Snooze).
+- Flutter `test/step2_window_test.dart`: unread on sidebar/card/rail, dropped shop, mark read; Runs;
+  Check all now is one batch; Background checks with a fake systemctl (on/off, state, next check,
+  Pause all, not installed); `--show-watch`/`--page`; reload after another connection wrote.
