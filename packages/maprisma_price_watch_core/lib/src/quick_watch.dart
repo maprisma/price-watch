@@ -1,0 +1,727 @@
+/// Quick watch: one prompt ("What would you like to watch?") becomes a watch. The input is read
+/// locally first (quick_prompt.dart); then
+///
+/// - a **product page's address**: the page is read (as the user asked, like Preview) and the
+///   watch is made at once — the user named the product exactly — with the page's offer as its
+///   first check; Find shops then looks for more shops in the background (the page's identity);
+/// - an **EAN/GTIN**: the watch is made at once; Find shops (and the AI's web search when it is
+///   allowed) fills in shops and the product's name;
+/// - a **product's name**: Find shops (no AI) and Ask AI's search (only with web search allowed)
+///   run together; what the pages confirm becomes one **Ready** product (or 2–5 to choose from
+///   when several models or variants were found), made into a watch by the user's Enter/click;
+/// - a **wish**: Ask AI's search; its products ranked, each with Watch.
+///
+/// The parameters: the default parameter set (copied into the watch), then the prompt's words.
+/// The AI only proposes; prices come only from pages the app read itself; a watch is made only
+/// by the user (for an address or an EAN their own Enter on their exact input counts).
+library;
+
+import 'dart:async';
+
+import 'domains.dart';
+import 'drops.dart';
+import 'i18n.dart';
+import 'models.dart';
+import 'quick_prompt.dart';
+import 'search.dart';
+import 'search_service.dart';
+import 'search_store.dart';
+import 'service.dart';
+import 'shop_finder.dart';
+import 'store.dart';
+
+/// One product page of a [QuickCandidate], as the app read it.
+final class QuickPage {
+  QuickPage({required this.url, required this.status, required this.offer, this.reason = '', this.source = 'shop', this.shop = ''});
+  final String url;
+
+  /// confirmed (the page names the product exactly and its price) · possible (it may be
+  /// another variant: GTIN differs, the variant isn't named, only the title matches, no price)
+  /// · link (a link-only shop, never read).
+  final String status;
+  final String reason;
+
+  /// shop (Find shops: the shop's own search) · ai (Ask AI's web search) · page (the address the
+  /// user gave)
+  final String source;
+  final String shop;
+  final Offer offer;
+
+  bool get confirmed => status == 'confirmed';
+  bool get possible => status == 'possible';
+  String get shopName => shop.isNotEmpty ? shop : (offer.shopName.isNotEmpty ? offer.shopName : offer.domain);
+
+  /// The shop it belongs to (registrable domain, a marketplace seller apart).
+  String get shopKeyOf {
+    final host = Uri.tryParse(offer.finalUrl.isEmpty ? url : offer.finalUrl)?.host ?? offer.domain;
+    final (d, seller) = shopIdentity(host.isEmpty ? offer.domain : host, offer.sellerId);
+    return shopKey(d, seller);
+  }
+
+  Map<String, Object?> toJson() => {'url': url, 'status': status, 'reason': reason, 'source': source, 'shop': shopName, 'offer': offer.toJson()};
+}
+
+/// One product a watch can be made from.
+final class QuickCandidate {
+  QuickCandidate({required this.title, this.brand = '', this.model = '', this.variant = '', this.gtin = '', this.condition = 'new', List<QuickPage>? pages, this.productId, this.searchTerms = const [], this.watchId})
+    : pages = pages ?? [];
+  String title, brand, model, variant, gtin, condition;
+  final List<QuickPage> pages;
+
+  /// Ask AI's product it comes from (its session row shows "Watching" once watched).
+  int? productId;
+  final List<String> searchTerms;
+
+  /// The watch made from it (null: none yet).
+  int? watchId;
+
+  /// The confirmed pages, one per shop (its cheapest), cheapest first.
+  List<QuickPage> get confirmed {
+    final all = [for (final p in pages) if (p.confirmed && p.offer.comparedMinor != null) p]..sort((a, b) => a.offer.comparedMinor!.compareTo(b.offer.comparedMinor!));
+    final shops = <String>{};
+    return [for (final p in all) if (shops.add(p.shopKeyOf)) p];
+  }
+
+  List<QuickPage> get possible => [for (final p in pages) if (p.possible) p];
+  List<QuickPage> get links => [for (final p in pages) if (p.status == 'link') p];
+
+  /// The cheapest confirmed page that delivers to the area and isn't out of stock.
+  QuickPage? get best {
+    for (final p in confirmed) {
+      if (p.offer.ships == false || p.offer.availability == 'out_of_stock' || p.offer.availability == 'discontinued') continue;
+      return p;
+    }
+    return null;
+  }
+
+  /// The cheapest confirmed page, also when it is out of stock or doesn't deliver here.
+  QuickPage? get cheapest => confirmed.firstOrNull;
+
+  String get image => [for (final p in [...confirmed, ...pages]) if (p.offer.image.startsWith('https://')) p.offer.image].firstOrNull ?? '';
+
+  Map<String, Object?> toJson() => {
+    'title': title,
+    'brand': brand,
+    'model': model,
+    'variant': variant,
+    'gtin': gtin,
+    'condition': condition,
+    'image': image,
+    'best': best == null ? null : {'minor': best!.offer.comparedMinor, 'currency': best!.offer.comparedCurrency, 'shop': best!.shopName, 'url': best!.url},
+    'shops': confirmed.length,
+    'pages': [for (final p in pages) p.toJson()],
+    'search_terms': searchTerms,
+    'product_id': productId,
+    'watch_id': watchId,
+  };
+}
+
+/// What a prompt led to.
+final class QuickResult {
+  QuickResult({required this.input, required this.draft, required this.made, required this.area, this.areaNew = false, this.set});
+  final QuickInput input;
+
+  /// The parameters: the set's with the prompt's over them (no product yet).
+  final Watch draft;
+
+  /// The fields the prompt set.
+  final List<String> made;
+
+  /// The area the watch goes to (id 0: a single-country area to make with the watch).
+  final Area area;
+  final bool areaNew;
+  final ParamSet? set;
+
+  /// Whether the prompt's value of [field] differs from the parameter set's (its chip has ×).
+  bool differs(String field) {
+    final s = set;
+    if (s == null || !made.contains(field)) return false;
+    return !sameQuickValue(quickValues(s.applyTo(Watch(title: draft.title, areaId: s.areaId)))[field], quickValues(draft)[field]);
+  }
+
+  /// running · done · failed · cancelled
+  String status = 'running';
+
+  /// Why it failed or what to know ('' none): not_https, bad_url, link_only, bad_gtin, no_helper …
+  String message = '';
+
+  /// ready (one product) · choices (2–5 products, one to pick) · wish (ranked products) · created
+  /// (an address or an EAN: the watch was made at once) · none
+  String view = 'none';
+
+  /// The AI's part: '' (it took part) · off (web search not allowed) · no_helper · no_web ·
+  /// failed · cancelled · not_needed (an address)
+  String aiReason = '';
+  String aiMessage = '';
+  int? sessionId;
+  ShopFindResult? find;
+  final candidates = <QuickCandidate>[];
+
+  /// Browser searches when nothing could be read (the shops', DuckDuckGo).
+  final browserLinks = <({String name, String url})>[];
+
+  /// The watch made at once (an address, an EAN).
+  int? createdWatchId;
+
+  /// A wish's "under N": no target by itself; a chip offers it ("Set target ≤ N").
+  int? get suggestedTarget => input.kind == QuickKind.wish ? input.params.underMinor : null;
+
+  QuickCandidate? get ready => view == 'ready' || view == 'created' ? candidates.firstOrNull : null;
+
+  Map<String, Object?> toJson() => {
+    'input': input.toJson(),
+    'status': status,
+    'message': message,
+    'view': view,
+    'area': {'id': area.id, 'name': area.name, 'countries': area.countries, 'currency': area.currency, 'new': areaNew},
+    'parameters': {for (final f in quickFields) f: quickValues(draft)[f]},
+    'from_prompt': made,
+    'suggested_target': suggestedTarget,
+    'ai': {'reason': aiReason, 'message': aiMessage, 'session_id': sessionId},
+    'candidates': [for (final c in candidates) c.toJson()],
+    'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
+    'created_watch_id': createdWatchId,
+    if (find != null) 'find': {'status': find!.status, 'shops': [for (final s in find!.shops) s.toJson()], 'queries': find!.queries},
+  };
+}
+
+/// The running prompt: what it does now.
+final class QuickJob {
+  QuickJob(this.input);
+  final QuickInput input;
+
+  /// reading (the page) · searching (Find shops and/or the AI) · creating · done
+  String phase = 'reading';
+  bool cancelled = false;
+}
+
+String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+
+final class QuickWatch {
+  QuickWatch({required this.store, required this.core, this.finder, this.search, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
+  final PriceStore store;
+  final PriceWatchCore core;
+  final ShopFinder? finder;
+  final PriceSearch? search;
+  final DateTime Function() _clock;
+
+  /// Something changed (the window redraws).
+  void Function()? onChange;
+  void _changed() => onChange?.call();
+
+  QuickJob? _job;
+  QuickJob? get job => _job;
+
+  /// Find shops after an address or an EAN made a watch, by watch (tests await it).
+  final background = <int, Future<void>>{};
+
+  /// The input as the app reads it (no AI, no network).
+  QuickInput read(String prompt) {
+    final set = store.defaultParamSet();
+    return classifyPrompt(prompt, now: _clock(), currency: store.area(set.areaId)?.currency ?? 'EUR');
+  }
+
+  /// The area a prompt's country names: the EU's area for Europe, else an area of exactly that
+  /// country (never a wider one: "in Austria" must not count shops that only deliver to Germany),
+  /// made when there is none (id 0 until the watch is saved).
+  (Area, bool) areaForCountry(String code) {
+    final areas = store.areas();
+    if (code == 'EU') return (areaFor('EU', areas) ?? areas.first, false);
+    final exact = areas.where((a) => a.countries.length == 1 && a.countries.first == code).firstOrNull;
+    if (exact != null) return (exact, false);
+    final known = quickCountries[code];
+    return (Area(name: known?.$1 ?? code, countries: [code], currency: known?.$2 ?? 'EUR'), true);
+  }
+
+  void cancel() {
+    final j = _job;
+    if (j == null) return;
+    j.cancelled = true;
+    finder?.cancel();
+    search?.cancel();
+    _changed();
+  }
+
+  /// Reads [prompt] and does what it asks (see the library's comment). An address or an EAN is
+  /// made into a watch here (unless [create] is false); everything else waits for [createWatch].
+  Future<QuickResult> run(String prompt, {bool create = true}) async {
+    if (_job != null) throw StateError('busy');
+    final input = read(prompt);
+    final job = _job = QuickJob(input);
+    final set = store.defaultParamSet();
+    final (area, areaNew) = input.params.country == null ? (store.area(set.areaId) ?? store.areas().first, false) : areaForCountry(input.params.country!);
+    final (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, input.params, area: input.params.country == null ? null : area, now: _clock());
+    final r = QuickResult(input: input, draft: draft, made: made, area: area, areaNew: areaNew, set: set);
+    _changed();
+    try {
+      switch (input.kind) {
+        case QuickKind.url:
+          await _url(r, job, create: create);
+        case QuickKind.gtin:
+          r.aiReason = 'not_needed';
+          final c = QuickCandidate(title: input.rest.isEmpty ? trf('EAN {0}', [input.gtin]) : input.rest, gtin: input.gtin, condition: draft.condition);
+          r.candidates.add(c);
+          r.view = 'created';
+          if (create) {
+            job.phase = 'creating';
+            _changed();
+            final id = await createWatch(r, c, titlePending: input.rest.isEmpty);
+            r.createdWatchId = id;
+          }
+        case QuickKind.name:
+          if (input.badGtin.isNotEmpty) {
+            r
+              ..message = 'bad_gtin'
+              ..status = 'failed';
+            return r;
+          }
+          job.phase = 'searching';
+          _changed();
+          await _name(r, job);
+        case QuickKind.wish:
+          job.phase = 'searching';
+          _changed();
+          await _wish(r, job);
+      }
+      if (r.status == 'running') r.status = job.cancelled ? 'cancelled' : 'done';
+    } finally {
+      job.phase = 'done';
+      if (identical(_job, job)) _job = null;
+      _changed();
+    }
+    return r;
+  }
+
+  Future<void> _url(QuickResult r, QuickJob job, {required bool create}) async {
+    final input = r.input;
+    r.aiReason = 'not_needed';
+    if (input.urlReject != null) {
+      r
+        ..status = 'failed'
+        ..message = input.urlReject!;
+      return;
+    }
+    final fx = await core.rates();
+    // read as the user asked (like Preview): robots.txt is not consulted for this one page; the
+    // watch's own checks honour it later
+    final read = await core.readProductPage(input.url, identities: [Watch(title: '', areaId: r.area.id, condition: r.draft.condition)], area: r.area, fx: fx, automated: false);
+    final o = read.offer;
+    if (o.status == 'link_only') {
+      r
+        ..status = 'failed'
+        ..message = 'link_only';
+      return;
+    }
+    final gtin = cleanGtin(o.gtin);
+    final found = o.title.isNotEmpty && (o.status == 'ok' || o.status == 'no_price' || o.error == 'no_rate');
+    final c = QuickCandidate(
+      title: found ? clipTitle(o.title) : (input.rest.isNotEmpty ? input.rest : (Uri.tryParse(input.url)?.host ?? input.url)),
+      brand: o.brand,
+      gtin: gtin,
+      // a page without a GTIN: its MPN keeps other shops' pages to the same product
+      model: gtin.isEmpty ? o.mpn : '',
+      condition: r.draft.condition,
+      pages: [QuickPage(url: input.url, status: o.status == 'ok' ? 'confirmed' : 'possible', reason: o.status == 'ok' ? '' : (o.error.isEmpty ? o.status : o.error), offer: o, source: 'page')],
+    );
+    r.candidates.add(c);
+    if (!found) {
+      // nothing could be read: the card says so, Watch anyway keeps looking
+      r
+        ..view = 'ready'
+        ..message = o.error.isEmpty ? o.status : o.error;
+      return;
+    }
+    r.view = 'created';
+    if (create && !job.cancelled) {
+      job.phase = 'creating';
+      _changed();
+      r.createdWatchId = await createWatch(r, c, include: {input.url});
+    }
+  }
+
+  Future<void> _name(QuickResult r, QuickJob job) async {
+    final input = r.input;
+    final local = QuickCandidate(title: input.rest, brand: input.brand, model: input.model, condition: r.draft.condition);
+    final f = finder;
+    final s = search;
+    final probe = r.draft.copyWith(title: input.rest, model: input.model);
+    Future<ShopFindResult?> shops() async {
+      if (f == null || f.job != null) return null;
+      try {
+        return await f.find(probe, trigger: 'quick', useAi: false, inArea: r.area);
+      } on StateError {
+        return null;
+      }
+    }
+
+    Future<SearchSession?> ai() async {
+      if (s == null) {
+        r.aiReason = 'no_helper';
+        return null;
+      }
+      if (!s.webSearchAllowed) {
+        // a name needs pages: without web search the helper could only suggest it back
+        r.aiReason = 'off';
+        return null;
+      }
+      try {
+        final c = SearchConstraints(category: clipTitle(input.rest), areaId: r.area.id, areaName: r.area.name, countries: r.area.countries, currency: r.area.currency, condition: r.draft.condition, vendorListId: r.draft.vendorListId);
+        final session = await s.search(input.rest, c, onSession: (id) => r.sessionId = id);
+        if (session.status == 'failed') {
+          r
+            ..aiReason = 'failed'
+            ..aiMessage = session.error;
+        } else if (session.status == 'cancelled') {
+          r.aiReason = 'cancelled';
+        } else if (session.mode != 'web') {
+          r.aiReason = 'no_web';
+        }
+        return session;
+      } on SearchUnavailable catch (e) {
+        r
+          ..aiReason = 'no_helper'
+          ..aiMessage = e.message;
+        return null;
+      }
+    }
+
+    final results = await Future.wait<Object?>([shops(), ai()]);
+    final find = results[0] as ShopFindResult?;
+    final session = results[1] as SearchSession?;
+    r.find = find;
+    if (find != null) {
+      for (final p in find.pages) {
+        if (p.offer == null || !(p.confirmed || p.offered)) continue;
+        local.pages.add(QuickPage(url: p.url, status: p.confirmed ? 'confirmed' : 'possible', reason: p.reason, offer: p.offer!, source: p.source, shop: p.shop));
+      }
+      r.browserLinks.addAll(find.browserLinks);
+    }
+    // the AI's products: one that is the named product joins it, the others stay apart
+    final others = <QuickCandidate>[];
+    for (final p in session?.sorted ?? const <SearchProduct>[]) {
+      final c = _fromProduct(p);
+      if (_same(local, c)) {
+        local.pages.addAll(c.pages);
+        local.productId ??= c.productId;
+      } else {
+        others.add(c);
+      }
+    }
+    // the named product's confirmed pages may show different GTINs: different variants to pick
+    final groups = _byGtin(local);
+    final withPrice = [for (final o in others) if (o.best != null) o];
+    if (groups.length >= 2) {
+      r.candidates.addAll([...groups, ...withPrice].take(5));
+      r.view = 'choices';
+    } else if (groups.length == 1) {
+      r.candidates
+        ..add(groups.first)
+        ..addAll(withPrice.take(4));
+      r.view = 'ready';
+    } else if (withPrice.length >= 2) {
+      r.candidates.addAll(withPrice.take(5));
+      r.view = 'choices';
+    } else if (withPrice.length == 1) {
+      r.candidates.add(withPrice.first);
+      r.view = 'ready';
+    } else {
+      // nothing confirmed: the named product with what may be it ("check the variant")
+      r.candidates.add(local);
+      r.view = 'ready';
+    }
+    if (r.browserLinks.isEmpty) r.browserLinks.add((name: 'DuckDuckGo', url: browserSearchUrl(input.rest)));
+  }
+
+  Future<void> _wish(QuickResult r, QuickJob job) async {
+    final s = search;
+    if (s == null) {
+      r
+        ..aiReason = 'no_helper'
+        ..view = 'wish';
+      r.browserLinks.add((name: 'DuckDuckGo', url: browserSearchUrl(r.input.rest)));
+      return;
+    }
+    var c = readRequest(r.input.prompt, area: r.area, areas: store.areas(), vendorListId: r.draft.vendorListId);
+    // the prompt's own country (a single-country area) wins over step 4's wider reading
+    c = SearchConstraints(
+      category: c.category,
+      budgetKind: c.budgetKind,
+      budgetMinor: c.budgetMinor,
+      budgetMaxMinor: c.budgetMaxMinor,
+      budgetCurrency: c.budgetCurrency,
+      areaId: r.area.id,
+      areaName: r.area.name,
+      countries: r.area.countries,
+      currency: r.area.currency,
+      condition: c.condition,
+      vendorListId: c.vendorListId,
+    );
+    try {
+      final session = await s.search(r.input.prompt, c, onSession: (id) => r.sessionId = id);
+      if (session.status == 'failed') {
+        r
+          ..aiReason = 'failed'
+          ..aiMessage = session.error;
+      } else if (session.status == 'cancelled') {
+        r.aiReason = 'cancelled';
+      } else if (session.mode != 'web') {
+        r.aiReason = s.webSearchAllowed ? 'no_web' : 'off';
+      }
+      r.candidates.addAll([for (final p in session.sorted) _fromProduct(p)]);
+    } on SearchUnavailable catch (e) {
+      r
+        ..aiReason = 'no_helper'
+        ..aiMessage = e.message;
+      r.browserLinks.add((name: 'DuckDuckGo', url: browserSearchUrl(r.input.rest)));
+    }
+    r.view = 'wish';
+  }
+
+  /// A session's product as a candidate: checked offers confirmed, not confirmed ones possible.
+  QuickCandidate _fromProduct(SearchProduct p) => QuickCandidate(
+    title: p.title,
+    brand: p.brand,
+    model: p.model,
+    variant: p.variant,
+    gtin: p.gtin,
+    condition: p.condition,
+    productId: p.id,
+    watchId: p.watchId,
+    searchTerms: p.searchTerms,
+    pages: [
+      for (final o in p.offers)
+        if (o.checked)
+          QuickPage(url: o.url, status: 'confirmed', offer: o.asOffer(), source: o.source == 'user' ? 'user' : 'ai', shop: o.displayShop)
+        else if (o.status == 'not_confirmed')
+          QuickPage(url: o.url, status: 'possible', reason: o.error, offer: o.asOffer(), source: 'ai', shop: o.displayShop)
+        else if (o.linkOnly)
+          QuickPage(url: o.url, status: 'link', offer: o.asOffer(), source: 'ai', shop: o.displayShop),
+    ],
+  );
+
+  /// Whether the AI's [c] is the product the user named ([local]).
+  bool _same(QuickCandidate local, QuickCandidate c) {
+    final mine = _norm('${local.brand}${local.model}').isNotEmpty && local.model.isNotEmpty ? _norm('${local.brand}${local.model}') : _norm(local.title);
+    if (mine.length < 3) return false;
+    final theirs = [_norm('${c.brand}${c.model}'), _norm(c.title)];
+    if (local.model.isNotEmpty && c.model.isNotEmpty && _norm(c.model) == _norm(local.model)) return true;
+    return theirs.any((t) => t.isNotEmpty && t.contains(mine));
+  }
+
+  /// [c]'s confirmed pages grouped by the GTIN they show (pages without one join the first
+  /// group): one group is one product; several are its variants to choose from.
+  List<QuickCandidate> _byGtin(QuickCandidate c) {
+    final confirmed = [for (final p in c.pages) if (p.confirmed) p];
+    if (confirmed.isEmpty) return const [];
+    final gtins = <String>{for (final p in confirmed) if (cleanGtin(p.offer.gtin).isNotEmpty) cleanGtin(p.offer.gtin)}.toList();
+    if (gtins.length <= 1) {
+      if (gtins.length == 1 && c.gtin.isEmpty) c.gtin = gtins.first;
+      return [c];
+    }
+    final groups = <String, QuickCandidate>{};
+    for (final g in gtins) {
+      final pages = [for (final p in confirmed) if (cleanGtin(p.offer.gtin) == g) p];
+      final title = pages.first.offer.title.isNotEmpty ? clipTitle(pages.first.offer.title) : c.title;
+      groups[g] = QuickCandidate(title: title, brand: c.brand, model: c.model, gtin: g, condition: c.condition, pages: pages, productId: c.productId);
+    }
+    // pages without a GTIN and the possible ones stay with the first (cheapest) group
+    final first = groups.values.toList()..sort((a, b) => (a.best?.offer.comparedMinor ?? 1 << 50).compareTo(b.best?.offer.comparedMinor ?? 1 << 50));
+    first.first.pages.addAll([for (final p in c.pages) if (!p.confirmed || cleanGtin(p.offer.gtin).isEmpty) p]);
+    return first;
+  }
+
+  /// Makes candidate [c] of [r] a watch: the parameters of [r] (the set's, the prompt's), the
+  /// candidate's identity and confirmed pages (one per shop, cheapest first, up to the seller
+  /// limit; [include]: possible ones the user took), the area made when it is new. The pages'
+  /// offers are copied in as the watch's first check (no second fetch). [targetMinor]: the
+  /// wish's "Set target ≤ N". Returns the watch's id.
+  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false}) async {
+    if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
+    var area = r.area;
+    var areaCreated = false;
+    if (area.id == 0) {
+      final again = areaForCountry(area.countries.first);
+      if (again.$1.id != 0) {
+        area = again.$1;
+      } else {
+        area = store.addArea(area);
+        areaCreated = true;
+      }
+    }
+    var made = [...r.made];
+    var w = r.draft.copyWith(
+      title: c.title.isEmpty ? r.input.rest : c.title,
+      gtin: c.gtin,
+      model: c.model,
+      variant: c.variant,
+      condition: r.made.contains('condition') ? r.draft.condition : c.condition,
+      areaId: area.id,
+    );
+    if (targetMinor != null) {
+      w = w.copyWith(dropRule: DropRule.below(targetMinor));
+      if (!made.contains('drop')) made = [...made, 'drop'];
+    }
+    final pages = <QuickPage>[];
+    final shops = <String>{};
+    for (final p in [...c.confirmed, for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p]) {
+      if (pages.length >= w.sellerLimit) break;
+      if (pages.any((x) => x.url == p.url) || !shops.add(p.shopKeyOf)) continue;
+      pages.add(p);
+    }
+    w = w.copyWith(seedUrls: [for (final p in pages) p.url]);
+    final saved = store.transaction(() {
+      final s = store.addWatch(w, now: _clock());
+      final set = r.set;
+      final base = set == null ? null : quickValues(set.applyTo(Watch(title: s.title, areaId: set.areaId)));
+      final values = quickValues(s);
+      store.setWatchQuick(s.id, {
+        'prompt': r.input.prompt,
+        'kind': r.input.kind.name,
+        'set': set == null ? null : {'id': set.id, 'name': set.name},
+        'base': base,
+        'made': {for (final f in made) f: values[f]},
+        'area_created': areaCreated ? area.id : null,
+        'title_pending': titlePending,
+        'session_id': r.sessionId,
+        'created_at': _clock().toUtc().toIso8601String(),
+      });
+      if (c.productId != null && store.hasSearchProduct(c.productId!)) store.setProductWatch(c.productId!, s.id);
+      // the shop search this came from counts as the watch's (Find shops runs again only a day later)
+      final find = r.find;
+      if (find != null) {
+        final id = store.startShopSearch(s.id, trigger: 'quick', at: find.startedAt);
+        store.finishShopSearch(id, status: find.status, added: pages.where((p) => p.source == 'shop').length, result: find.toJson(), at: find.finishedAt ?? _clock());
+      }
+      return s;
+    });
+    c.watchId = saved.id;
+    _changed();
+    // the pages read during the search become the watch's first check, as they are
+    if (pages.isNotEmpty) {
+      await core.check(saved.id, trigger: 'quick', prefetched: {for (final p in pages) p.url: p.offer});
+    }
+    // an address or an EAN: more shops in the background (the page's identity), the name filled in
+    final kind = r.input.kind;
+    if (kind == QuickKind.url || kind == QuickKind.gtin || pages.isEmpty && kind == QuickKind.wish) {
+      background[saved.id] = _findMore(saved.id);
+    }
+    _changed();
+    return saved.id;
+  }
+
+  /// Find shops for a watch just made (under the runner lock), the pages it adds checked with the
+  /// offers it read; an EAN's watch gets the cheapest confirmed page's name.
+  Future<void> _findMore(int watchId) async {
+    try {
+      // the pages of the first check (moments ago) are not read again either
+      final fresh = {for (final o in store.offers(watchId)) if (reusableOffer(o)) o.url: o};
+      final r = await core.findShops(watchId, trigger: 'quick', thenCheck: true, reuse: true, prefetched: fresh);
+      // a cheaper shop found in these first minutes is no price drop: that check is the
+      // baseline with all the shops
+      final runId = r?.check?.runId;
+      if (runId != null) store.db.execute('DELETE FROM alert_events WHERE run_id = ?', [runId]);
+      final q = store.watchQuick(watchId);
+      final w = store.watch(watchId);
+      if (r == null || q == null || w == null) return;
+      if (q['title_pending'] == true) {
+        final named = [for (final p in r.result.confirmed) if (p.title.isNotEmpty) p].firstOrNull;
+        if (named != null) {
+          store.updateWatch(w.copyWith(title: clipTitle(named.title)), now: _clock());
+          store.setWatchQuick(watchId, {...q, 'title_pending': false});
+        }
+      }
+    } on Object {
+      // the watch stays; its first check looks again (once a day)
+    } finally {
+      _changed();
+    }
+  }
+
+  /// Undo: the watch goes with its offers, samples and runs (and an area made for it, when
+  /// nothing else uses it).
+  void undo(int watchId) {
+    final q = store.watchQuick(watchId);
+    if (store.watch(watchId) == null) return;
+    store.removeWatch(watchId);
+    final areaId = q?['area_created'];
+    if (areaId is int && !store.paramSets().any((s) => s.areaId == areaId)) {
+      try {
+        store.removeArea(areaId);
+      } on StoreError {
+        // in use meanwhile: it stays
+      }
+    }
+    _changed();
+  }
+
+  /// A chip's ×: [field] goes back to the parameter set's value the watch started from. The
+  /// newest check's offers are judged again at once (no fetch).
+  Watch? revert(int watchId, String field) {
+    final q = store.watchQuick(watchId);
+    final base = q?['base'];
+    final w = store.watch(watchId);
+    if (q == null || w == null || base is! Map || !base.containsKey(field)) return w;
+    final made = Map<String, Object?>.from(q['made'] is Map ? q['made'] as Map : const {})..remove(field);
+    final saved = store.updateWatch(withQuickValue(w, field, base[field]), now: _clock());
+    store.setWatchQuick(watchId, {...q, 'made': made});
+    store.reassessLatest(saved);
+    _changed();
+    return saved;
+  }
+
+  /// A chip's popover: [field] set to [value] (as [quickValues] writes it); judged again at once.
+  Watch? setField(int watchId, String field, Object? value) {
+    final w = store.watch(watchId);
+    if (w == null) return null;
+    final saved = store.updateWatch(withQuickValue(w, field, value), now: _clock());
+    store.reassessLatest(saved);
+    _changed();
+    return saved;
+  }
+}
+
+/// A page's product name as a watch's title (one line, at most 160 characters).
+String clipTitle(String s) {
+  final t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return t.length <= 160 ? t : t.substring(0, 160).trimRight();
+}
+
+/// One chip of a watch's parameters.
+typedef QuickChip = ({String field, bool fromPrompt, bool removable});
+
+/// The chips of watch [w] ([quick]: its Quick record): the prompt's first (removable when the
+/// value is still the prompt's and differs from the set's), then the others.
+List<QuickChip> quickChips(Watch w, Map<String, Object?>? quick) {
+  final values = quickValues(w);
+  final made = quick?['made'] is Map ? quick!['made'] as Map : const {};
+  final base = quick?['base'] is Map ? quick!['base'] as Map : const {};
+  final prompt = <QuickChip>[], rest = <QuickChip>[];
+  for (final f in quickFields) {
+    final still = made.containsKey(f) && sameQuickValue(made[f], values[f]);
+    if (still) {
+      prompt.add((field: f, fromPrompt: true, removable: base.containsKey(f) && !sameQuickValue(base[f], values[f])));
+    } else if (f != 'condition' || w.condition != 'new') {
+      rest.add((field: f, fromPrompt: false, removable: false));
+    }
+  }
+  return [...prompt, ...rest];
+}
+
+extension QuickStore on PriceStore {
+  /// The newest check's samples of [w] judged again by its parameters as they are now (a chip
+  /// changed the delivery, payment or alert rule): the card's best price follows at once.
+  void reassessLatest(Watch w) => transaction(() {
+    final run = db.select('SELECT MAX(run_id) AS r FROM samples WHERE watch_id = ? AND run_id IS NOT NULL', [w.id]).first['r'] as int?;
+    if (run == null) return;
+    final offers = {for (final o in this.offers(w.id)) o.id: o};
+    for (final s in db.select('SELECT id, offer_id FROM samples WHERE run_id = ? AND watch_id = ?', [run, w.id])) {
+      final o = offers[s['offer_id'] as int];
+      if (o == null) continue;
+      db.execute('UPDATE samples SET eligible = ?, alertable = ? WHERE id = ?', [eligibility(o, w).counted ? 1 : 0, alertable(o, w) ? 1 : 0, s['id']]);
+    }
+  });
+
+  bool hasSearchProduct(int id) => db.select('SELECT id FROM search_products WHERE id = ?', [id]).isNotEmpty;
+}
+

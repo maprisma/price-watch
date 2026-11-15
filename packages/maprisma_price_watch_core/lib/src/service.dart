@@ -320,10 +320,13 @@ final class PriceWatchCore {
 
   /// Checks [watchId] now (Check now): one batch of one watch under the runner lock. Another run
   /// holding the lock: status busy, nothing done.
-  Future<CheckReport> check(int watchId, {String trigger = 'manual'}) async {
+  ///
+  /// [prefetched]: pages read moments ago (a Quick watch's search, Find shops) by URL; their
+  /// offers are taken as this check's instead of fetching the pages again.
+  Future<CheckReport> check(int watchId, {String trigger = 'manual', Map<String, Offer> prefetched = const {}}) async {
     final w = store.watch(watchId);
     if (w == null) return CheckReport(watchId: watchId, status: 'not_found');
-    final r = await runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
+    final r = await runWatches(() => [watchId], trigger: trigger, still: (_, _) => true, prefetched: prefetched);
     if (r.status == 'busy') return CheckReport(watchId: watchId, status: 'busy');
     return r.reports.firstOrNull ?? CheckReport(watchId: watchId, status: 'not_found');
   }
@@ -334,18 +337,18 @@ final class PriceWatchCore {
   /// checked (pause, period, pages, due), so a change made in the window during a long batch
   /// counts. One watch's failure never stops the others. [onWatch]: a watch's check starts (the
   /// window shows it busy). Another run holding the lock: status busy, nothing written.
-  Future<RunSummary> runWatches(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still}) async {
+  Future<RunSummary> runWatches(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still, Map<String, Offer> prefetched = const {}}) async {
     final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
     if (lockPath != null && lock == null) return RunSummary.busy();
     try {
-      return await _runLocked(pick, trigger: trigger, onWatch: onWatch, still: still);
+      return await _runLocked(pick, trigger: trigger, onWatch: onWatch, still: still, prefetched: prefetched);
     } finally {
       lock?.release();
     }
   }
 
   /// [runWatches] with the runner lock already held.
-  Future<RunSummary> _runLocked(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still}) async {
+  Future<RunSummary> _runLocked(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still, Map<String, Offer> prefetched = const {}}) async {
     {
       final ids = pick();
       if (ids.isEmpty) return RunSummary(status: 'empty');
@@ -370,7 +373,7 @@ final class PriceWatchCore {
           if (!still(w, _clock())) continue;
           onWatch?.call(id);
           try {
-            reports.add(await _check(w, trigger, batchId));
+            reports.add(await _check(w, trigger, batchId, prefetched: prefetched));
           } on Object catch (e) {
             // the run row is closed as failed by _check; the batch goes on
             reports.add(CheckReport(watchId: id, status: 'failed', error: '$e'));
@@ -405,7 +408,10 @@ final class PriceWatchCore {
   /// Find shops now (the window's button, the CLI's `find-shops`): under the runner lock, the
   /// watch's shops searched and the confirmed pages added; with [thenCheck] and pages added the
   /// watch is checked at once in the same lock. Another run holding the lock: null (busy).
-  Future<({ShopFindResult result, CheckReport? check})?> findShops(int watchId, {String trigger = 'manual', bool thenCheck = true}) async {
+  ///
+  /// [reuse]: the check takes the offers Find shops just read on the pages it added instead of
+  /// fetching them again (a Quick watch).
+  Future<({ShopFindResult result, CheckReport? check})?> findShops(int watchId, {String trigger = 'manual', bool thenCheck = true, bool reuse = false, Map<String, Offer> prefetched = const {}}) async {
     final f = finder;
     if (f == null) throw StateError('no shop finder');
     if (store.watch(watchId) == null) throw StoreError('not_found', 'watch $watchId');
@@ -415,7 +421,13 @@ final class PriceWatchCore {
       final r = await f.findAndAdd(watchId, trigger: trigger);
       CheckReport? report;
       if (thenCheck && r.added > 0 && store.watch(watchId) != null) {
-        final s = await _runLocked(() => [watchId], trigger: trigger, still: (_, _) => true);
+        final pre = {
+          ...prefetched,
+          if (reuse)
+            for (final p in r.pages)
+              if (p.added && p.offer != null) p.url: p.offer!,
+        };
+        final s = await _runLocked(() => [watchId], trigger: trigger, still: (_, _) => true, prefetched: pre);
         report = s.reports.firstOrNull;
       }
       return (result: r, check: report);
@@ -451,7 +463,7 @@ final class PriceWatchCore {
     return true;
   }
 
-  Future<CheckReport> _check(Watch w, String trigger, int? batchId) async {
+  Future<CheckReport> _check(Watch w, String trigger, int? batchId, {Map<String, Offer> prefetched = const {}}) async {
     final area = store.area(w.areaId)!;
     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
     final allLists = store.vendorLists();
@@ -477,7 +489,11 @@ final class PriceWatchCore {
         final shopName = _shopName(host, list, allLists);
         final at = _clock();
         Offer offer;
-        if (linkOnlyHost(host, list, allLists)) {
+        final pre = prefetched[url];
+        if (pre != null && reusableOffer(pre) && _mayRead(Uri.parse(pre.finalUrl.isEmpty ? pre.url : pre.finalUrl), list, allLists)) {
+          // read moments ago (the same identity and area): taken as it is, not fetched again
+          offer = offerForWatch(pre, w.id, url);
+        } else if (linkOnlyHost(host, list, allLists)) {
           offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
         } else {
           try {
@@ -730,6 +746,43 @@ final class PriceWatchCore {
     return runWatches(() => [for (final w in store.watches()) if (active(w, _clock()) || searching(w, _clock())) w.id], trigger: trigger, onWatch: onWatch, still: active);
   }
 }
+
+/// Whether an offer read moments ago can stand for a check of the page: its product was read
+/// (a price, no price, or no exchange rate yet), not a blocked or failed read.
+bool reusableOffer(Offer o) => o.status == 'ok' || o.status == 'no_price' || (o.status == 'error' && o.error == 'no_rate');
+
+/// [o] as the offer of watch [watchId] for page [url] (the page as the watch names it).
+Offer offerForWatch(Offer o, int watchId, String url) => Offer(
+  watchId: watchId,
+  url: url,
+  domain: o.domain,
+  shopName: o.shopName,
+  title: o.title,
+  image: o.image,
+  priceMinor: o.priceMinor,
+  currency: o.currency,
+  shippingMinor: o.shippingMinor,
+  deliveryMinDays: o.deliveryMinDays,
+  deliveryMaxDays: o.deliveryMaxDays,
+  availability: o.availability,
+  paymentMethods: o.paymentMethods,
+  seller: o.seller,
+  gtin: o.gtin,
+  mpn: o.mpn,
+  sku: o.sku,
+  brand: o.brand,
+  aggregate: o.aggregate,
+  comparedMinor: o.comparedMinor,
+  comparedCurrency: o.comparedCurrency,
+  fxDate: o.fxDate,
+  lastCheckedAt: o.lastCheckedAt,
+  status: o.status,
+  error: o.error,
+  linkOnly: o.linkOnly,
+  ships: o.ships,
+  finalUrl: o.finalUrl,
+  sellerId: o.sellerId,
+);
 
 /// What a batch did.
 final class RunSummary {

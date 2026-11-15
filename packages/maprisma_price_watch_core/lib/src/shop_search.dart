@@ -298,8 +298,11 @@ final _navPath = RegExp(
 /// The product links on a shop's result page [page] (fetched from [base]) for [w]: first the
 /// URLs of the JSON-LD `ItemList`'s elements and of `Product`s, then `<a href>` links whose
 /// address or words name the product; only https links on the shop's own registrable domain,
-/// never the search page or navigation, each once, at most [cap].
-List<String> resultLinks(String page, Uri base, Watch w, {int cap = maxLinksPerShop}) {
+/// never the search page or navigation, each once, at most [cap]. [exact]: the search was the
+/// GTIN itself, so the structured results (JSON-LD) are the shop's answer to it and taken
+/// without naming the product (an EAN-only watch has no name yet); each page must still show
+/// that GTIN to be confirmed.
+List<String> resultLinks(String page, Uri base, Watch w, {int cap = maxLinksPerShop, bool exact = false}) {
   final domain = registrableDomain(base.host);
   final out = <String>[];
   bool take(String href, {String words = '', bool named = false}) {
@@ -345,11 +348,11 @@ List<String> resultLinks(String page, Uri base, Watch w, {int cap = maxLinksPerS
           final item = e['item'] is Map ? e['item'] as Map : e;
           final url = item['url'] ?? e['url'] ?? (item['@id'] is String && '${item['@id']}'.startsWith('http') ? item['@id'] : null);
           final name = '${item['name'] ?? e['name'] ?? ''} ${item['mpn'] ?? ''} ${item['gtin13'] ?? item['gtin'] ?? ''}';
-          if (url is String) take(url, words: name);
+          if (url is String) take(url, words: name, named: exact);
         }
       }
       if (_typeIs(v, 'Product') && v['url'] is String) {
-        take(v['url'] as String, words: '${v['name'] ?? ''} ${v['mpn'] ?? ''} ${v['sku'] ?? ''} ${v['gtin13'] ?? v['gtin'] ?? ''}');
+        take(v['url'] as String, words: '${v['name'] ?? ''} ${v['mpn'] ?? ''} ${v['sku'] ?? ''} ${v['gtin13'] ?? v['gtin'] ?? ''}', named: exact);
       }
       for (final k in ['@graph', 'mainEntity', 'itemListElement']) {
         if (v[k] != null && !(k == 'itemListElement' && _typeIs(v, 'ItemList'))) walk(v[k], depth + 1);

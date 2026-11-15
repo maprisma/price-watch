@@ -397,7 +397,7 @@ void main() {
       old.db.execute("INSERT INTO vendor_lists (name, mode, position) VALUES ('Mine', 'only', 0)");
       old.db.execute("INSERT INTO vendors (list_id, position, name, domains, note, link_only) VALUES (1, 0, 'Thomann', '[\"thomann.de\"]', 'fast', 0)");
       old.db.execute("INSERT INTO watches (title, area_id, created_at, updated_at) VALUES ('Guitar', 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')");
-      old.migrate();
+      old.migrate(upTo: 7);
       expect(old.db.userVersion, 7);
       final v = old.vendorLists().single.vendors.single;
       expect([v.name, v.note, v.searchUrl, v.searchSource, v.countries], ['Thomann', 'fast', '', '', <String>[]]);

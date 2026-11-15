@@ -361,6 +361,12 @@ const _migrations = <String>[
   );
   CREATE INDEX shop_searches_watch ON shop_searches(watch_id, id);
   ''',
+  // 8 (Quick watch): how a watch made from the one prompt came about (JSON: the prompt, its
+  // kind, the parameter set's values it started from, the fields the prompt set, an area it
+  // made) — the chips that go back to the set's value and Undo read it. '' for other watches.
+  '''
+  ALTER TABLE watches ADD COLUMN quick TEXT NOT NULL DEFAULT '';
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -1026,6 +1032,23 @@ final class PriceStore {
     db.execute('UPDATE watches SET seed_urls = ? WHERE id = ?', [jsonEncode(seeds), watchId]);
     pruneOffers(watchId, seeds);
   });
+
+  /// How a Quick watch came about (null: made otherwise, or no such watch).
+  Map<String, Object?>? watchQuick(int id) {
+    final r = db.select('SELECT quick FROM watches WHERE id = ?', [id]);
+    if (r.isEmpty) return null;
+    final j = _json(r.first['quick']);
+    return j is Map ? Map<String, Object?>.from(j) : null;
+  }
+
+  /// Every Quick watch's record (the window's chips).
+  Map<int, Map<String, Object?>> watchQuicks() => {
+    for (final r in db.select("SELECT id, quick FROM watches WHERE quick != ''"))
+      if (_json(r['quick']) case final Map j) r['id'] as int: Map<String, Object?>.from(j),
+  };
+
+  void setWatchQuick(int id, Map<String, Object?>? quick) =>
+      db.execute('UPDATE watches SET quick = ? WHERE id = ?', [quick == null ? '' : jsonEncode(quick), id]);
 
   // --- shop searches (Find shops) --------------------------------------------------------
 

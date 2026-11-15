@@ -69,6 +69,12 @@ impl Programs {
         self.window_with(&[])
     }
 
+    /// New watch… (menu): the window with its "What would you like to watch?" field focused,
+    /// through the window's single instance (a running window gets the words).
+    pub fn new_watch(&self) -> Command {
+        self.window_with(&["--focus-prompt"])
+    }
+
     /// A notification's Open: the window on that watch.
     pub fn show_watch(&self, watch: i64) -> Command {
         Command { program: self.window.clone(), args: vec!["--show-watch".into(), watch.to_string()] }
@@ -133,6 +139,7 @@ mod tests {
         let args = |c: Command| (c.program.to_string_lossy().into_owned(), c.args.join(" "));
         assert_eq!(args(p.toggle()), ("w".into(), "--toggle".into()));
         assert_eq!(args(p.open()), ("w".into(), String::new()));
+        assert_eq!(args(p.new_watch()), ("w".into(), "--focus-prompt".into()));
         assert_eq!(args(p.show_watch(7)), ("w".into(), "--show-watch 7".into()));
         assert_eq!(args(p.settings()), ("w".into(), "--page settings".into()));
         assert_eq!(args(p.check_all()), ("c".into(), "run --all --trigger tray".into()));

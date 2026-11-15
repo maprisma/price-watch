@@ -22,6 +22,8 @@
 ///   ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]   (Ask AI: discovery + page checks)
 ///   sessions list | show <id> | delete <id>
 ///   find-shops <watch-id> [--json] [--no-ai]   (shops' own search pages, + the helper's web search when allowed)
+///   watch "<prompt>" [--yes | --pick <n>] [--json] [--no-ai]   (Quick watch: one prompt → a watch;
+///         an address or an EAN is watched at once, a name or a wish only with --yes / --pick)
 ///   vendors search-url <domain> [--detect | --set <template>|'']
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
@@ -46,6 +48,8 @@ import 'models.dart';
 import 'notify.dart';
 import 'paths.dart';
 import 'runner_lock.dart';
+import 'quick_prompt.dart';
+import 'quick_watch.dart';
 import 'search.dart';
 import 'search_service.dart';
 import 'search_store.dart';
@@ -77,7 +81,7 @@ final class Args {
           value = a.substring(eq + 1);
         } else {
           key = a.substring(2);
-          final takesNone = const {'link-only', 'default', 'due', 'all', 'unread', 'no-notify', 'json', 'detect', 'no-ai'}.contains(key) && !(key == 'json' && i + 1 < argv.length && argv[i + 1].startsWith('{'));
+          final takesNone = const {'link-only', 'default', 'due', 'all', 'unread', 'no-notify', 'json', 'detect', 'no-ai', 'yes'}.contains(key) && !(key == 'json' && i + 1 < argv.length && argv[i + 1].startsWith('{'));
           if (!takesNone && i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
             value = argv[++i];
           } else {
@@ -189,7 +193,7 @@ Future<int> runCli(
   void write(Map<String, Object?> j) => sink.writeln(const JsonEncoder.withIndent('  ').convert(j));
   final a = Args(argv);
   if (a.words.isEmpty || a.has('help')) {
-    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|ask|sessions|find-shops; see docs/architecture.md'});
+    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|ask|sessions|find-shops|watch; see docs/architecture.md'});
     return a.words.isEmpty && !a.has('help') ? 2 : 0;
   }
   final where = paths ?? PricePaths.fromEnvironment();
@@ -479,6 +483,34 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
           store.removeSession(id(2, 'session id'));
           return {};
       }
+    case 'watch':
+      final prompt = w.skip(1).join(' ').trim();
+      if (prompt.isEmpty) throw UsageError('watch "<prompt>" [--yes | --pick <n>] [--json] [--no-ai]');
+      final f = core.finder!;
+      if (a.has('no-ai')) f.ai = null;
+      final quick = QuickWatch(store: store, core: core, finder: f, search: a.has('no-ai') ? null : ctx.search, clock: ctx.clock);
+      final r = await quick.run(prompt);
+      // a name or a wish becomes a watch only by the user's own word: --yes (the Ready product)
+      // or --pick <n> (one of the choices)
+      QuickCandidate? chosen;
+      if (a.has('pick')) {
+        final n = intArg(a.one('pick'), '--pick');
+        if (n < 1 || n > r.candidates.length) throw UsageError('--pick 1…${r.candidates.length}');
+        chosen = r.candidates[n - 1];
+      } else if (a.has('yes') && r.view == 'ready') {
+        chosen = r.candidates.firstOrNull;
+      }
+      if (chosen != null && chosen.watchId == null && r.status == 'done') {
+        r.createdWatchId = await quick.createWatch(r, chosen, include: {for (final p in chosen.possible) if (r.input.kind == QuickKind.url) p.url});
+      }
+      // the background search of a watch made from an address or an EAN finishes before we end
+      for (final b in quick.background.values.toList()) {
+        await b;
+      }
+      if (a.has('json')) {
+        return {'quick': r.toJson(), if (r.createdWatchId != null) 'watch': store.watch(r.createdWatchId!)?.toJson()};
+      }
+      return {'__text': quickText(r, store), '__exit': r.status == 'failed' ? 1 : 0};
     case 'find-shops':
       final watchId = id(1, 'watch id');
       final f = core.finder!;
@@ -626,6 +658,96 @@ String findText(ShopFindResult r, Watch? w) {
   }
   b.writeln('');
   b.writeln('${r.added} pages added to the watch.');
+  return b.toString();
+}
+
+/// A Quick watch's result as lines of text (`watch` without --json).
+String quickText(QuickResult r, PriceStore store) {
+  final b = StringBuffer();
+  final i = r.input;
+  b.writeln('Quick watch: ${i.prompt}');
+  final what = switch (i.kind) {
+    QuickKind.url => 'a product page (${i.url})',
+    QuickKind.gtin => 'an EAN/GTIN (${i.gtin})',
+    QuickKind.name => 'a product\'s name: ${i.rest}${i.model.isEmpty ? '' : ' (brand ${i.brand.isEmpty ? '?' : i.brand}, model ${i.model})'}',
+    QuickKind.wish => 'a wish: ${i.rest}',
+  };
+  b.writeln('Read as: $what');
+  final values = quickValues(r.draft);
+  String chip(String f) {
+    final v = values[f];
+    final text = switch (f) {
+      'area' => '${r.area.name} (${r.area.countries.join(',')}, ${r.area.currency}${r.areaNew ? ', made with the watch' : ''})',
+      'period' => r.draft.periodTo != null ? 'until ${r.draft.toJson()['period_to']}' : '${r.draft.periodDays} days',
+      'interval' => switch (r.draft.intervalMinutes) { 60 => 'hourly', 1440 => 'daily', 10080 => 'weekly', final m when m % 60 == 0 => 'every ${m ~/ 60} h', final m => 'every $m min' },
+      'delivery' => v == null ? 'any delivery time' : 'delivery ≤ $v days',
+      'payment' => (v as List).isEmpty ? 'any payment' : 'pay with ${v.join(', ')}',
+      'drop' => switch (r.draft.dropRule.kind) { 'below' => 'alert below ${formatMoney(r.draft.dropRule.value!, r.area.currency)}', 'percent' => 'alert at ${r.draft.dropRule.value} % lower', _ => 'any drop' },
+      'condition' => r.draft.condition,
+      _ => '$v',
+    };
+    return r.made.contains(f) ? (r.differs(f) ? '[$text ×]' : '[$text]') : text;
+  }
+
+  final fields = [...r.made, for (final f in quickFields) if (!r.made.contains(f) && f != 'condition') f];
+  b.writeln('Parameters: ${fields.map(chip).join(' · ')}   ([…] from the prompt, × goes back to the set’s value; the rest from "${r.set?.name ?? 'the default set'}")');
+  if (r.suggestedTarget != null) b.writeln('Budget: under ${formatMoney(r.suggestedTarget!, i.params.underCurrency ?? r.area.currency)} (a search budget, no target; --pick with "Set target" in the window)');
+  final ai = switch (r.aiReason) {
+    '' => 'used (web search)',
+    'not_needed' => 'not needed',
+    'off' => 'not used: web search is off (Maprisma Settings › AI)',
+    'no_helper' => 'not used: no AI helper${r.aiMessage.isEmpty ? '' : ' (${r.aiMessage})'}',
+    'no_web' => 'suggestions only (no web search)',
+    'failed' => 'failed${r.aiMessage.isEmpty ? '' : ': ${r.aiMessage}'}',
+    final x => x,
+  };
+  b.writeln('AI: $ai');
+  if (r.find != null) {
+    final f = r.find!;
+    b.writeln('Find shops: ${f.shops.length} shops (${f.shops.where((s) => s.status == 'found').length} found, ${f.shops.where((s) => s.status == 'robots').length} skipped by robots.txt, ${f.shops.where((s) => s.status == 'link_only').length} link only) · ${f.status}');
+  }
+  if (r.status == 'failed') b.writeln('Failed: ${r.message}');
+  final view = switch (r.view) { 'ready' => 'Ready', 'choices' => 'Choose one', 'wish' => 'Products', 'created' => 'Watching', _ => r.view };
+  var n = 0;
+  for (final c in r.candidates) {
+    n++;
+    final best = c.best;
+    b.writeln('');
+    b.writeln('${r.candidates.length > 1 ? '$n. ' : ''}$view: ${c.title}${[c.model, c.variant, c.gtin].where((x) => x.isNotEmpty).isEmpty ? '' : ' [${[if (c.model.isNotEmpty) 'model ${c.model}', if (c.variant.isNotEmpty) 'variant ${c.variant}', if (c.gtin.isNotEmpty) 'GTIN ${c.gtin}'].join(', ')}]'}');
+    final cheapest = c.cheapest;
+    b.writeln(best == null && cheapest != null
+        ? '   checked: ${formatMoney(cheapest.offer.comparedMinor!, cheapest.offer.comparedCurrency!)} at ${cheapest.shopName}, but ${cheapest.offer.ships == false ? 'it does not deliver to this area' : 'out of stock'}'
+        : best == null ? '   No verified price yet' : '   from ${formatMoney(best.offer.comparedMinor!, best.offer.comparedCurrency!)} delivered at ${best.shopName} · ${c.confirmed.length} ${c.confirmed.length == 1 ? 'shop' : 'shops'}${best.offer.shippingMinor == null ? ' (shipping unknown)' : ''}');
+    for (final p in c.confirmed) {
+      final o = p.offer;
+      b.writeln('   + ${p.shopName}: ${formatMoney(o.comparedMinor!, o.comparedCurrency!)}${o.paymentMethods == null ? '' : ' · ${o.paymentMethods!.join(', ')}'}${o.deliveryMaxDays == null ? '' : ' · ${o.deliveryMaxDays} days'}  ${p.url}');
+    }
+    if (c.possible.isNotEmpty) b.writeln('   Possible matches — check variant:');
+    for (final p in c.possible) {
+      final o = p.offer;
+      b.writeln('   ? ${p.shopName}: ${o.comparedMinor == null ? 'no price' : formatMoney(o.comparedMinor!, o.comparedCurrency!)} · ${o.title} (${p.reason})  ${p.url}');
+    }
+    for (final t in c.searchTerms) {
+      b.writeln('   search: $t  ${browserSearchUrl(t)}');
+    }
+    if (c.watchId != null) b.writeln('   watching (watch ${c.watchId})');
+  }
+  if (r.candidates.every((c) => c.best == null) && r.browserLinks.isNotEmpty) {
+    b.writeln('');
+    for (final l in r.browserLinks) {
+      b.writeln('Search in the browser: ${l.name}  ${l.url}');
+    }
+  }
+  b.writeln('');
+  final id = r.createdWatchId;
+  if (id != null) {
+    final w = store.watch(id);
+    b.writeln('Watching ${w?.title ?? id} (watch $id) · ${w?.seedUrls.length ?? 0} shops${w?.lastCheckAt == null ? '' : ' · checked now'}. Undo: maprisma-price-watch-core watches remove $id');
+  } else if (r.view == 'ready' && r.status == 'done') {
+    b.writeln('Nothing was created: run it again with --yes to watch it.');
+  } else if ((r.view == 'choices' || r.view == 'wish') && r.candidates.isNotEmpty) {
+    b.writeln('Nothing was created: run it again with --pick <n> to watch one of them.');
+  }
   return b.toString();
 }
 

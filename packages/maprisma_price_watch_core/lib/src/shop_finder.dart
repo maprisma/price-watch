@@ -96,8 +96,13 @@ final class FoundPage {
     this.source = 'shop',
     this.added = false,
     this.sellerId = '',
+    this.offer,
   });
   final String url, finalUrl, domain, shop, status, reason, title, gtin, mpn, image;
+
+  /// What the page said, as read (shipping, delivery, payment …; not stored with the result):
+  /// a Quick watch copies it instead of reading the page again.
+  final Offer? offer;
 
   /// The marketplace's own id of the seller ('' elsewhere): with the domain the shop's identity.
   final String sellerId;
@@ -343,7 +348,10 @@ final class ShopFinder {
 
   /// Searches the shops for [w] (a stored watch or the dialog's draft): nothing of the watch is
   /// written here; detected search pages are kept on their vendors. [cap]: the time cap.
-  Future<ShopFindResult> find(Watch w, {String trigger = 'manual', Duration? cap, bool useAi = true}) async {
+  ///
+  /// [inArea]: the area to search for (a Quick watch's country before its area is stored; null:
+  /// the watch's own).
+  Future<ShopFindResult> find(Watch w, {String trigger = 'manual', Duration? cap, bool useAi = true, Area? inArea}) async {
     if (_job != null) throw StateError('busy');
     final job = _job = ShopFindJob(w.id);
     final started = _clock();
@@ -354,7 +362,7 @@ final class ShopFinder {
     unawaited(budget.over.then((_) {
       if (aiRunning) aiCancel?.call();
     }));
-    final area = store.area(w.areaId) ?? store.areas().first;
+    final area = inArea ?? store.area(w.areaId) ?? store.areas().first;
     final queries = shopQueries(w);
     final result = ShopFindResult(
       watchId: w.id,
@@ -542,7 +550,7 @@ final class ShopFinder {
         return;
       }
       final text = page.text;
-      links = resultIsProduct(text, page.url, w) ? ['${page.url}'] : resultLinks(text, page.url, w);
+      links = resultIsProduct(text, page.url, w) ? ['${page.url}'] : resultLinks(text, page.url, w, exact: w.gtin.isNotEmpty && q == w.gtin);
       if (links.isNotEmpty) break;
     }
     run.links = links.length;
@@ -553,6 +561,11 @@ final class ShopFinder {
     var maybe = false;
     for (final u in links) {
       if (over()) break;
+      // the watch's own page: this shop is found already, nothing to read again
+      if (w.seedUrls.contains(u)) {
+        run.status = 'found';
+        return;
+      }
       if (!seenUrls.add(u)) continue;
       // a result may only lead to a page of this shop (redirects and cached final addresses too)
       final p = await _verify(w, u, area, fx, shop: v.name, allow: (x) => registrableDomain(x.host) == domain);
@@ -665,6 +678,7 @@ final class ShopFinder {
       comparedCurrency: x.comparedCurrency,
       source: source,
       sellerId: x.sellerId,
+      offer: x,
     );
   }
 

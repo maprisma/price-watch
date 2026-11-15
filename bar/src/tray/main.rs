@@ -1,6 +1,6 @@
 //! maprisma-price-watch-tray: Price Watch's icon in the KDE Plasma tray and Maprisma Shell's on
 //! Hyprland (COSMIC has the applet). Left click toggles the window (`maprisma-price-watch
-//! --toggle`); the menu: Open Price Watch, Check all now, Pause all checks / Resume checks,
+//! --toggle`); the menu: Open Price Watch, New watch… (`--focus-prompt`), Check all now, Pause all checks / Resume checks,
 //! Settings…, Quit tray. It also owns `com.maprisma.PriceWatch.Tray`, the relay that shows the
 //! core's notifications with their buttons and acts on them (src/relay.rs). The icon follows the
 //! core's status (src/state.rs).
@@ -26,6 +26,8 @@ enum Action {
     /// Left click: the window shows or hides.
     Toggle,
     Open,
+    /// New watch…: the window with its "What would you like to watch?" field focused.
+    NewWatch,
     CheckAll,
     /// Pause all (true) or Resume (false).
     Pause(bool),
@@ -58,7 +60,7 @@ fn menu(status: &Status) -> Item {
     check.enabled = status.known && !status.running;
     let pause = if status.paused { item(3, tr("Resume checks"), Some(Action::Pause(false))) } else { item(3, tr("Pause all checks"), Some(Action::Pause(true))) };
     let mut root = item(0, String::new(), None);
-    root.children = vec![item(1, tr("Open Price Watch"), Some(Action::Open)), check, pause, item(4, tr("Settings…"), Some(Action::Settings)), separator, item(6, tr("Quit tray"), Some(Action::Quit))];
+    root.children = vec![item(1, tr("Open Price Watch"), Some(Action::Open)), item(7, tr("New watch…"), Some(Action::NewWatch)), check, pause, item(4, tr("Settings…"), Some(Action::Settings)), separator, item(6, tr("Quit tray"), Some(Action::Quit))];
     root
 }
 
@@ -367,6 +369,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let command = match action {
                     Action::Toggle => programs.toggle(),
                     Action::Open => programs.open(),
+                    Action::NewWatch => programs.new_watch(),
                     Action::CheckAll => programs.check_all(),
                     Action::Pause(on) => programs.pause_all(on),
                     Action::Settings => programs.settings(),
@@ -391,8 +394,11 @@ mod tests {
         price_watch_bar::i18n::set_language("en");
         let m = menu(&known());
         let labels: Vec<&str> = m.children.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Open Price Watch", "Check all now", "Pause all checks", "Settings…", "", "Quit tray"]);
+        assert_eq!(labels, ["Open Price Watch", "New watch…", "Check all now", "Pause all checks", "Settings…", "", "Quit tray"]);
         assert_eq!(m.find(1).unwrap().action, Some(Action::Open));
+        assert_eq!(m.find(7).unwrap().action, Some(Action::NewWatch));
+        assert!(m.find(7).unwrap().enabled, "a new watch can be started while a run goes on");
+        assert!(menu(&Status { running: true, ..known() }).find(7).unwrap().enabled);
         assert_eq!(m.find(2).unwrap().action, Some(Action::CheckAll));
         assert_eq!(m.find(3).unwrap().action, Some(Action::Pause(true)));
         assert_eq!(m.find(4).unwrap().action, Some(Action::Settings));
@@ -410,7 +416,7 @@ mod tests {
         let m = menu(&known());
         assert_eq!(Variant::new(layout(&m, -1, &[])).value_signature().to_string(), "(ia{sv}av)");
         assert!(layout(&m, 0, &[]).2.is_empty());
-        assert_eq!(layout(&m, 1, &[]).2.len(), 6);
+        assert_eq!(layout(&m, 1, &[]).2.len(), 7);
         assert_eq!(properties(m.find(1).unwrap(), &["label".into()]).len(), 1);
     }
 
@@ -422,6 +428,8 @@ mod tests {
         let m = Menu { state, tx };
         m.event(1, "clicked".into(), owned(0i32), 0).await;
         assert_eq!(rx.try_recv().unwrap(), Action::Open);
+        m.event(7, "clicked".into(), owned(0i32), 0).await;
+        assert_eq!(rx.try_recv().unwrap(), Action::NewWatch);
         m.event(2, "clicked".into(), owned(0i32), 0).await;
         assert!(rx.try_recv().is_err(), "disabled while a run goes on");
         m.event(4, "hovered".into(), owned(0i32), 0).await;
