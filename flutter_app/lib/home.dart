@@ -13,12 +13,13 @@ import 'services.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'appearance.dart';
+import 'trust_widgets.dart';
 import 'vendor_lists_page.dart';
 import 'watch_dialog.dart';
 import 'watches_page.dart';
 
 /// The window's pages, in the sidebar's order.
-enum Section { watches, runs, vendorLists, areas, params, settings }
+enum Section { watches, runs, vendorLists, shops, areas, params, settings }
 
 /// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
 /// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
@@ -39,19 +40,29 @@ class PriceHomeState extends State<PriceHome> {
   /// The vendor list open on the Vendor lists page (null: the overview).
   int? listId;
 
+  /// The shop open on the Shops page (null: all shops).
+  int? shopId;
+
   PriceModel get model => widget.model;
 
   /// Esc's side page: anything but the watches.
   bool get hasSidePage => section != Section.watches;
 
+  /// Esc / Back: from a shop's evidence to all shops, else to the watches.
   void back() => setState(() {
+    if (section == Section.shops && shopId != null) {
+      shopId = null;
+      return;
+    }
     section = Section.watches;
     listId = null;
+    shopId = null;
   });
 
-  void open(Section s, {int? list}) => setState(() {
+  void open(Section s, {int? list, int? shop}) => setState(() {
     section = s;
     listId = list;
+    shopId = shop;
   });
 
   /// A notification's Open (`--show-watch <id>`): the Watches page with that watch selected.
@@ -93,6 +104,7 @@ class PriceHomeState extends State<PriceHome> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Another check is running; try again in a moment.'))));
     }
     if (listId != null && model.vendorList(listId) == null) listId = null;
+    if (shopId != null && model.shopById[shopId] == null) shopId = null;
     setState(() {});
   }
 
@@ -131,6 +143,7 @@ class PriceHomeState extends State<PriceHome> {
       onNewList: newList,
     ),
     Section.vendorLists => VendorListsPage(key: ValueKey('lists-$listId'), model: model, listId: listId, onOpen: (id) => open(Section.vendorLists, list: id), onNewList: newList),
+    Section.shops => ShopsPage(key: ValueKey('shops-$shopId'), model: model, shopId: shopId, onOpen: (id) => open(Section.shops, shop: id)),
     Section.runs => RunsPage(key: const ValueKey('runs-page'), model: model, onShowWatch: showWatch),
     Section.areas => AreasPage(key: const ValueKey('areas-page'), model: model),
     Section.params => ParamsPage(key: const ValueKey('params-page'), model: model),
@@ -249,7 +262,7 @@ class PriceSidebar extends StatelessWidget {
   final int? listId;
   final String appearance;
   final VoidCallback onCollapse, onNewWatch, onNewList;
-  final void Function(Section s, {int? list}) onOpen;
+  final void Function(Section s, {int? list, int? shop}) onOpen;
   final ValueChanged<String> onAppearance;
 
   static const width = 240.0, railWidth = 56.0, itemHeight = 32.0, gap = 4.0;
@@ -258,6 +271,7 @@ class PriceSidebar extends StatelessWidget {
     Section.watches => on ? Icons.local_offer : Icons.local_offer_outlined,
     Section.runs => on ? Icons.history : Icons.history_outlined,
     Section.vendorLists => on ? Icons.storefront : Icons.storefront_outlined,
+    Section.shops => on ? Icons.verified_user : Icons.verified_user_outlined,
     Section.areas => on ? Icons.public : Icons.public_outlined,
     Section.params => on ? Icons.tune : Icons.tune_outlined,
     Section.settings => on ? Icons.settings : Icons.settings_outlined,
@@ -267,6 +281,7 @@ class PriceSidebar extends StatelessWidget {
     Section.watches => tr('Watches'),
     Section.runs => tr('Runs'),
     Section.vendorLists => tr('Vendor lists'),
+    Section.shops => tr('Shops'),
     Section.areas => tr('Areas'),
     Section.params => tr('Default parameters'),
     Section.settings => tr('Settings'),
@@ -283,6 +298,8 @@ class PriceSidebar extends StatelessWidget {
       child: SidebarEntry(key: ValueKey(key), icon: icon, label: label, on: on, radius: pill, rail: collapsed, onTap: onTap, badge: badge, alert: alert, indent: indent, busy: busy, onLongPress: onLongPress),
     );
     final unread = model.unreadTotal;
+    // shops a source warns about or Safe Browsing lists
+    final warned = model.assessments.values.where((a) => a.level == TrustLevel.sourceWarning || a.security != null).length;
     final divider = Divider(height: AppSpace.md, color: scheme.outlineVariant.withValues(alpha: .6));
     final checking = model.checkingAll || model.checking.isNotEmpty;
     return AnimatedContainer(
@@ -327,6 +344,15 @@ class PriceSidebar extends StatelessWidget {
                     for (final l in model.vendorLists)
                       entry('nav-list-${l.id}', section == Section.vendorLists && listId == l.id ? Icons.list_alt : Icons.list_alt_outlined, l.name, section == Section.vendorLists && listId == l.id, () => onOpen(Section.vendorLists, list: l.id), badge: '${l.vendors.length}', indent: AppSpace.md),
                   if (!collapsed) entry('nav-new-list', Icons.playlist_add, tr('New list…'), false, onNewList, indent: AppSpace.md),
+                  entry(
+                    'nav-shops',
+                    icon(Section.shops, on: section == Section.shops),
+                    name(Section.shops),
+                    section == Section.shops,
+                    () => onOpen(Section.shops),
+                    badge: model.shops.isEmpty ? null : '${model.shops.length}',
+                    alert: warned == 0 ? null : trf('{0} warned', [warned]),
+                  ),
                   entry('nav-areas', icon(Section.areas, on: section == Section.areas), name(Section.areas), section == Section.areas, () => onOpen(Section.areas)),
                   entry('nav-params', icon(Section.params, on: section == Section.params), name(Section.params), section == Section.params, () => onOpen(Section.params)),
                 ],

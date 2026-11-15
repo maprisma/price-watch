@@ -8,6 +8,7 @@ import 'app_look.dart';
 import 'labels.dart';
 import 'services.dart';
 import 'theme.dart';
+import 'trust_widgets.dart';
 import 'watch_dialog.dart';
 
 /// The watch cards and, beside them, the selected watch's vendor cards; the divider between
@@ -512,6 +513,9 @@ class VendorCard extends StatelessWidget {
     final lists = model.listsWith(o.domain);
     final drop = model.latestDrop[watch.id];
     final dropped = drop != null && o.id != 0 && drop.offerId == o.id;
+    final shop = model.shopOf(o);
+    final trust = model.assessmentOf(shop);
+    final outlier = o.id == 0 ? null : priceOutlier(o, model.offers[watch.id] ?? const []);
     final headline = switch (o.status) {
       'ok' when o.comparedMinor != null => money(o.comparedMinor!, o.comparedCurrency!),
       'link_only' => tr('Link only'),
@@ -552,10 +556,18 @@ class VendorCard extends StatelessWidget {
                               icon: Icons.trending_down,
                             ),
                           ),
-                        if (lists.isNotEmpty)
+                        if (lists.isNotEmpty || shop != null || outlier?.outlier == true)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
-                            child: Wrap(spacing: AppSpace.xs, runSpacing: 2, children: [for (final l in lists) Badge2(l.name, color: scheme.primary, icon: Icons.push_pin)]),
+                            child: Wrap(
+                              spacing: AppSpace.xs,
+                              runSpacing: 2,
+                              children: [
+                                if (shop != null) TrustBadge(key: ValueKey('trust-${o.url}'), assessment: trust, onTap: () => showEvidenceDialog(context, model, shop.id)),
+                                if (outlier?.outlier == true) Badge2(key: ValueKey('outlier-${o.url}'), tr('Far below the others'), color: marks.fresh, icon: Icons.price_change_outlined),
+                                for (final l in lists) Badge2(l.name, color: scheme.primary, icon: Icons.push_pin),
+                              ],
+                            ),
                           ),
                       ],
                     ),
@@ -623,6 +635,15 @@ class VendorCard extends StatelessWidget {
         ));
         rows.add(line(Icons.inventory_2_outlined, availabilityName(o.availability), color: o.availability == 'in_stock' ? marks.running : (o.availability == 'out_of_stock' ? scheme.error : null)));
         if (o.aggregate) rows.add(line(Icons.info_outline, tr('The lowest of several offers on the page: may be another variant.'), color: marks.fresh));
+        final outlier = priceOutlier(o, model.offers[watch.id] ?? const []);
+        if (outlier != null && outlier.outlier) {
+          rows.add(line(
+            Icons.price_change_outlined,
+            trf('Far below the other shops (median {0} of {1}): look at the shop’s evidence before you buy.', [money(outlier.median, o.comparedCurrency!), outlier.peers]),
+            color: marks.fresh,
+            key: ValueKey('outlier-line-${o.url}'),
+          ));
+        }
         final unknown = [for (final u in e.unknowns) if (u != 'variant') u];
         if (unknown.isNotEmpty && watch.unknownHandling != 'accept') {
           rows.add(line(Icons.help_outline, watch.unknownHandling == 'exclude' ? tr('Left out: something the watch asks for is unknown.') : tr('Flagged: something the watch asks for is unknown.'), color: marks.fresh));

@@ -122,6 +122,7 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
             ),
           ],
         ),
+        _trustSection(context),
         _backgroundSection(context),
         SettingsSection(
           title: tr('Default parameters'),
@@ -156,11 +157,49 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
           title: tr('About'),
           children: [
             SettingsItem(title: tr('Maprisma Price Watch'), description: tr('Watches product prices in an area for a while, in the Maprisma family.')),
-            SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. Nothing leaves this PC but the page requests.')),
+            SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. Nothing leaves this PC but the page requests, the shops’ domains to their registries and, with a Safe Browsing key, their addresses to Google.')),
           ],
         ),
       ],
     );
+  }
+
+  Widget _trustSection(BuildContext context) {
+    final key = model.safeBrowsingKey;
+    final days = settings['trust_refresh_days'] as int? ?? 7;
+    const choices = [1, 3, 7, 14, 30];
+    return SettingsSection(
+      title: tr('Shop trust'),
+      note: tr('Google Safe Browsing is off until you enter a key. With a key, the addresses of the shops’ home and product pages go to Google to be checked. Google’s free API is for non-commercial use.'),
+      children: [
+        SettingsToggle(
+          key: const ValueKey('settings-trust-checks'),
+          title: tr('Look up shops during checks'),
+          description: tr('The domain’s age from its registry (only the domain is sent), the Impressum on the shop’s home page, and Safe Browsing with a key. Payment and prices are always compared.'),
+          value: settings['trust_checks'] != false,
+          onChanged: (v) => onSetting('trust_checks', v),
+        ),
+        SettingsChoice<int>(
+          key: const ValueKey('settings-trust-days'),
+          title: tr('Look again after'),
+          description: tr('What was found holds this long; Check again on a shop looks at once.'),
+          value: choices.contains(days) ? days : 7,
+          choices: [for (final d in choices) (d, d == 1 ? tr('1 day') : trf('{0} days', [d]))],
+          onChanged: (v) => onSetting('trust_refresh_days', v),
+        ),
+        SettingsItem(
+          key: const ValueKey('settings-safe-browsing'),
+          title: tr('Google Safe Browsing key'),
+          description: key.isEmpty ? tr('Off') : trf('On: key ending in {0}', [key.length <= 4 ? key : key.substring(key.length - 4)]),
+          trailing: TextButton(key: const ValueKey('settings-safe-browsing-edit'), onPressed: () => _safeBrowsingKey(context), child: Text(key.isEmpty ? tr('Set…') : tr('Change…'))),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _safeBrowsingKey(BuildContext context) async {
+    final result = await showDialog<String>(context: context, builder: (_) => _SafeBrowsingDialog(current: model.safeBrowsingKey));
+    if (result != null) setState(() => model.setSafeBrowsingKey(result));
   }
 
   Widget _backgroundSection(BuildContext context) {
@@ -212,4 +251,44 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
       ],
     );
   }
+}
+
+/// The Safe Browsing key: entered hidden, saved, or removed (Turn off).
+class _SafeBrowsingDialog extends StatefulWidget {
+  const _SafeBrowsingDialog({required this.current});
+  final String current;
+  @override
+  State<_SafeBrowsingDialog> createState() => _SafeBrowsingDialogState();
+}
+
+class _SafeBrowsingDialogState extends State<_SafeBrowsingDialog> {
+  late final controller = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('Google Safe Browsing key')),
+    content: SizedBox(
+      width: 460,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(tr('An API key of the Safe Browsing Lookup API (v4) from the Google Cloud console. It is kept in Price Watch’s private database.'), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
+          TextField(key: const ValueKey('safe-browsing-field'), controller: controller, autofocus: true, obscureText: true, decoration: InputDecoration(labelText: tr('Key'))),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+      if (widget.current.isNotEmpty) TextButton(key: const ValueKey('safe-browsing-remove'), onPressed: () => Navigator.pop(context, ''), child: Text(tr('Turn off'))),
+      FilledButton(key: const ValueKey('safe-browsing-save'), onPressed: () => Navigator.pop(context, controller.text), child: Text(tr('Save'))),
+    ],
+  );
 }

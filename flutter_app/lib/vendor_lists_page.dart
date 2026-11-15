@@ -5,6 +5,7 @@ import 'app_look.dart';
 import 'home.dart';
 import 'services.dart';
 import 'settings_widgets.dart';
+import 'trust_widgets.dart';
 import 'watches_page.dart' show Badge2, EmptyState;
 
 /// The vendor lists: without [listId] an overview of all lists; with it that list's editor
@@ -152,6 +153,10 @@ class _VendorRow extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (model.shopOfVendor(vendor) case final shop?) ...[
+              TrustBadge(key: ValueKey('vendor-trust-${vendor.id}'), assessment: model.assessmentOf(shop), onTap: () => showEvidenceDialog(context, model, shop.id)),
+              const SizedBox(width: AppSpace.sm),
+            ],
             if (vendor.linkOnly) ...[Badge2(tr('Link only'), icon: Icons.open_in_new), const SizedBox(width: AppSpace.sm)],
             IconButton(key: ValueKey('vendor-edit-${vendor.id}'), tooltip: tr('Edit'), onPressed: () => showVendorDialog(context, model, list.id, vendor: vendor), icon: const Icon(Icons.edit_outlined, size: 18)),
             IconButton(

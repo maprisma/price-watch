@@ -267,7 +267,8 @@ void main() {
   });
 
   testWidgets('pin: a shop goes into a list from its card, and a new list from the menu', (tester) async {
-    final w = await openWindow(tester);
+    // the cards are taller with the shops' trust badges (step 3)
+    final w = await openWindow(tester, size: const Size(1280, 1200));
     await tester.tap(find.byKey(const ValueKey('pin-https://laden.example/4p')));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('pin-list-1')));
@@ -405,7 +406,7 @@ void main() {
     expect(find.text('no change'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await settle(tester);
-    await tester.drag(find.byKey(const ValueKey('settings-page')), const Offset(0, -500));
+    await tester.ensureVisible(find.byKey(const ValueKey('settings-ai-open')));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('settings-ai-open')));
     await settle(tester);

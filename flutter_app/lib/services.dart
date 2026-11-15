@@ -14,8 +14,16 @@ final class PriceServices {
     this.openUrl,
     this.openAiSettings,
     this.now,
+    this.trust,
+    this.copyText,
     BackgroundControl? background,
   }) : background = background ?? BackgroundControl();
+
+  /// Shop trust (step 3): the evidence panel's Check again; checks use the core's own.
+  final ShopTrust? trust;
+
+  /// Puts text on the clipboard (null: the system clipboard; tests record it).
+  final void Function(String text)? copyText;
 
   final PriceStore store;
   final PriceWatchCore core;
@@ -40,11 +48,13 @@ final class PriceServices {
     final settings = SettingsStore(where.settingsFile);
     final store = PriceStore.open(where.database);
     final fetcher = Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings.read()['politeness_seconds'] as int));
+    final trust = ShopTrust(store: store, fetcher: fetcher, options: trustOptionsFrom(settings, store));
     return PriceServices(
       store: store,
-      core: PriceWatchCore(store: store, fetcher: fetcher, lockPath: where.runnerLock),
+      core: PriceWatchCore(store: store, fetcher: fetcher, lockPath: where.runnerLock, trust: trust),
       settings: settings,
       readLook: () => desktopLook(LookContext()),
+      trust: trust,
     );
   }
 
@@ -107,6 +117,17 @@ final class PriceModel extends ChangeNotifier {
   /// The newest batches (the Runs page).
   List<RunBatch> batches = const [];
 
+  /// Shops (step 3) with their evidence and level.
+  List<Shop> shops = const [];
+  final shopById = <int, Shop>{};
+  final shopByKey = <String, Shop>{};
+  final assessments = <int, TrustAssessment>{};
+  final shopSignals = <int, List<ShopSignal>>{};
+  final shopWarnings = <int, List<ShopWarning>>{};
+
+  /// Shops whose evidence is being looked up now (Check again).
+  final refreshingShops = <int>{};
+
   /// The background timer as systemd sees it (null: not asked yet).
   TimerStatus? timer;
   bool timerBusy = false;
@@ -139,10 +160,87 @@ final class PriceModel extends ChangeNotifier {
       latestDrop.putIfAbsent(e.watchId, () => e);
     }
     batches = store.batches(limit: 100);
+    _loadShops();
     _dataVersion = store.dataVersion;
     if (selected != null && !watches.any((w) => w.id == selected)) selected = null;
     selected ??= watches.firstOrNull?.id;
     notifyListeners();
+  }
+
+  void _loadShops() {
+    shops = store.shops();
+    shopById
+      ..clear()
+      ..addAll({for (final s in shops) s.id: s});
+    shopByKey
+      ..clear()
+      ..addAll({for (final s in shops) s.key: s});
+    shopSignals
+      ..clear()
+      ..addAll(store.allSignals());
+    shopWarnings
+      ..clear()
+      ..addAll(store.allWarnings());
+    final sbOn = safeBrowsingKey.isNotEmpty;
+    assessments
+      ..clear()
+      ..addAll({for (final s in shops) s.id: assess(s, shopSignals[s.id] ?? const [], shopWarnings[s.id] ?? const [], safeBrowsingOn: sbOn)});
+  }
+
+  /// The shop of an offer: its link, else by its domain (and seller on a marketplace).
+  Shop? shopOf(Offer o) {
+    final linked = o.shopId == null ? null : shopById[o.shopId];
+    if (linked != null) return linked;
+    final (domain, seller) = shopIdentity(o.domain, o.seller);
+    return shopByKey[shopKey(domain, seller)];
+  }
+
+  /// The shop of a vendor in a list (by its first domain).
+  Shop? shopOfVendor(Vendor v) => v.domains.isEmpty ? null : shopByKey[registrableDomain(v.domains.first)];
+
+  TrustAssessment? assessmentOf(Shop? s) => s == null ? null : assessments[s.id];
+
+  /// The watches a shop appears in: (id, title).
+  List<(int, String)> watchesOfShop(int shopId) => store.watchesOfShop(shopId);
+
+  void setShopNotes(int shopId, String notes) {
+    store.setShopNotes(shopId, notes, now: now);
+    reload();
+  }
+
+  ShopWarning addWarning(ShopWarning w) {
+    final saved = store.addWarning(w);
+    reload();
+    return saved;
+  }
+
+  void removeWarning(int id) {
+    store.removeWarning(id);
+    reload();
+  }
+
+  /// Check again: every signal of the shop now (domain age, Impressum, Safe Browsing with a
+  /// key; payment and price from the offers).
+  Future<void> refreshShop(int shopId) async {
+    final shop = shopById[shopId];
+    final trust = services.trust;
+    if (shop == null || trust == null || refreshingShops.contains(shopId)) return;
+    refreshingShops.add(shopId);
+    notifyListeners();
+    try {
+      await trust.refresh(shop, force: true);
+    } finally {
+      refreshingShops.remove(shopId);
+      reload();
+    }
+  }
+
+  /// The Google Safe Browsing key (Settings; kept in the private database, '' = off).
+  String get safeBrowsingKey => store.meta(safeBrowsingMeta) ?? '';
+
+  void setSafeBrowsingKey(String key) {
+    store.setMeta(safeBrowsingMeta, key.trim());
+    reload();
   }
 
   Area? area(int id) => areas.where((a) => a.id == id).firstOrNull;

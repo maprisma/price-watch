@@ -176,6 +176,8 @@ TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> wa
       unchecked.add(unknownText(s));
       continue;
     }
+    // a valid certificate proves little: no line, no credit
+    if (kind == 'tls' && s.state != 'concern') continue;
     if (s.state == 'not_expected') {
       if (kind == 'impressum') unchecked.add(tr('Impressum: not expected for this shop’s areas.'));
       continue;

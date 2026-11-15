@@ -274,6 +274,7 @@ void main() {
       final calm = assess(shop, [sig('rdap', 'ok', {'registered': '1998-03-11'}), sig('impressum', 'ok'), sig('tls', 'ok')], []);
       expect([calm.level, calm.points, calm.summary], [TrustLevel.fewConcerns, 0, 'Nothing that counts was found; that proves little.']);
       expect(calm.reasons.map((r) => r.points), everyElement(0));
+      expect(calm.reasons.map((r) => r.kind), isNot(contains('tls')), reason: 'a valid certificate is not shown as evidence');
       final outlier = assess(shop, [sig('price', 'concern', {'watch': 'G', 'price': 1, 'median': 9, 'peers': 3, 'currency': 'EUR'}), sig('rdap', 'concern', {'registered': '2026-10-20', 'age_days': 25})], []);
       expect([outlier.level, outlier.points], [TrustLevel.reviewAdvised, 25]);
       expect(outlier.reasons.first.kind, 'price', reason: 'the biggest concern first');

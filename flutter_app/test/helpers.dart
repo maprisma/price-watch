@@ -37,6 +37,14 @@ Map<String, Object> demoPages() => {
   'https://blocked.example/p': Canned(200, body: fixture('opengraph.html')),
   'https://capo.example/p': Canned(200, body: fixture('opengraph.html')),
   ecbDailyUrl: Canned(200, body: fixture('ecb.xml')),
+  // shop trust (step 3): a registry for ".example", one old and one young domain, the shops' home pages
+  rdapBootstrapUrl: Canned(200, body: '{"services":[[["example"],["https://rdap.example/"]]]}'),
+  'https://rdap.example/domain/shop.example': Canned(200, body: fixture('rdap_old.json')),
+  'https://rdap.example/domain/laden.example': Canned(200, body: fixture('rdap_young.json')),
+  'https://shop.example/': Canned(200, body: fixture('impressum_home_de.html')),
+  'https://shop.example/impressum': Canned(200, body: fixture('impressum_de.html')),
+  // its certificate is not valid: the home page can't be read (Impressum unknown, TLS a concern)
+  'https://laden.example/': (Map<String, String> _) => throw const HandshakeException('CERTIFICATE_VERIFY_FAILED: certificate has expired'),
 };
 
 /// A fake `systemctl --user` for the background timer: records calls, keeps the timer's state.
@@ -59,7 +67,9 @@ final class FakeSystemctl {
 }
 
 final class TestWindow {
-  TestWindow(this.services, this.dir, this.pages, this.opened, this.systemctl);
+  TestWindow(this.services, this.dir, this.pages, this.opened, this.systemctl, this.copied, this.transport);
+  final List<String> copied;
+  final FakeTransport transport;
   final FakeSystemctl systemctl;
   final PriceServices services;
   final Directory dir;
@@ -104,6 +114,7 @@ Future<TestWindow> openWindow(
   Size size = const Size(1280, 800),
   Map<String, Object?> settings = const {},
   bool demo = true,
+  bool trust = false,
 }) async {
   configureLanguage('en');
   tester.view.physicalSize = size;
@@ -116,13 +127,17 @@ Future<TestWindow> openWindow(
   final settingsStore = SettingsStore('${dir.path}/settings.json');
   settings.forEach(settingsStore.set);
   final pages = demoPages();
-  final fetcher = Fetcher(transport: FakeTransport(pages), resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero, clock: () => testNow);
-  final opened = <String>[];
+  final transport = FakeTransport(pages);
+  final fetcher = Fetcher(transport: transport, resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero, clock: () => testNow);
+  final opened = <String>[], copied = <String>[];
   final systemctl = FakeSystemctl();
+  final shopTrust = trust ? ShopTrust(store: store, fetcher: fetcher, clock: () => testNow, options: trustOptionsFrom(settingsStore, store)) : null;
   final services = PriceServices(
     background: BackgroundControl(run: systemctl.call, systemctl: 'fake-systemctl'),
     store: store,
-    core: PriceWatchCore(store: store, fetcher: fetcher, clock: () => testNow),
+    core: PriceWatchCore(store: store, fetcher: fetcher, clock: () => testNow, trust: shopTrust),
+    trust: shopTrust,
+    copyText: copied.add,
     settings: settingsStore,
     readLook: () async => look,
     openUrl: opened.add,
@@ -135,7 +150,7 @@ Future<TestWindow> openWindow(
   if (demo) await tester.runAsync(() => addDemo(services, pages));
   await tester.pumpWidget(PriceWatchApp(key: UniqueKey(), services: services, look: look, relook: null, screenshots: '${dir.path}/shots'));
   await settle(tester);
-  return TestWindow(services, dir, pages, opened, systemctl);
+  return TestWindow(services, dir, pages, opened, systemctl, copied, transport);
 }
 
 /// Lets async work (fake fetches) finish and the frames settle.

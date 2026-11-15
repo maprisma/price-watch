@@ -81,6 +81,38 @@ void main() {
     await saveShot(tester, 'dark-15-settings-background');
   });
 
+  for (final (name, look) in [('dark', darkLook), ('light', lightLook)]) {
+    testWidgets('shots: shop trust ($name)', (tester) async {
+      final w = await openWindow(tester, look: look, trust: true, size: const Size(1280, 900));
+      // a warning someone attached, and a note
+      final us = w.store.shopByKey('us.example')!;
+      w.store.addWarning(ShopWarning(shopId: us.id, source: 'Watchlist Internet', url: 'https://www.watchlist-internet.at/fake-shops/us-example/', date: DateTime(2026, 11, 2)));
+      w.store.setShopNotes(w.store.shopByKey('laden.example')!.id, 'Phoned them on Monday: nobody answered.');
+      w.state(tester).model.reload();
+      await settle(tester);
+      await saveShot(tester, '$name-16-vendor-badges');
+      await tester.tap(find.byKey(const ValueKey('trust-https://laden.example/4p')));
+      await settle(tester);
+      await saveShot(tester, '$name-17-evidence');
+      await tester.drag(find.byKey(const ValueKey('evidence-dialog')), const Offset(0, -600));
+      await settle(tester);
+      await saveShot(tester, '$name-18-evidence-lookups');
+      await tester.tap(find.byKey(const ValueKey('evidence-close')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('nav-shops')));
+      await settle(tester);
+      await saveShot(tester, '$name-19-shops');
+      await tester.tap(find.byKey(ValueKey('shop-row-${us.id}')));
+      await settle(tester);
+      await saveShot(tester, '$name-20-shop-source-warning');
+      await tester.tap(find.byKey(const ValueKey('shop-back')));
+      await tester.tap(find.byKey(const ValueKey('nav-list-1')));
+      await settle(tester);
+      await saveShot(tester, '$name-21-vendor-list-levels');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('shots: first start', (tester) async {
     await openWindow(tester, demo: false, size: const Size(1000, 640));
     await saveShot(tester, 'dark-11-first-start');
