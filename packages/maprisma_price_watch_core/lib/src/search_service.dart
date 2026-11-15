@@ -145,16 +145,65 @@ final class PriceSearch {
   /// Whether Maprisma Settings › AI lets the helper search the web.
   bool get webSearchAllowed => readSharedWebSearch(sharedSettingsFile);
 
-  /// The shared helper as it can be used now, or why none.
+  /// The shared helper as it can be used now, or why none. With web search off only helpers
+  /// whose "no tools, no web" is set by our own argv ([enforcesNoWeb]) are used: a catalog-only
+  /// helper runs as its catalog entry says and can't be held to it.
   Future<SearchHelper> helper() async {
     final states = await helperStates();
     final ready = [for (final s in states) if (s['installed'] == true && s['signed_in'] == true) s];
     if (ready.isEmpty) throw SearchUnavailable(tr('No AI helper is installed and signed in (Maprisma Settings › AI).'), settings: true);
-    final id = resolveSharedHelper(readSharedHelper(sharedSettingsFile), [for (final s in ready) '${s['id']}'])!;
-    final s = ready.firstWhere((x) => x['id'] == id);
     final allowed = webSearchAllowed;
+    final choice = readSharedHelper(sharedSettingsFile);
+    final usable = [for (final s in ready) if (allowed || enforcesNoWeb('${s['id']}')) '${s['id']}'];
+    final chosenReady = choice != sharedHelperAuto && ready.any((s) => s['id'] == choice);
+    if (usable.isEmpty || (chosenReady && !usable.contains(choice))) {
+      throw SearchUnavailable(tr('This helper can’t be limited to no web search: switch web search on in Maprisma Settings › AI, or choose another helper there.'), settings: true);
+    }
+    final id = resolveSharedHelper(choice, usable)!;
+    final s = ready.firstWhere((x) => x['id'] == id);
     final capable = canSearchWeb(id);
     return (id: id, name: '${s['name']}', web: allowed && capable, webAllowed: allowed, webCapable: capable);
+  }
+
+  /// Sessions still marked running whose process is gone (a crash, a forced quit) or, in this
+  /// process, that no job runs any more: "interrupted", their unread pages cancelled; what was
+  /// read stays. Called when sessions are listed or opened.
+  void reconcile() {
+    for (final r in store.runningSessions()) {
+      var alive = r.ownerPid != null && r.ownerStart != null && processStart(r.ownerPid!) == r.ownerStart;
+      if (alive && r.ownerPid == pid) alive = _job?.sessionId == r.id;
+      if (alive) continue;
+      store.cancelPending(r.id);
+      store.updateSession(r.id, status: 'interrupted', now: _clock());
+    }
+  }
+
+  /// Continue checking: the pages a stopped or interrupted search didn't read are read now (no
+  /// new helper call), then the shops are looked up.
+  Future<SearchSession> continueChecking(int sessionId) async {
+    if (_job != null) throw SearchUnavailable(tr('Another search is still running.'));
+    reconcile();
+    final s = store.searchSession(sessionId);
+    if (s == null || s.running) throw SearchUnavailable(tr('Nothing to continue: search again.'));
+    final j = _begin(sessionId, s.helperName);
+    try {
+      store.reopenCancelled(sessionId);
+      store.claimSession(sessionId, status: 'checking', now: _clock());
+      await _checkPages(j, automated: true);
+      if (j.cancelled) {
+        store.cancelPending(sessionId);
+        store.updateSession(sessionId, status: 'cancelled', now: _clock());
+      } else {
+        store.updateSession(sessionId, status: 'done', checkedAt: _clock(), now: _clock());
+        _changed();
+        await _lookUpShops(j);
+      }
+    } on Object catch (e) {
+      store.updateSession(sessionId, status: 'failed', error: '$e', now: _clock());
+    } finally {
+      _end(j);
+    }
+    return store.searchSession(sessionId)!;
   }
 
   /// Stops the running search (also the helper: its whole process group); what was read stays.
@@ -298,10 +347,13 @@ final class PriceSearch {
     final c = s.constraints;
     final area = Area(id: c.areaId, name: c.areaName, countries: c.countries.isEmpty ? const ['DE'] : c.countries, currency: c.currency);
     final base = Watch(title: p.title, areaId: area.id, condition: p.condition);
+    // Only the whole proposed identity confirms a product: GTIN, model and variant as a watch's
+    // check takes them. The weaker reads below only say what the page shows instead (another
+    // GTIN with the same model, the model without the variant): never "checked".
     final identities = <(Watch, String)>[
-      if (p.gtin.isNotEmpty) (base.copyWith(gtin: p.gtin, model: p.model, variant: p.variant), 'model'),
-      if (p.model.isNotEmpty) (base.copyWith(model: p.model, variant: p.variant), 'model'),
-      if (p.model.isNotEmpty && p.variant.isNotEmpty) (base.copyWith(model: p.model), 'model_no_variant'),
+      if (p.gtin.isNotEmpty || p.model.isNotEmpty) (base.copyWith(gtin: p.gtin, model: p.model, variant: p.variant), 'model'),
+      if (p.gtin.isNotEmpty && p.model.isNotEmpty) (base.copyWith(model: p.model, variant: p.variant), 'gtin_differs'),
+      if (p.model.isNotEmpty && p.variant.isNotEmpty) (base.copyWith(model: p.model), 'variant_unconfirmed'),
     ];
     final noIdentity = identities.isEmpty;
     final r = await core.readProductPage(o.url, identities: noIdentity ? [base] : [for (final i in identities) i.$1], area: area, fx: fx, automated: automated);
@@ -323,8 +375,15 @@ final class PriceSearch {
       error = 'aggregate';
     }
     var identity = '';
-    if (r.matched >= 0 && !noIdentity) {
-      identity = p.gtin.isNotEmpty && x.gtin.isNotEmpty && cleanGtin(x.gtin) == p.gtin ? 'gtin' : identities[r.matched].$2;
+    if (r.matched == 0 && !noIdentity) {
+      identity = p.gtin.isNotEmpty && x.gtin.isNotEmpty && cleanGtin(x.gtin) == p.gtin ? 'gtin' : 'model';
+    } else if (r.matched > 0) {
+      // a weaker match: the page may show another variant or product; the user checks it
+      identity = identities[r.matched].$2;
+      if (status == 'checked' || status == 'not_confirmed' && error.isEmpty) {
+        status = 'not_confirmed';
+        error = identity;
+      }
     }
     final now = _clock();
     final name = x.sellerId.isNotEmpty ? x.seller : PriceStore.offerShopName(x.shopName, x.domain, '');
@@ -475,6 +534,13 @@ final class PriceSearch {
       // best effort
     }
   }
+}
+
+/// Whether our own argv keeps helper [id] from tools and the web (Claude Code, Codex, pi, Hermes;
+/// a catalog-only helper's restrictions are its adapter's, not ours).
+bool enforcesNoWeb(String id) {
+  final h = helperFor(id);
+  return h != null && h.catalog == null;
 }
 
 /// The real helper states (ask_ai.dart's [helperStates]).

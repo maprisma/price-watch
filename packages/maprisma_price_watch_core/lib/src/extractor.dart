@@ -26,12 +26,10 @@ final class ShippingOption {
   final List<String> countries;
   final int? handlingMin, handlingMax, transitMin, transitMax;
 
-  /// Days until delivery (handling + transit), when both parts are known.
+  /// Days until delivery (handling + transit), when both parts are known. A part given only as
+  /// a minimum ("at least 2 days") leaves the maximum unknown, never the minimum taken for it.
   int? get deliveryMin => handlingMin != null && transitMin != null ? handlingMin! + transitMin! : null;
-  int? get deliveryMax {
-    final h = handlingMax ?? handlingMin, t = transitMax ?? transitMin;
-    return h != null && t != null ? h + t : null;
-  }
+  int? get deliveryMax => handlingMax != null && transitMax != null ? handlingMax! + transitMax! : null;
 
   bool reaches(List<String> destination) => countries.isEmpty || destination.any(countries.contains);
 

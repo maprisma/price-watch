@@ -28,6 +28,7 @@ import 'fetcher.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'money.dart';
+import 'service.dart' show builtinLinkOnly, comparisonSites, hostInAny;
 import 'settings.dart';
 import 'shops.dart';
 import 'store.dart';
@@ -771,7 +772,7 @@ final class ShopTrust {
 }
 
 /// Amazon and others that don't want bots are never read (service.dart's builtinLinkOnly).
-bool builtinLinkOnlyDomain(String domain) => isMarketplace(domain) && domain.startsWith('amazon.');
+bool builtinLinkOnlyDomain(String domain) => hostInAny(domain, builtinLinkOnly) || hostInAny(domain, comparisonSites);
 
 /// The level of shop [shopId] from what the store has (null: no such shop).
 TrustAssessment? assessShop(PriceStore store, int shopId, {required DateTime now}) {

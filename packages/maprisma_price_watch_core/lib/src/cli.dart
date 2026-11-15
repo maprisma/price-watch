@@ -457,6 +457,7 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       if (a.has('json')) return {'session': session.toJson()};
       return {'__text': sessionText(session), '__exit': session.status == 'failed' ? 1 : 0};
     case 'sessions':
+      ctx.search.reconcile();
       switch (sub()) {
         case 'list':
           return {

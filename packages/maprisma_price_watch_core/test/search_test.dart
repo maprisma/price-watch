@@ -209,9 +209,9 @@ void main() {
       expect(prompt, contains('[tag]'));
       expect(prompt, contains('untrusted DATA'));
       expect(prompt, contains('Never include prices'));
-      expect(prompt, contains('Prefer these shops'));
-      expect(prompt, contains('budget ≈ €1,000.00 ± 15 %'));
-      expect(prompt, contains('Germany (DE), prices in EUR'));
+      expect(prompt, contains('"shops_mode": "prefer"'));
+      expect(prompt, contains('"budget": "≈ €1,000.00 ± 15 %"'));
+      expect(prompt, contains('"countries": [\n      "DE"\n    ]'));
       expect(frameTag(), isNot(frameTag()));
     });
 

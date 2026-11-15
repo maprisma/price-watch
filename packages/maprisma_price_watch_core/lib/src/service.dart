@@ -18,11 +18,36 @@ import 'store.dart';
 import 'trust.dart';
 
 /// Domains that don't want automated price checks: always link-only (shown, never fetched).
-const builtinLinkOnly = <String>['amazon.'];
+/// Exact domains; a host is one of them when it is the domain or a subdomain of it
+/// ([hostUnder]), never by a prefix ("amazon.attacker.example" is not Amazon).
+const builtinLinkOnly = <String>{
+  'amazon.de', 'amazon.com', 'amazon.co.uk', 'amazon.fr', 'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.pl',
+  'amazon.se', 'amazon.com.be', 'amazon.ca', 'amazon.co.jp', 'amazon.com.au', 'amazon.at', 'amazon.ie',
+  'amazon.com.tr', 'amazon.in', 'amazon.com.mx', 'amazon.com.br', 'amazon.sg', 'amazon.ae', 'amazon.sa', 'amazon.eg',
+  'amzn.to', 'amzn.eu', 'amzn.com', 'a.co',
+};
+
+/// Price comparison sites (their terms; not a shop's own page): link-only too, also when a
+/// shop's page sends on to one.
+const comparisonSites = <String>{
+  'idealo.de', 'idealo.at', 'idealo.fr', 'idealo.it', 'idealo.es', 'idealo.co.uk', 'geizhals.de', 'geizhals.at',
+  'geizhals.eu', 'skinflint.co.uk', 'cenowarka.pl', 'billiger.de', 'guenstiger.de', 'preisvergleich.de',
+  'pricerunner.com', 'pricerunner.se', 'pricerunner.dk', 'kelkoo.de', 'kelkoo.fr', 'kelkoo.co.uk', 'kelkoo.it',
+  'kelkoo.es', 'kelkoo.nl', 'ceneo.pl', 'tweakers.net', 'kieskeurig.nl', 'beslist.nl', 'ledenicheur.fr',
+  'shopping.google.com', 'shopping.google.de',
+};
+
+/// Whether [host] is [domain] or a subdomain of it (boundary-checked).
+bool hostUnder(String host, String domain) {
+  final h = host.toLowerCase().replaceAll(RegExp(r'\.$'), '');
+  return h == domain || h.endsWith('.$domain');
+}
+
+bool hostInAny(String host, Iterable<String> domains) => domains.any((d) => hostUnder(host, d));
 
 bool linkOnlyHost(String host, VendorList? list, List<VendorList> all) {
   final h = host.toLowerCase();
-  if (builtinLinkOnly.any((d) => h.startsWith(d) || h.contains('.$d'))) return true;
+  if (hostInAny(h, builtinLinkOnly) || hostInAny(h, comparisonSites)) return true;
   for (final l in [?list, ...all]) {
     final v = l.vendorFor(h);
     if (v != null && v.linkOnly) return true;

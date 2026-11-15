@@ -69,10 +69,25 @@ class AskPageState extends State<AskPage> {
   PriceModel get model => widget.model;
   PriceSearch? get search => model.services.search;
 
+  /// Why the shared helper can't be used now (null: it can, or not known yet).
+  String? helperIssue;
+
   @override
   void initState() {
     super.initState();
     widget.request.addListener(_typed);
+    unawaited(_checkHelper());
+  }
+
+  Future<void> _checkHelper() async {
+    final s = search;
+    if (s == null) return;
+    try {
+      await s.helper();
+      if (mounted) setState(() => helperIssue = null);
+    } on SearchUnavailable catch (e) {
+      if (mounted) setState(() => helperIssue = e.message);
+    }
   }
 
   @override
@@ -289,6 +304,14 @@ class AskPageState extends State<AskPage> {
             ),
           ],
         ),
+        if (helperIssue != null)
+          NoteCard(
+            key: const ValueKey('ask-helper-issue'),
+            level: NoteLevel.warning,
+            title: tr('The AI helper can’t be used'),
+            text: helperIssue!,
+            action: TextButton(onPressed: () => unawaited(model.services.openAi()), child: Text(tr('Open Maprisma Settings'))),
+          ),
         if (search != null && !search!.webSearchAllowed) _webOffNote(context),
         if (sessions.isNotEmpty)
           SettingsSection(
@@ -515,13 +538,23 @@ class AskPageState extends State<AskPage> {
           text: s.error.isEmpty ? tr('Something went wrong.') : s.error,
         ),
       );
-    } else if (s.status == 'cancelled') {
+    } else if (s.status == 'cancelled' || s.status == 'interrupted') {
+      final unread = s.mode == 'web' && s.products.any((p) => p.offers.any((o) => o.status == 'cancelled'));
       out.add(
         NoteCard(
-          key: const ValueKey('ask-cancelled'),
+          key: ValueKey(s.status == 'cancelled' ? 'ask-cancelled' : 'ask-interrupted'),
           level: NoteLevel.info,
-          title: tr('Stopped'),
-          text: tr('What was read before stays; pages not read yet say so.'),
+          title: s.status == 'cancelled' ? tr('Stopped') : tr('Interrupted'),
+          text: s.status == 'cancelled'
+              ? tr('What was read before stays; pages not read yet say so.')
+              : tr('Price Watch was closed while this search ran. What was read before stays; pages not read yet say so.'),
+          action: unread && search?.job == null
+              ? TextButton(
+                  key: const ValueKey('ask-continue'),
+                  onPressed: () => unawaited(_continue(s.id)),
+                  child: Text(tr('Continue checking')),
+                )
+              : null,
         ),
       );
     }
@@ -575,20 +608,16 @@ class AskPageState extends State<AskPage> {
     ].where((x) => x.isNotEmpty).join(' · ');
     final watching =
         p.watchId != null && model.watches.any((w) => w.id == p.watchId);
-    final fit =
-        best == null ||
-            !c.hasBudget ||
-            best.comparedCurrency != c.budgetCurrency
-        ? null
-        : _fits(c, best.comparedMinor!);
+    // a budget fits only a delivered total with known shipping
+    final fit = best == null ? null : fitsBudget(c, best);
     final bestLine = best == null
         ? (s.mode == 'web'
               ? tr('No price confirmed yet')
               : tr('No price yet: paste a product page'))
         : [
-            trf('from {0}', [
-              money(best.comparedMinor!, best.comparedCurrency!),
-            ]),
+            best.shippingMinor == null
+                ? trf('from {0} + shipping unknown', [money(best.comparedMinor!, best.comparedCurrency!)])
+                : trf('from {0}', [money(best.comparedMinor!, best.comparedCurrency!)]),
             best.displayShop,
             if (fit == true) tr('within your budget'),
             if (fit == false) tr('outside your budget'),
@@ -711,10 +740,12 @@ class AskPageState extends State<AskPage> {
     );
   }
 
-  static bool? _fits(SearchConstraints c, int minor) {
-    final (lo, hi) = c.budgetRange;
-    if (lo == null && hi == null) return null;
-    return (lo == null || minor >= lo) && (hi == null || minor <= hi);
+  Future<void> _continue(int id) async {
+    try {
+      await search?.continueChecking(id);
+    } on SearchUnavailable catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _add(
@@ -811,6 +842,7 @@ String sessionStatusName(String status) => switch (status) {
   'checking' => tr('reading the pages'),
   'failed' => tr('did not work'),
   'cancelled' => tr('stopped'),
+  'interrupted' => tr('interrupted'),
   _ => tr('done'),
 };
 
@@ -861,6 +893,8 @@ String offerText(SearchOffer o, DateTime now) {
     _ => switch (o.error) {
       'no_identity' => tr('The page doesn’t show which model it is.'),
       'aggregate' => tr('The lowest of several offers: maybe another variant.'),
+      'variant_unconfirmed' => tr('The page names the model but not the variant: it may be another variant. Check it.'),
+      'gtin_differs' => tr('The page shows another EAN/GTIN than the proposed one: it may be another product. Check it.'),
       final e when e.isNotEmpty => problemText(e),
       _ => tr('Something went wrong.'),
     },

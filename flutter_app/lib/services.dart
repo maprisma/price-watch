@@ -188,6 +188,8 @@ final class PriceModel extends ChangeNotifier {
   Watch? get selectedWatch => watches.where((w) => w.id == selected).firstOrNull;
 
   void reload() {
+    // a search left running by a process that is gone: interrupted (its results stay)
+    services.search?.reconcile();
     watches = store.watches();
     areas = store.areas();
     vendorLists = store.vendorLists();

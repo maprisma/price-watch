@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:sqlite3/sqlite3.dart';
 
@@ -65,7 +66,8 @@ final class SearchOffer {
   final String status;
   final String error;
 
-  /// How the page confirmed the product: gtin · model · model_no_variant · '' (not at all).
+  /// How the page confirmed the product: gtin · model (the whole proposed identity) ·
+  /// gtin_differs / variant_unconfirmed (only a weaker match: not confirmed) · '' (not at all).
   final String identity;
   final String pageTitle, pageGtin, pageMpn, image;
   final int? priceMinor, shippingMinor, comparedMinor, deliveryMinDays, deliveryMaxDays;
@@ -224,7 +226,8 @@ final class SearchSession {
   /// terms only)
   final String mode;
 
-  /// discovering · checking · done · failed · cancelled
+  /// discovering · checking · done · failed · cancelled · interrupted (its process ended
+  /// without finishing: a crash, a forced quit)
   final String status;
   final String helper, helperName, error, note;
   final DateTime createdAt, updatedAt;
@@ -283,13 +286,45 @@ List<String>? _stringsOrNull(Object? v) {
   return j is List ? [for (final e in j) if (e is String) e] : null;
 }
 
+/// When process [processId] started (`/proc/<pid>/stat` field 22, clock ticks since boot), or
+/// null when there is no such process: with the pid it names one process run, also after the
+/// pid was reused.
+String? processStart(int processId) {
+  try {
+    final stat = File('/proc/$processId/stat').readAsStringSync();
+    final fields = stat.substring(stat.lastIndexOf(')') + 2).split(' ');
+    return fields.length > 19 ? fields[19] : null;
+  } on Object {
+    return null;
+  }
+}
+
 extension SearchStore on PriceStore {
   int createSession(String query, SearchConstraints constraints, {required String mode, String helper = '', String helperName = '', required DateTime now}) {
     db.execute(
-      'INSERT INTO search_sessions (query, constraints, mode, status, helper, helper_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [query, jsonEncode(constraints.toJson()), mode, 'discovering', helper, helperName, PriceStore.stamp(now), PriceStore.stamp(now)],
+      'INSERT INTO search_sessions (query, constraints, mode, status, helper, helper_name, owner_pid, owner_start, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [query, jsonEncode(constraints.toJson()), mode, 'discovering', helper, helperName, pid, processStart(pid), PriceStore.stamp(now), PriceStore.stamp(now)],
     );
     return db.lastInsertRowId;
+  }
+
+  /// This process runs session [id] now (Continue checking).
+  void claimSession(int id, {required String status, required DateTime now}) =>
+      db.execute('UPDATE search_sessions SET status = ?, owner_pid = ?, owner_start = ?, updated_at = ? WHERE id = ?', [status, pid, processStart(pid), PriceStore.stamp(now), id]);
+
+  /// Sessions still marked running, with the process that runs them.
+  List<({int id, int? ownerPid, String? ownerStart})> runningSessions() => [
+    for (final r in db.select("SELECT id, owner_pid, owner_start FROM search_sessions WHERE status IN ('discovering', 'checking')"))
+      (id: r['id'] as int, ownerPid: r['owner_pid'] as int?, ownerStart: r['owner_start'] as String?),
+  ];
+
+  /// Pages a stopped or interrupted search didn't read: pending again (Continue checking).
+  int reopenCancelled(int sessionId) {
+    db.execute(
+      "UPDATE search_offers SET status = 'pending' WHERE status = 'cancelled' AND product_id IN (SELECT id FROM search_products WHERE session_id = ?)",
+      [sessionId],
+    );
+    return db.updatedRows;
   }
 
   void updateSession(int id, {String? status, String? error, String? note, DateTime? checkedAt, required DateTime now}) {
@@ -486,9 +521,9 @@ extension SearchStore on PriceStore {
 }
 
 /// A watch to define from [p] of [s] (the Define watch dialog fills it in; Save makes it): the
-/// default parameter set [set], the search's area and vendor list, the product's identity as
-/// the pages confirmed it (a GTIN only when every checked page showed the same one; the variant
-/// only when a page named it), and its pages as seed URLs (checked ones first, cheapest first;
+/// default parameter set [set], the search's area and vendor list, the proposed identity as it
+/// is (GTIN, model, variant; a GTIN the pages showed fills in only a missing one, when every
+/// checked page showed the same), and its pages as seed URLs (checked ones first, cheapest first;
 /// not those that showed another product or were blocked). The budget is no target price: the
 /// drop rule stays the set's.
 Watch watchDraft(SearchSession s, SearchProduct p, ParamSet set, {List<Area> areas = const [], List<VendorList> lists = const []}) {
@@ -499,7 +534,6 @@ Watch watchDraft(SearchSession s, SearchProduct p, ParamSet set, {List<Area> are
   final checked = [for (final o in p.offers) if (o.checked) o]..sort((a, b) => a.comparedMinor!.compareTo(b.comparedMinor!));
   final gtins = {for (final o in checked) if (o.pageGtin.isNotEmpty) o.pageGtin};
   final confirmedGtin = gtins.length == 1 && checked.every((o) => o.pageGtin.isEmpty || o.pageGtin == gtins.first) && (p.gtin.isEmpty || p.gtin == gtins.first) ? gtins.first : '';
-  final variantNamed = checked.any((o) => o.identity == 'gtin' || o.identity == 'model');
   final rest = [
     for (final o in p.offers)
       if (!o.checked && const {'not_confirmed', 'link_only', 'pending', 'cancelled', 'error'}.contains(o.status)) o,
@@ -510,13 +544,23 @@ Watch watchDraft(SearchSession s, SearchProduct p, ParamSet set, {List<Area> are
   }
   w = w.copyWith(
     title: p.title,
-    gtin: confirmedGtin,
+    gtin: p.gtin.isNotEmpty ? p.gtin : confirmedGtin,
     model: p.model,
-    variant: variantNamed || checked.isEmpty ? p.variant : '',
+    variant: p.variant,
     condition: p.condition,
     seedUrls: urls,
     areaId: area?.id,
     vendorListId: listOk ? () => c.vendorListId : null,
   );
   return w;
+}
+
+/// Whether a checked offer fits the budget: only with a delivered total the page confirmed
+/// (shipping to the area known) in the budget's currency; null when that can't be said.
+bool? fitsBudget(SearchConstraints c, SearchOffer o) {
+  if (!o.checked || o.shippingMinor == null || o.ships == false || !c.hasBudget || o.comparedCurrency != c.budgetCurrency) return null;
+  final (lo, hi) = c.budgetRange;
+  if (lo == null && hi == null) return null;
+  final m = o.comparedMinor!;
+  return (lo == null || m >= lo) && (hi == null || m <= hi);
 }

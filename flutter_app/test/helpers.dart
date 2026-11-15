@@ -66,7 +66,12 @@ String productPage(String name, {String gtin = '', String mpn = '', String price
         '@type': 'OfferShippingDetails',
         'shippingRate': {'@type': 'MonetaryAmount', 'value': shipping, 'currency': currency},
         'shippingDestination': {'@type': 'DefinedRegion', 'addressCountry': 'DE'},
-        if (days != null) 'deliveryTime': {'@type': 'ShippingDeliveryTime', 'transitTime': {'@type': 'QuantitativeValue', 'minValue': 1, 'maxValue': days}},
+        if (days != null)
+          'deliveryTime': {
+            '@type': 'ShippingDeliveryTime',
+            'handlingTime': {'@type': 'QuantitativeValue', 'minValue': 0, 'maxValue': 1, 'unitCode': 'DAY'},
+            'transitTime': {'@type': 'QuantitativeValue', 'minValue': 1, 'maxValue': days - 1, 'unitCode': 'DAY'},
+          },
       },
   };
   final product = {'@context': 'https://schema.org', '@type': 'Product', 'name': name, if (gtin.isNotEmpty) 'gtin13': gtin, if (mpn.isNotEmpty) 'mpn': mpn, 'offers': offer};
@@ -204,6 +209,8 @@ Future<TestWindow> openWindow(
   bool webSearch = true,
   String? askAnswer,
   Completer<void>? askGate,
+  String helper = 'claude',
+  List<Map<String, dynamic>>? helperStates,
 }) async {
   configureLanguage('en');
   // no real voice service in tests: the mic button stays hidden
@@ -228,7 +235,7 @@ Future<TestWindow> openWindow(
   final core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => testNow, trust: shopTrust);
   final shared = '${dir.path}/config/maprisma-ai/settings.json';
   Directory('${dir.path}/config/maprisma-ai').createSync(recursive: true);
-  File(shared).writeAsStringSync(jsonEncode({'helper': 'claude', 'web_search': webSearch}));
+  File(shared).writeAsStringSync(jsonEncode({'helper': helper, 'web_search': webSearch}));
   final asked = <(String, String, bool)>[];
   final search = PriceSearch(
     store: store,
@@ -239,7 +246,7 @@ Future<TestWindow> openWindow(
     sharedSettingsFile: shared,
     stateDir: '${dir.path}/state',
     clock: () => testNow,
-    statesOverride: () async => [{'id': 'claude', 'name': 'Claude Code', 'installed': true, 'signed_in': true, 'local': false}],
+    statesOverride: () async => helperStates ?? [{'id': 'claude', 'name': 'Claude Code', 'installed': true, 'signed_in': true, 'local': false}],
     askOverride: (id, prompt, web) async {
       asked.add((id, prompt, web));
       if (askGate != null) await askGate.future;

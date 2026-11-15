@@ -77,5 +77,6 @@ described in [architecture.md](architecture.md).
 - [x] CLI `ask`, `sessions`; 8 languages; tests (core, Flutter), screenshots; tooltips like Maprisma's
 - [ ] a real end-to-end run with the real helper and web search (`web_search` is not set on this PC:
       no `~/.config/maprisma-ai/settings.json`), then real shops' pages
-- [ ] install; Codex review of step 4
+- [x] Codex review of step 4 ([codex-review-step4.md](research/codex-review-step4.md), 7 findings fixed + delivery days)
+- [ ] install
 

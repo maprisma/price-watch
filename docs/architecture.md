@@ -587,3 +587,40 @@ light text on dark themes, the inverted surface on light ones, the control radiu
   Screenshots `shots/*-22…27-*.png` (prompt, checking, results, dialog over the list, Watching,
   suggestions).
 
+### Codex review of step 4 ([codex-review-step4.md](research/codex-review-step4.md))
+
+All 7 findings held and are fixed; each has a regression test that fails on da9035e
+(`test/review4_test.dart`, `flutter_app/test/review4_window_test.dart`):
+
+1. **Identity:** only the whole proposed identity (GTIN, model, variant) makes an offer
+   `checked`. A page with the model but another GTIN (`gtin_differs`) or without the variant
+   (`variant_unconfirmed`) is `not_confirmed` with "it may be another … — check it"; Define watch keeps
+   the proposed GTIN, model and variant (a page's GTIN fills in only a missing one). The earlier
+   fallbacks that dropped them are gone.
+2. **Prompt:** every variable input — the request, the app's reading (category, budget, condition),
+   the area's name, countries and currency, the shops and their mode — goes inside the frame as one
+   JSON object; the instructions around it are fixed text.
+3. **Web search off:** only helpers whose "no tools, no web" our own argv enforces (Claude Code,
+   Codex, pi, Hermes: `enforcesNoWeb`) are used; a catalog-only helper (its restrictions are its
+   adapter's) is refused with "This helper can't be limited to no web search: switch web search on
+   … or choose another helper", shown on the Ask AI page; "auto" skips such helpers. With web search
+   on, any helper may be used.
+4. **Domains:** exact domains and boundary-checked subdomains (`hostUnder`), never prefixes:
+   Amazon's country domains and short links, comparison sites (idealo, Geizhals, billiger.de, …) and
+   search engines are explicit lists. Comparison sites are link-only everywhere (watches too), so a
+   shop page that redirects to one is refused (`redirect_refused`), never fetched.
+5. **Budget numbers:** `budgetAmount` checks the whole grammar (one thousands separator used
+   throughout: `.` `,` `'` `’` or a space; a decimal part after the other one, at most the currency's
+   digits; none for JPY) and returns null instead of throwing or cutting; the dialog says so.
+6. **Budget fit:** only for a checked offer whose shipping to the area is known (`fitsBudget`); with
+   unknown shipping the product says "from €990.00 + shipping unknown" and no budget verdict.
+7. **Interrupted sessions:** a session records the process that runs it (pid + its start time from
+   `/proc/<pid>/stat`, migration 6 changed before it was ever installed). When sessions are listed or
+   opened (`PriceSearch.reconcile`), a running one whose process is gone — or, in this process, has
+   no job — becomes `interrupted`, its unread pages `cancelled`, the rest kept; **Continue checking**
+   reads them (no new helper call), also after a Cancel.
+
+Delivery days: the extractor already read `handlingTime` + `transitTime` (`unitCode` DAY); the
+window tests' fixture had only a transit time, so their delivery stayed unknown (fixture fixed; a
+real-world-shaped test added). `ShippingOption.deliveryMax` no longer takes a minimum for the
+maximum: a minimum-only duration leaves the maximum unknown.

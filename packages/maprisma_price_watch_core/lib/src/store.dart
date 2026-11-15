@@ -264,7 +264,9 @@ const _migrations = <String>[
   ''',
   // 6 (step 4): Ask AI's search sessions (the request, the app's reading of it, how products
   // were found), the products the helper proposed and the offers the app read on their pages.
-  // A product a watch was defined from keeps the watch's id ("Watching").
+  // A product a watch was defined from keeps the watch's id ("Watching"). A running session names
+  // the process that runs it (pid + its start time): one whose process is gone is "interrupted".
+  // (Changed during step 4's review; schema 6 was never installed before.)
   '''
   CREATE TABLE search_sessions (
     id INTEGER PRIMARY KEY,
@@ -276,6 +278,8 @@ const _migrations = <String>[
     helper_name TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
+    owner_pid INTEGER,
+    owner_start TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     checked_at TEXT
