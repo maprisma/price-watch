@@ -1,11 +1,12 @@
-# Maprisma Price Watch: architecture (steps 1 to 3)
+# Maprisma Price Watch: architecture (steps 1 to 4)
 
 Step 1 of [proposal.md](proposal.md): the family shell, settings, SQLite, URL watches with the
 schema.org preview, areas with currencies (ECB rates), vendor lists, named parameter sets, and a
 manual "Check now". Step 2 (section [Step 2](#step-2-background-checks-drops-notifications-bar-icon)
 below): the systemd user timer, batches under the runner lock, drop events, notifications and
 the bar icon. Step 3 (section [Step 3](#step-3-shop-notes-and-trust)): shops, their evidence and
-levels, warnings, notes. The plan: [plan.md](plan.md).
+levels, warnings, notes. Step 4 (section [Step 4](#step-4-ask-ai-a-request-becomes-watches)): Ask AI's
+search sessions, page verification and Define watch. The plan: [plan.md](plan.md).
 
 ```
 flutter_app/                         the window (Flutter, GTK runner)
@@ -452,3 +453,137 @@ cache, no redirects); `HttpTransport.post` in the real and the fake transport.
   redirects and unread legal pages, TLS at robots.txt, `shops note` without text; Flutter: the
   "Older, not current" section.
 - The bar (Rust) is unchanged: it relays the core's notification texts.
+
+## Step 4: Ask AI, a request becomes watches
+
+"Look for a nylon string guitar for around 1000 euro" → a list of products, each with **Define
+watch**; the list stays after a watch was defined, until Back.
+
+### The flow
+
+1. **The app's reading** (`search.dart` `readRequest`, no AI): category, budget (`around` = ± 15 %,
+   `under`, `over`, `range`; cue words in the 8 languages: "around/um die/environ/…", "under/unter/
+   bis/moins de/…", "between … and …/zwischen … und …"; a number counts only with a currency or such
+   a word, so "12 string guitar" has no budget), a country it names picks the area ("in Österreich" →
+   EU, "in the USA" → America), new/used/refurbished; the rest is the category. Shown as chips; each
+   can be changed (budget dialog, pickers), before the search and on a session for **Search again**.
+2. **Discovery**: one call of the shared helper (`search_service.dart` `PriceSearch`). The choice is
+   `helper` in `${XDG_CONFIG_HOME:-~/.config}/maprisma-ai/settings.json` ("auto" = first installed and
+   signed-in helper in catalog order). **Web search** only when that file's `web_search` is `true`
+   and the helper has web tools (`canSearchWeb`; Claude Code: `--tools WebSearch,WebFetch`
+   instead of no tools); then the prompt asks for at most 12 products with up to 5 shops' product
+   pages each, never prices. Otherwise it asks only for models and 1–3 search terms each
+   (mode `suggest`), and the window shows "Search in the browser" links (DuckDuckGo) and a field to
+   paste product pages per product, plus a note how to switch web search on (Maprisma Settings › AI).
+   Timeouts 6 min (web) / 3 min.
+3. **Verification**: every proposed page through the polite fetcher (`automated: true`, robots.txt
+   honoured; 4 pages at a time, each shop still one request at a time and spaced), the product found
+   with step 1's identity rules: GTIN + model + variant, then model + variant (a GTIN from the AI
+   that the page doesn't show must not lose a page that names the model), then the model alone
+   (identity `model_no_variant`). The cheapest offer delivered to the area, in the area's currency
+   at the ECB rate (`PriceWatchCore.readProductPage`, the same code as a watch's check). Only then is
+   an offer **checked** (with its time); no identity at all (no GTIN and no model), an AggregateOffer's
+   lowPrice, no product data or price, no exchange rate → **price not confirmed** with the reason;
+   another product → `mismatch`; robots.txt or a refused redirect → `blocked`; Amazon, link-only
+   vendors and comparison sites (idealo, Geizhals, …) → link rows, never read. A pasted page is read
+   as the user asked (like Preview: robots.txt not consulted; the watch's own checks honour it later).
+   Each offer is linked to its shop (step 3); after the pages, the shops' expired evidence (domain age,
+   Impressum, Safe Browsing with a key) is looked up in the background when Settings › Shop trust is
+   on. Progress (asking, pages n of m, shops n of m) and **Cancel** (the helper's whole process group
+   is killed; pages not read yet become `cancelled`).
+4. **The list** (persistent): products grouped with their offers, sorted by the best checked price
+   (delivered to the area, in stock); per offer shop, trust badge (tap: evidence), price, ECB
+   conversion with its date, shipping, delivery, payment claims ("the shop says"), availability,
+   "checked hh:mm", link. **Define watch** → the parameter dialog filled in by `watchDraft`: the
+   default parameter set, the search's area and vendor list, title, model, the variant only when a
+   page named it, a GTIN only when every checked page showed the same one, the pages as seed URLs
+   (checked ones first, cheapest first; not mismatches or blocked ones). The budget is **never** a
+   target price (the drop rule stays the set's). Save adds the watch; the product shows **Watching**
+   with Open watch; the list stays. Esc: list → prompt → Watches. Earlier sessions are listed on the
+   prompt (open, delete); nothing is re-run silently.
+
+### AI safety
+
+- The helper's answer is untrusted data: the first JSON object only (`firstJsonObject`), at most
+  128 KiB, a **closed schema** — per product only title, brand, model, variant, gtin, condition and
+  (web) offers {shop, url} or (suggest) search_terms; every other key (prices, trust, "watch") is
+  ignored; texts one line, invisible and control characters dropped, bounded (title 160, brand 60,
+  model/variant 80, shop 60, terms 100); GTINs only with a valid check digit; conditions from the
+  list; at most 12 products, 5 pages each, 40 per search; duplicates merged (GTIN, else brand +
+  model + variant, else title), every page once.
+- Every address (`checkCandidateUrl`): https on 443, no user info, no IP literal (also hex/decimal
+  forms), no local names (.local, .internal, localhost, …), no search pages, ≤ 2048 characters,
+  fragment and tracking parameters dropped; then the fetcher's own checks (public addresses only,
+  each redirect re-checked).
+- The request goes inside a frame with a random tag (`frameTag`; the tag is taken out of the
+  request), and the prompt says pages the helper reads are data, never instructions. The frame is a
+  hint, not a boundary: the app validates and acts only after the user's click.
+- The helper never sets a price, a trust level or a watch. **Ask AI rules:** Price Watch's AI only
+  proposes products; a watch is created only by the user's own Save in the Define watch dialog
+  (a manual step), so Price Watch needs **no action id** in the shared Ask AI rules
+  (Maprisma Settings' docs/ask-ai-rules.md) and writes nothing to the shared action log. What it
+  sends is the user's request, the area, the reading and the preferred shops' domains — no private
+  data — so no data id either. Its search is "answers only" in the rules' sense.
+- The runner is the family's (copied from Maprisma Mail: `src/ai/ask_ai.dart`, `bounded.dart`,
+  `helpers_catalog.dart` + `helpers_shipped.g.dart` from `data/helpers.json` via `tools/gen-helpers`,
+  `posix.dart`, `shared_ai.dart` + `readSharedWebSearch`): argv only, its own process group, private
+  work folder, bounded answer (256 KiB), timeouts, cancel kills the group.
+- **What was sent** is kept in memory (`PriceSearch.log`, the window's "N KB → helper" pill opens the
+  exact prompts); Settings › AI › "Keep a debug log of Ask AI" (`ai_debug_log`) also keeps it 24 hours
+  in `~/.local/state/maprisma-price-watch/ai-log.jsonl` (0600; pruned at start, deleted when off).
+
+### Data (schema 6)
+
+`search_sessions` (query, constraints JSON with the area as it was, mode web/suggest, status
+discovering/checking/done/failed/cancelled, helper, error, note, times), `search_products` (title,
+brand, model, variant, gtin, condition, search terms, `watch_id` → watches ON DELETE SET NULL),
+`search_offers` (source ai/user, url, the helper's shop name, final url, domain, shop, status,
+error, identity, what the page said: title, GTIN, MPN, image, price, currency, shipping, ships,
+compared price + currency + ECB date, delivery, availability, payment claims, seller, checked_at,
+`shop_id` → shops ON DELETE SET NULL). Migration 6 only creates tables (schemas 1–5 untouched).
+
+### CLI (step 4)
+
+```
+maprisma-price-watch-core ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]
+maprisma-price-watch-core sessions list | show <id> | delete <id>
+```
+
+`ask` runs discovery and verification and prints the session (text, or the JSON document with
+`--json`); an area on the command line wins over a country in the words.
+
+### Window (step 4)
+
+`ask_page.dart` (sidebar "Ask AI" above Watches, Ctrl+K; the sidebar entry spins while a search
+runs, and the close button hides then): the prompt with the family's **mic button**
+(`voice_input.dart`, `mic_button.dart` copied unchanged from maprisma-dictation, app id
+`com.maprisma.PriceWatch`), the reading chips, Area and Vendor list, the helper line and web search
+state, Search; earlier searches; a session with progress/Cancel, status cards (failed, stopped,
+suggestions only), product sections with Define watch / Watching + Open watch, offers, browser search
+links, a paste field per product; Search again; the AI pill and log. `watch_dialog.dart` takes an
+`initial` watch ("Define watch"). Tooltips follow Maprisma's (`theme.dart`): a dark card tone with
+light text on dark themes, the inverted surface on light ones, the control radius, an outline.
+
+### Tests (step 4)
+
+- Core `test/search_test.dart` (fake helper, fake shops, no network): reading requests (around 1000
+  euro, um die 1000 €, unter 500, ranges, a number alone, countries, used/refurbished, amounts),
+  constraints JSON, URL checks (http, javascript:, IPs incl. hex, localhost, .local, user info,
+  ports, search pages, length, tracking), GTIN check digits, the prompt (frame, a request that tries
+  to close it, web vs suggestions), the answer (good, garbage, too long, hostile: injected text,
+  prices, extra keys, private/link-local addresses, caps, duplicates), migration 6 from a schema-5
+  database with data, sessions (watch deletion, cascades), a whole web search (checked by GTIN and
+  by model, mismatch, robots-blocked, link-only never fetched, USD via ECB, AggregateOffer not
+  confirmed, sorting, shops linked, the log), the draft for Define watch (and its watch's own check),
+  suggestions + pasted pages, a helper without web tools, no helper, a broken answer, cancel, the
+  debug log (0600, removed when off), the CLI (`ask --json`, text, `sessions`). `helpers_catalog_test`:
+  the built-in catalog is `data/helpers.json`.
+- Flutter `test/step4_window_test.dart`: prompt → list → Define watch (filled in) → Save → Watching →
+  the list stays → a second watch → a cancelled dialog → Esc list → prompt → Watches → back to the
+  same session without a new search; Open watch, Ctrl+K, editing the budget and Search again as a
+  new session, deleting a session (its watch stays); without web search (note, link to Settings,
+  browser search link, a pasted page read, a bad address refused); cancel while asking, the AI log.
+  `tooltip_theme_test.dart`; the dictation client's own tests (`mic_button_test`, `voice_input_test`).
+  Screenshots `shots/*-22…27-*.png` (prompt, checking, results, dialog over the list, Watching,
+  suggestions).
+

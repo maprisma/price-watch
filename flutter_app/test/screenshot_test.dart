@@ -1,5 +1,7 @@
 // Offscreen pictures of the window for the look check (MAPRISMA_SHOTS=<folder>), on an
 // in-memory store with demo watches; without MAPRISMA_SHOTS they only check the states draw.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,5 +120,65 @@ void main() {
   testWidgets('shots: first start', (tester) async {
     await openWindow(tester, demo: false, size: const Size(1000, 640));
     await saveShot(tester, 'dark-11-first-start');
+  });
+
+  for (final (name, look) in [('dark', darkLook), ('light', lightLook)]) {
+    testWidgets('shots: Ask AI ($name)', (tester) async {
+      final w = await openWindow(tester, look: look, size: const Size(1280, 1000));
+      // an earlier search, so the prompt lists one
+      await w.search.search('Kopfhörer unter 300 €', readRequest('Kopfhörer unter 300 €', area: w.store.areas().first));
+      await tester.tap(find.byKey(const ValueKey('nav-ask')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const ValueKey('ask-request')), 'Look for a nylon string guitar for around 1000 euro');
+      await tester.pump();
+      await settle(tester);
+      await saveShot(tester, '$name-22-ask-prompt');
+      // checking: the pages wait
+      final gate = w.gated.gate = Completer<void>();
+      await tester.tap(find.byKey(const ValueKey('ask-search')));
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await saveShot(tester, '$name-23-ask-checking');
+      gate.complete();
+      w.gated.gate = null;
+      for (var i = 0; i < 60 && w.search.job != null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await settle(tester);
+      await saveShot(tester, '$name-24-ask-results');
+      final s = w.store.searchSession(w.store.searchSessions().first.id)!;
+      final yamaha = s.products.firstWhere((p) => p.model == 'C40II');
+      await tester.tap(find.byKey(ValueKey('product-define-${yamaha.id}')));
+      await settle(tester);
+      await saveShot(tester, '$name-25-ask-define-watch');
+      await tester.tap(find.byKey(const ValueKey('watch-save')));
+      await settle(tester);
+      final cordoba = s.products.firstWhere((p) => p.model == 'C10');
+      await tester.tap(find.byKey(ValueKey('product-define-${cordoba.id}')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('watch-save')));
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      await saveShot(tester, '$name-26-ask-watching');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('shots: Ask AI without web search', (tester) async {
+    final w = await openWindow(tester, webSearch: false, size: const Size(1280, 1000));
+    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('ask-request')), 'Suche eine Konzertgitarre um die 1000 €');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('ask-search')));
+    for (var i = 0; i < 30 && (w.search.job != null || w.store.searchSessions().isEmpty); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    await settle(tester);
+    await saveShot(tester, 'dark-27-ask-suggestions');
   });
 }
