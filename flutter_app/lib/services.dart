@@ -167,8 +167,13 @@ final class PriceModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Notes and warnings from before the shop list was corrected that belong to no shop yet.
+  List<Shop> unassignedShops = const [];
+
   void _loadShops() {
-    shops = store.shops();
+    final all = store.shops();
+    shops = [for (final s in all) if (!s.unassigned) s];
+    unassignedShops = [for (final s in all) if (s.unassigned) s];
     shopById
       ..clear()
       ..addAll({for (final s in shops) s.id: s});
@@ -212,6 +217,17 @@ final class PriceModel extends ChangeNotifier {
     final saved = store.addWarning(w);
     reload();
     return saved;
+  }
+
+  /// An unassigned shop's notes and warnings given to [toId].
+  void assignEvidence(int fromId, int toId) {
+    store.assignShopEvidence(fromId, toId, now: now);
+    reload();
+  }
+
+  void deleteUnassigned(int id) {
+    store.deleteUnassignedShop(id);
+    reload();
   }
 
   void removeWarning(int id) {

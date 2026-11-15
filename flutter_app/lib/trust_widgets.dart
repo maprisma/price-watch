@@ -502,7 +502,7 @@ class ShopsPage extends StatelessWidget {
       final r = rank(a).compareTo(rank(b));
       return r != 0 ? r : a.label.toLowerCase().compareTo(b.label.toLowerCase());
     });
-    if (shops.isEmpty) {
+    if (shops.isEmpty && model.unassignedShops.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(AppSpace.xl),
@@ -529,8 +529,78 @@ class ShopsPage extends StatelessWidget {
             for (final s in shops) _shopRow(context, s),
           ],
         ),
+        if (model.unassignedShops.isNotEmpty)
+          SettingsSection(
+            key: const ValueKey('unassigned-section'),
+            title: tr('From before the shop list was corrected'),
+            note: tr('These notes and warnings were kept for a name that turned out to hold several shops (or a seller known only by name). Assign them to the shop they are about, or delete them.'),
+            children: [for (final u in model.unassignedShops) _unassignedRow(context, u)],
+          ),
       ],
     );
+  }
+
+  Widget _unassignedRow(BuildContext context, Shop u) {
+    final scheme = Theme.of(context).colorScheme;
+    final warnings = model.shopWarnings[u.id] ?? const <ShopWarning>[];
+    return SettingsItem(
+      key: ValueKey('unassigned-${u.id}'),
+      leading: Icon(Icons.inventory_2_outlined, size: 20, color: scheme.onSurfaceVariant),
+      title: u.isSeller ? trf('{0} on {1}', [u.seller, u.domain]) : u.domain,
+      description: [
+        if (u.notes.isNotEmpty) trf('Note: {0}', [u.notes.split('\n').first]),
+        for (final w in warnings) warningText(w),
+      ].join(' · '),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(key: ValueKey('unassigned-assign-${u.id}'), onPressed: () => _assign(context, u), child: Text(tr('Assign…'))),
+          IconButton(
+            key: ValueKey('unassigned-delete-${u.id}'),
+            tooltip: tr('Delete'),
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(tr('Delete these notes and warnings?')),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+                    FilledButton(key: const ValueKey('unassigned-delete-ok'), onPressed: () => Navigator.pop(context, true), child: Text(tr('Delete'))),
+                  ],
+                ),
+              );
+              if (ok == true) model.deleteUnassigned(u.id);
+            },
+            icon: Icon(Icons.delete_outline, size: 18, color: scheme.error),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _assign(BuildContext context, Shop u) async {
+    // the shops of the same domain first (the tenants it held), then the rest
+    final candidates = [...model.shops]..sort((a, b) {
+      int near(Shop s) => s.domain == u.domain || s.domain.endsWith('.${u.domain}') ? 0 : 1;
+      final r = near(a).compareTo(near(b));
+      return r != 0 ? r : a.label.toLowerCase().compareTo(b.label.toLowerCase());
+    });
+    final to = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        key: const ValueKey('assign-dialog'),
+        title: Text(trf('Assign to which shop? ({0})', [u.domain])),
+        children: [
+          for (final s in candidates)
+            SimpleDialogOption(
+              key: ValueKey('assign-to-${s.id}'),
+              onPressed: () => Navigator.pop(context, s.id),
+              child: Text(s.label == s.domain ? s.domain : '${s.label} · ${s.domain}'),
+            ),
+        ],
+      ),
+    );
+    if (to != null) model.assignEvidence(u.id, to);
   }
 
   Widget _shopRow(BuildContext context, Shop s) {

@@ -256,8 +256,11 @@ const _migrations = <String>[
   // 5 (Codex review of step 3): the marketplace's own seller identity (a profile URL or seller
   // id, never a display name) on offers, and every shop key made again with the complete Public
   // Suffix List and the exact marketplace list (see _relinkShops).
+  // Shops whose notes and warnings can't be given to one shop are kept apart (unassigned) for the
+  // user to assign or delete. (Schema 5 was never installed when this was added in review round 2.)
   '''
   ALTER TABLE offers ADD COLUMN seller_id TEXT NOT NULL DEFAULT '';
+  ALTER TABLE shops ADD COLUMN unassigned INTEGER NOT NULL DEFAULT 0;
   ''',
 ];
 
@@ -444,21 +447,32 @@ final class PriceStore {
     db.execute('DELETE FROM shop_signals');
     final linked = {for (final r in db.select('SELECT key FROM shops WHERE id IN (SELECT shop_id FROM offers UNION SELECT shop_id FROM vendors)')) r['key'] as String};
     for (final old in shops()) {
-      final keys = newKeys[old.id] ?? const <String>{};
       // a shop something links to now stays as it is
       if (linked.contains(old.key)) continue;
       final warned = (db.select('SELECT COUNT(*) AS n FROM shop_warnings WHERE shop_id = ?', [old.id]).first['n'] as int) > 0;
-      // a seller's evidence never passes to the marketplace or another seller
-      if (keys.length == 1 && !old.isSeller) {
-        final target = shopByKey(keys.single)!;
+      if (old.notes.isEmpty && !warned) {
+        db.execute('DELETE FROM shops WHERE id = ?', [old.id]);
+        continue;
+      }
+      // Evidence moves only where the old shop's own key, made again with the complete list, is
+      // the new shop's key: which tenant (or seller) a merged shop's note or warning was about
+      // can't be known from the links that are left (an offer may have gone since).
+      final recomputed = old.isSeller ? null : registrableDomain(old.domain);
+      final keys = newKeys[old.id] ?? const <String>{};
+      // still a valid shop of its own, just without offers now (a public suffix itself, such as
+      // "duckdns.org" that held its tenants, is none)
+      if (recomputed == old.key && publicSuffix(old.key) != old.key) continue;
+      if (recomputed != null && keys.length == 1 && keys.single == recomputed) {
+        final target = shopByKey(recomputed)!;
         if (old.notes.isNotEmpty) {
           db.execute('UPDATE shops SET notes = ? WHERE id = ?', [target.notes.isEmpty ? old.notes : '${target.notes}\n${old.notes}', target.id]);
         }
         db.execute('UPDATE shop_warnings SET shop_id = ? WHERE shop_id = ?', [target.id, old.id]);
         db.execute('DELETE FROM shops WHERE id = ?', [old.id]);
-      } else if (old.notes.isEmpty && !warned) {
-        db.execute('DELETE FROM shops WHERE id = ?', [old.id]);
+        continue;
       }
+      // kept apart for the user: assign to a shop or delete (its key freed for a real shop)
+      db.execute("UPDATE shops SET unassigned = 1, key = 'unassigned:' || id || ':' || key WHERE id = ?", [old.id]);
     }
   }
 
@@ -1182,6 +1196,7 @@ final class PriceStore {
     notes: r['notes'] as String,
     createdAt: _date(r['created_at']),
     updatedAt: _date(r['updated_at']),
+    unassigned: (r['unassigned'] as int? ?? 0) == 1,
   );
 
   /// The shop of [domain] (registrable) and [seller] (on a marketplace), made when it is new; a
@@ -1214,6 +1229,26 @@ final class PriceStore {
     db.execute('UPDATE shops SET notes = ?, updated_at = ? WHERE id = ?', [notes.trim(), stamp(now ?? DateTime.now()), id]);
     if (db.updatedRows == 0) throw StoreError('not_found', 'shop $id');
     return shop(id)!;
+  }
+
+  /// An unassigned shop's notes and warnings (from before the shop list was corrected) given to
+  /// shop [toId]; the unassigned one goes.
+  Shop assignShopEvidence(int fromId, int toId, {DateTime? now}) => transaction(() {
+    final from = shop(fromId), to = shop(toId);
+    if (from == null || !from.unassigned) throw StoreError('not_found', 'unassigned shop $fromId');
+    if (to == null || to.unassigned) throw StoreError('not_found', 'shop $toId');
+    if (from.notes.isNotEmpty) {
+      db.execute('UPDATE shops SET notes = ?, updated_at = ? WHERE id = ?', [to.notes.isEmpty ? from.notes : '${to.notes}\n${from.notes}', stamp(now ?? DateTime.now()), to.id]);
+    }
+    db.execute('UPDATE shop_warnings SET shop_id = ? WHERE shop_id = ?', [to.id, from.id]);
+    db.execute('DELETE FROM shops WHERE id = ?', [from.id]);
+    return shop(to.id)!;
+  });
+
+  /// Deletes an unassigned shop with its notes and warnings.
+  void deleteUnassignedShop(int id) {
+    db.execute('DELETE FROM shops WHERE id = ? AND unassigned = 1', [id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'unassigned shop $id');
   }
 
   void linkOffer(int offerId, int shopId) => db.execute('UPDATE offers SET shop_id = ? WHERE id = ?', [shopId, offerId]);

@@ -5,8 +5,8 @@
   tools/update-psl --download  first fetch https://publicsuffix.org/list/public_suffix_list.dat (once in a while)
 
 The list is under the Mozilla Public License 2.0 (its header says so; the generated file keeps
-the notice). ICANN and private sections, wildcard (*.) and exception (!) rules; IDN rules are
-kept as given and as punycode.
+the notice). ICANN and private sections, wildcard (*.) and exception (!) rules; IDN rules in their
+ASCII (punycode) form only.
 """
 import sys, urllib.request
 from pathlib import Path
@@ -19,13 +19,13 @@ if '--download' in sys.argv:
 text = dat.read_text(encoding='utf-8')
 version = next((l.split(':', 1)[1].strip() for l in text.splitlines() if l.startswith('// VERSION:')), 'unknown')
 rules, wild, exc = set(), set(), set()
+def ascii_label(p):
+    # as the core's asciiHost: lower case, then "xn--" + RFC 3492 punycode for non-ASCII labels
+    p = p.lower()
+    return p if p.isascii() else 'xn--' + p.encode('punycode').decode('ascii')
 def forms(r):
-    out = {r}
-    try:
-        out.add('.'.join(p.encode('idna').decode('ascii') if p != '*' else p for p in r.split('.')))
-    except Exception:
-        pass
-    return out
+    # only the ASCII form: hosts are made ASCII before matching, so mixed forms can't miss
+    return {'.'.join(ascii_label(p) for p in r.split('.'))}
 for line in text.splitlines():
     line = line.strip().split()[0] if line.strip() else ''
     if not line or line.startswith('//'):

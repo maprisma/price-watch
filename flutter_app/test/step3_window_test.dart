@@ -168,6 +168,38 @@ void main() {
     expect(find.text('Domain age: what was found is older and no longer current.'), findsOneWidget);
   });
 
+  testWidgets('Shops page: notes and warnings from before the shop list was corrected are assigned or deleted (Codex round 2)', (tester) async {
+    final w = await openWindow(tester, trust: true, size: const Size(1280, 1100));
+    for (final d in ['example', 'old.example']) {
+      w.store.db.execute("INSERT INTO shops (key, domain, notes, unassigned, created_at, updated_at) VALUES ('unassigned:0:$d', '$d', 'old note $d', 1, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
+    }
+    final first = w.store.shops().firstWhere((s) => s.unassigned && s.domain == 'example');
+    final second = w.store.shops().firstWhere((s) => s.unassigned && s.domain == 'old.example');
+    w.store.addWarning(ShopWarning(shopId: first.id, source: 'Watchlist Internet', date: DateTime(2026, 11, 2)));
+    w.state(tester).model.reload();
+    await tester.tap(find.byKey(const ValueKey('nav-shops')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('unassigned-section')), findsOneWidget);
+    expect(find.byKey(ValueKey('shop-row-${first.id}')), findsNothing, reason: 'not a shop in the list');
+    await tester.ensureVisible(find.byKey(ValueKey('unassigned-assign-${first.id}')));
+    await tester.tap(find.byKey(ValueKey('unassigned-assign-${first.id}')));
+    await settle(tester);
+    final laden = w.store.shopByKey('laden.example')!;
+    await tester.tap(find.byKey(ValueKey('assign-to-${laden.id}')));
+    await settle(tester);
+    expect(w.store.shop(first.id), isNull);
+    expect(w.store.shop(laden.id)!.notes, 'old note example');
+    expect(w.store.warnings(laden.id).single.source, 'Watchlist Internet');
+    expect(find.descendant(of: find.byKey(ValueKey('shop-row-${laden.id}')), matching: find.text('Source warning')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(ValueKey('unassigned-delete-${second.id}')));
+    await tester.tap(find.byKey(ValueKey('unassigned-delete-${second.id}')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('unassigned-delete-ok')));
+    await settle(tester);
+    expect(w.store.shop(second.id), isNull);
+    expect(find.byKey(const ValueKey('unassigned-section')), findsNothing);
+  });
+
   testWidgets('vendor lists show the shop’s level too', (tester) async {
     final w = await openWindow(tester, trust: true);
     await tester.tap(find.byKey(const ValueKey('nav-list-1')));

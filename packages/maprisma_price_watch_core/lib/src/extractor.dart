@@ -463,7 +463,14 @@ Map<String, List<Object>> _scope(dom.Element root, Uri? base, int depth) {
       final prop = child.attributes['itemprop'];
       final nested = child.attributes.containsKey('itemscope');
       if (prop != null) {
-        final value = nested && depth < 6 ? <String, Object>{'@type': child.attributes['itemtype'] ?? '', ..._scope(child, base, depth + 1)} : _propValue(child, base);
+        final value = nested && depth < 6
+            ? <String, Object>{
+                '@type': child.attributes['itemtype'] ?? '',
+                // a scope's global identifier (a seller's profile on a marketplace)
+                if (child.attributes['itemid'] case final id? when id.trim().isNotEmpty) '@id': [id.trim()],
+                ..._scope(child, base, depth + 1),
+              }
+            : _propValue(child, base);
         for (final name in prop.split(RegExp(r'\s+')).where((n) => n.isNotEmpty)) {
           (props[name] ??= []).add(value);
         }

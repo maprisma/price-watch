@@ -1,15 +1,85 @@
 /// Shop identity by registrable domain (eTLD+1, "www.shop.co.uk" → "shop.co.uk") with the complete
-/// Public Suffix List (ICANN and private sections, wildcard and exception rules; psl_generated.dart,
-/// made by tools/update-psl). Sellers on real marketplaces (an explicit list of their registrable
+/// Public Suffix List (ICANN and private sections, wildcard and exception rules, all in ASCII form;
+/// psl_generated.dart, made by tools/update-psl); every host is made ASCII (IDNA) first. Sellers on real marketplaces (an explicit list of their registrable
 /// domains, exact matches only) are shops of their own only when the page gives the marketplace's
 /// own seller identity (a profile URL or seller id); a display name is never an identity.
 library;
 
 import 'psl_generated.dart';
 
+// --- IDNA: every label in its ASCII form (punycode, RFC 3492) -------------------------------
+
+const _base = 36, _tMin = 1, _tMax = 26, _skew = 38, _damp = 700, _initialBias = 72, _initialN = 128;
+
+int _adapt(int delta, int points, bool first) {
+  delta = first ? delta ~/ _damp : delta ~/ 2;
+  delta += delta ~/ points;
+  var k = 0;
+  while (delta > ((_base - _tMin) * _tMax) ~/ 2) {
+    delta ~/= _base - _tMin;
+    k += _base;
+  }
+  return k + ((_base - _tMin + 1) * delta) ~/ (delta + _skew);
+}
+
+String _digit(int d) => String.fromCharCode(d < 26 ? 0x61 + d : 0x30 + d - 26);
+
+/// RFC 3492 punycode of [input] (without the "xn--" prefix).
+String punycodeEncode(String input) {
+  final cps = input.runes.toList();
+  final out = StringBuffer();
+  for (final c in cps) {
+    if (c < 0x80) out.writeCharCode(c);
+  }
+  final b = out.length;
+  var h = b;
+  if (b > 0) out.write('-');
+  var n = _initialN, delta = 0, bias = _initialBias;
+  while (h < cps.length) {
+    final m = cps.where((c) => c >= n).reduce((a, c) => c < a ? c : a);
+    delta += (m - n) * (h + 1);
+    n = m;
+    for (final c in cps) {
+      if (c < n) delta++;
+      if (c == n) {
+        var q = delta;
+        for (var k = _base;; k += _base) {
+          final t = k <= bias ? _tMin : (k >= bias + _tMax ? _tMax : k - bias);
+          if (q < t) break;
+          out.write(_digit(t + (q - t) % (_base - t)));
+          q = (q - t) ~/ (_base - t);
+        }
+        out.write(_digit(q));
+        bias = _adapt(delta, h + 1, h == b);
+        delta = 0;
+        h++;
+      }
+    }
+    delta++;
+    n++;
+  }
+  return out.toString();
+}
+
+/// [host] with every label in lower-case ASCII: Unicode labels as "xn--" + punycode, the
+/// ideographic and full-width dots as dots, percent-encoded bytes decoded first (so "公司.香港",
+/// "xn--55qx5d.香港" and "xn--55qx5d.xn--j6w193g" are one name).
+String asciiHost(String host) {
+  var h = host;
+  if (h.contains('%')) {
+    try {
+      h = Uri.decodeComponent(h);
+    } on ArgumentError {
+      // left as it is
+    }
+  }
+  h = h.replaceAll(RegExp('[\u3002\uff0e\uff61]'), '.').toLowerCase();
+  return [for (final label in h.split('.')) label.runes.every((c) => c < 0x80) ? label : 'xn--${punycodeEncode(label)}'].join('.');
+}
+
 /// The public suffix of [host] by the list's rules (the default rule "*": the last label).
 String publicSuffix(String host) {
-  final labels = host.split('.');
+  final labels = asciiHost(host).split('.');
   var best = 1;
   for (var n = 1; n <= labels.length; n++) {
     final candidate = labels.sublist(labels.length - n).join('.');
@@ -30,6 +100,7 @@ String registrableDomain(String host) {
   h = h.split(':').first;
   if (h.endsWith('.')) h = h.substring(0, h.length - 1);
   if (h.isEmpty || RegExp(r'^[\d.]+$').hasMatch(h)) return h;
+  h = asciiHost(h);
   final suffix = publicSuffix(h);
   if (h == suffix) return h;
   final rest = h.substring(0, h.length - suffix.length - 1).split('.');
@@ -59,8 +130,10 @@ const _sellerParams = ['seller', 'sellerid', 'seller_id', 'merchant', 'merchanti
 /// The marketplace's own identity of a seller from [refs] (profile URLs or `@id`s the page gives
 /// for its seller), as a stable key: `/usr/<name>` or `/str/<store>` on eBay, `seller=<ID>` on
 /// Amazon, `/shop/<name>` on Etsy, else a seller-id parameter or a seller/shop profile path. Only
-/// URLs on the marketplace itself count, and only when all of them name one seller; otherwise
-/// null (unresolved: the offer belongs to the marketplace page, no seller shop).
+/// URLs on the marketplace itself in its seller-URL form count, and only when all of them name
+/// one seller; otherwise null (unresolved: the offer belongs to the marketplace page, no seller
+/// shop). The refs come only from the page's structured data (JSON-LD or microdata `seller`),
+/// never from links in its HTML.
 String? sellerIdFrom(String domain, Iterable<String> refs) {
   if (!isMarketplace(domain)) return null;
   final ids = <String>{};
@@ -93,20 +166,6 @@ String? sellerIdFrom(String domain, Iterable<String> refs) {
     if (id != null) ids.add(id);
   }
   return ids.length == 1 ? ids.single : null;
-}
-
-/// Links to seller profiles in a marketplace page's HTML (the page's seller link), for
-/// [sellerIdFrom] when the structured data names none.
-List<String> sellerLinks(String html, Uri base) {
-  final out = <String>[];
-  for (final m in RegExp(r'''href\s*=\s*["']([^"']+)["']''', caseSensitive: false).allMatches(html)) {
-    final href = m[1]!.replaceAll('&amp;', '&');
-    if (!RegExp(r'/usr/|/str/|[?&](seller|me|sellerid|seller_id|merchantid|shopid)=|/shop/|/shops?/|/sellers?/|/haendler/', caseSensitive: false).hasMatch(href)) continue;
-    final u = Uri.tryParse(href);
-    if (u == null) continue;
-    out.add('${base.resolveUri(u)}');
-  }
-  return out;
 }
 
 /// The key a shop is stored under: its registrable domain, or for a seller on a marketplace

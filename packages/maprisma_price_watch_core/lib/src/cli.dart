@@ -18,6 +18,7 @@
 ///   pause-all on | off
 ///   shops list | show <domain> | note <domain> <text|''> | warn <domain> --source S [--url U]
 ///         [--kind fraud|problems] [--date yyyy-mm-dd] [--note T] | unwarn <warning-id> | refresh <domain>
+///         | assign <unassigned-id> <domain> | delete <unassigned-id>
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -387,6 +388,14 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
           if (date == null) throw UsageError('--date yyyy-mm-dd');
           final warning = store.addWarning(ShopWarning(shopId: shop.id, source: a.one('source') ?? '', url: a.one('url') ?? '', date: date, kind: kind, note: a.one('note') ?? '', addedAt: ctx.clock()));
           return {'warning': warning.toJson(), 'shop': _shopOut(store, shop, ctx.clock())};
+        case 'assign':
+          // an unassigned shop's notes and warnings (from before the shop list was corrected)
+          final from = intArg(w.length > 2 ? w[2] : null, 'unassigned shop id');
+          if (w.length < 4) throw UsageError('shops assign <unassigned-id> <domain|id>');
+          return {'shop': _shopOut(store, store.assignShopEvidence(from, _shopArg(store, w[3]).id, now: ctx.clock()), ctx.clock())};
+        case 'delete':
+          store.deleteUnassignedShop(id(2, 'unassigned shop id'));
+          return {};
         case 'unwarn':
           store.removeWarning(id(2, 'warning id'));
           return {};

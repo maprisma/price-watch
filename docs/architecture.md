@@ -330,26 +330,34 @@ never calls a shop "fake" or "criminal" itself.
   `guitars.com.au`, `x.myshopify.com`, `alice.duckdns.org`) by the **complete Public Suffix List**
   (ICANN and private sections, wildcard and exception rules): `data/public_suffix_list.dat` (MPL-2.0,
   `data/NOTICE`) compiled into `lib/src/psl_generated.dart` by `tools/update-psl`
-  (`--download` fetches a new list first).
+  (`--download` fetches a new list first). IDN: every host is made ASCII label by label first
+  (`asciiHost`: percent-decoded, ideographic dots as dots, lower case, non-ASCII labels as `xn--` +
+  RFC 3492 punycode) and the rules are generated in ASCII form only, so `alice.公司.香港`,
+  `alice.xn--55qx5d.香港` and `alice.xn--55qx5d.xn--j6w193g` are one name; keys are ASCII.
 - A **seller on a marketplace** is a shop of its own only on a real marketplace (an explicit list
   of registrable domains: ebay.de, ebay.com, amazon.de, kaufland.de, otto.de, etsy.com, …; exact
   matches, so `ebay.shop` is an ordinary shop with every check) and only by the **marketplace's own
-  identity** of the seller (`offers.seller_id`): a seller profile URL on the marketplace from the
-  JSON-LD `seller.@id`/`url`, else the page's one seller link (`/usr/…`, `/str/…` on eBay,
-  `seller=<ID>` on Amazon, `/shop/…` on Etsy, a seller-id parameter or seller/shop path elsewhere).
-  A display name is never an identity; unresolved (none, or several sellers named) → the offer
-  belongs to the marketplace's page, no seller shop. The marketplace's shop is never named after a
+  identity** of the seller (`offers.seller_id`): only from the structured data's seller (JSON-LD
+  `seller.@id`/`url`, microdata `seller` `itemid`/`url`) on the marketplace itself and in its
+  seller-URL form (`/usr/…`, `/str/…` on eBay, `seller=<ID>` on Amazon, `/shop/…` on Etsy, a
+  seller-id parameter or seller/shop path elsewhere). Links in the page's HTML are never used
+  (descriptions, comments and scripts are the seller's). A display name is never an identity;
+  none, or several different ids → unresolved, never a fallback: the offer belongs to the
+  marketplace's page, no seller shop. The marketplace's shop is never named after a
   seller.
 - Migration 4 (a new one; 1–3 untouched): `shops` (key, domain, seller, name, notes), `shop_signals`
   (shop, kind, state, detail JSON, source, observed_at, expires_at, confidence; one per kind),
   `shop_warnings` (source, url, date, kind fraud|problems, note), `offers.shop_id`,
   `vendors.shop_id`. The migration makes the shops of the existing offers and vendors and links them
   (`_linkShops`). A check links every offer it writes; adding or editing a vendor links it.
-- Migration 5 (Codex review of step 3): `offers.seller_id`, and every offer and vendor linked again
-  (`_relinkShops`) by the complete list and the marketplace rules. An old shop that now maps to
-  exactly one shop (not a seller) hands it its notes and warnings; one that maps to several or to
-  none keeps them (listed without links) or goes when it has none; a seller's evidence never passes
-  to the marketplace. All signals are dropped and found again (identities changed).
+- Migration 5 (Codex review of step 3): `offers.seller_id`, `shops.unassigned`, and every offer and
+  vendor linked again (`_relinkShops`) by the complete list and the marketplace rules. An old shop's
+  notes and warnings move only when its own key, made again with the complete list, is the new
+  shop's key; otherwise (a public suffix that held several tenants, a seller known by name) they are
+  kept **unassigned** (key `unassigned:<id>:<old key>`), listed on the Shops page under "From before
+  the shop list was corrected" with Assign… (to a shop) and Delete; CLI `shops assign <id> <domain>`
+  and `shops delete <id>`. An old shop with nothing to keep goes. All signals are dropped and found
+  again (identities changed).
 
 ### Signals (`trust.dart`, `ShopTrust`)
 
@@ -433,6 +441,10 @@ cache, no redirects); `HttpTransport.post` in the real and the fake transport.
   dates, unchecked, lookup links with the clipboard, Check again), attaching and removing warnings
   (both kinds, errors), notes, the Shops page (order, Esc), levels in vendor lists, Settings › Shop
   trust (toggle, days, the key kept out of settings.json). Screenshots `shots/*-16…21-*.png`.
+- Codex round 2 ([codex-review-step3-round2.md](research/codex-review-step3-round2.md)): seller ids
+  only from structured data (an HTML comment/description link is ignored; microdata itemid works),
+  conflicting ids unresolved, unassigned evidence after migration 5 (assign, delete; also in the
+  window and the CLI), IDN with mixed Unicode/punycode forms; each fails on a456556.
 - Codex review of step 3 ([codex-review-step3.md](research/codex-review-step3.md), 10 findings, all
   fixed; each has a regression test that fails on dd8cc7f): the complete PSL (wildcards,
   exceptions, private), exact marketplaces and seller identities (also through a check), migration

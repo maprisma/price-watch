@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_price_watch_core/src/cli.dart';
+import 'package:maprisma_price_watch_core/src/psl_generated.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_http.dart';
@@ -121,10 +122,10 @@ void main() {
       expect(sellerIdFrom('ebay.de', ['https://www.ebay.shop/usr/x']), isNull);
       expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/usr/a', 'https://www.ebay.de/usr/b']), isNull);
       expect(sellerIdFrom('ebay.shop', ['https://www.ebay.shop/usr/a']), isNull);
-      expect(sellerLinks('<a href="/usr/gitarren-profi24?x=1&amp;y=2">Gitarren-Profi24</a><a href="/itm/2">x</a>', Uri.parse('https://www.ebay.de/itm/1')), ['https://www.ebay.de/usr/gitarren-profi24?x=1&y=2']);
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/itm/123']), isNull, reason: 'not the seller-URL form');
     });
 
-    test('a check: the seller from the page’s seller profile; a name alone stays the marketplace page; a lookalike is checked like any shop', () async {
+    test('a check: the seller only from structured data; a name, a page link or two sellers stay the marketplace page; a lookalike is checked like any shop', () async {
       String page(String sellerJson) => '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Guitar",'
           '"offers":{"@type":"Offer","price":"500.00","priceCurrency":"EUR","seller":$sellerJson}}</script>';
       t.answers['https://www.ebay.de/itm/1'] = Canned(200, body: page('{"@type":"Organization","name":"eBay Deals Independent","url":"https://www.ebay.de/usr/deals-independent"}'));
@@ -135,7 +136,7 @@ void main() {
       final w = store.addWatch(Watch(title: 'Guitar', areaId: 1, seedUrls: ['https://www.ebay.de/itm/1', 'https://www.ebay.de/itm/2', 'https://www.ebay.de/itm/3', 'https://www.ebay.shop/itm/4']));
       await core.check(w.id);
       final keys = [for (final o in store.offers(w.id)) store.shop(o.shopId!)!.key];
-      expect(keys, ['ebay.de|/usr/deals-independent', 'ebay.de', 'ebay.de|/usr/saitenwelt', 'ebay.shop']);
+      expect(keys, ['ebay.de|/usr/deals-independent', 'ebay.de', 'ebay.de', 'ebay.shop'], reason: 'a link in the HTML is no seller identity');
       expect(store.shopByKey('ebay.de|/usr/deals-independent')!.name, 'eBay Deals Independent');
       expect(store.shopByKey('ebay.de')!.name, '', reason: 'never named after a seller');
       final lookalike = {for (final s in store.signals(store.shopByKey('ebay.shop')!.id)) s.kind};
@@ -406,6 +407,52 @@ void main() {
     });
   });
 
+  group('Codex review of step 3, round 2', () {
+    String page(String body) => '<html><body>$body</body></html>';
+    String ld(String sellerJson) => '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Guitar",'
+        '"offers":{"@type":"Offer","price":"500.00","priceCurrency":"EUR","seller":$sellerJson}}</script>';
+
+    test('(a) seller links in the HTML (comments, descriptions, scripts) are never an identity; microdata itemid is', () async {
+      t.answers['https://www.ebay.de/itm/1'] = Canned(200, body: page('${ld('{"@type":"Organization","name":"Mallory"}')}<!-- href="/usr/victim" --><div class="desc"><a href="/usr/victim">my friend</a></div><script>var u="/usr/victim"</script>'));
+      t.answers['https://www.ebay.de/itm/2'] = Canned(200, body: page('<div itemscope itemtype="https://schema.org/Product"><span itemprop="name">Guitar</span>'
+          '<div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><meta itemprop="price" content="480.00"><meta itemprop="priceCurrency" content="EUR">'
+          '<div itemprop="seller" itemscope itemtype="https://schema.org/Organization" itemid="https://www.ebay.de/str/saitenwelt"><span itemprop="name">Saitenwelt</span></div></div></div>'));
+      final core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => now);
+      final w = store.addWatch(Watch(title: 'Guitar', areaId: 1, seedUrls: ['https://www.ebay.de/itm/1', 'https://www.ebay.de/itm/2']));
+      await core.check(w.id);
+      final offers = store.offers(w.id);
+      expect([for (final o in offers) o.sellerId], ['', '/str/saitenwelt']);
+      expect([for (final o in offers) store.shop(o.shopId!)!.key], ['ebay.de', 'ebay.de|/str/saitenwelt']);
+      expect(store.shopByKey('ebay.de|/usr/victim'), isNull);
+    });
+
+    test('(b) conflicting structured seller ids stay unresolved, with no fallback', () async {
+      t.answers['https://www.ebay.de/itm/3'] = Canned(200, body: page('${ld('{"@type":"Organization","@id":"https://www.ebay.de/usr/one","url":"https://www.ebay.de/usr/two"}')}<a href="/usr/three">three</a>'));
+      final core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => now);
+      final w = store.addWatch(Watch(title: 'Guitar', areaId: 1, seedUrls: ['https://www.ebay.de/itm/3']));
+      await core.check(w.id);
+      expect([store.offers(w.id).single.sellerId, store.shop(store.offers(w.id).single.shopId!)!.key], ['', 'ebay.de']);
+      expect(sellerIdFrom('ebay.de', ['https://www.ebay.de/usr/one', 'https://www.ebay.de/usr/two']), isNull);
+    });
+
+    test('(d) IDN: Unicode, punycode and mixed forms are one name, before the suffix list and in keys', () {
+      expect(punycodeEncode('公司'), '55qx5d');
+      expect(punycodeEncode('香港'), 'j6w193g');
+      expect(punycodeEncode('bücher'), 'bcher-kva');
+      expect(punycodeEncode('münchen'), 'mnchen-3ya');
+      for (final host in ['alice.公司.香港', 'alice.公司.xn--j6w193g', 'alice.xn--55qx5d.香港', 'ALICE.XN--55QX5D.XN--J6W193G', 'www.alice.公司。香港']) {
+        expect(registrableDomain(host), 'alice.xn--55qx5d.xn--j6w193g', reason: host);
+      }
+      expect(registrableDomain('bob.公司.xn--j6w193g'), 'bob.xn--55qx5d.xn--j6w193g', reason: 'Bob is not Alice');
+      expect(publicSuffix('alice.公司.xn--j6w193g'), 'xn--55qx5d.xn--j6w193g');
+      expect(registrableDomain('www.Bücher.de'), 'xn--bcher-kva.de');
+      expect(registrableDomain(Uri.parse('https://www.bücher.de/p').host), 'xn--bcher-kva.de', reason: 'Uri percent-encodes the host');
+      expect(shopKey(registrableDomain('www.bücher.de')), shopKey(registrableDomain('www.xn--bcher-kva.de')));
+      expect([...pslRules, ...pslWildcards, ...pslExceptions].every((r) => r.runes.every((c) => c < 0x80)), isTrue, reason: 'rules only in ASCII form');
+    });
+
+  });
+
   group('Codex review of step 3', () {
     test('finding 4: expired signals don’t count; shown as older, not current', () {
       final shop = Shop(id: 1, key: 'newshop.com', domain: 'newshop.com');
@@ -500,37 +547,48 @@ void main() {
       expect(old.watchesOfShop(old.shopByKey('thomann.de')!.id), [(1, 'Guitar')]);
     });
 
-    test('schema 4 → 5 relinks by the complete suffix list: merged tenants split, evidence moved only where it is one shop', () {
+    test('schema 4 → 5: evidence moves only where the old key, made again, is the new one; else kept unassigned', () {
       final old = PriceStore.memoryAt(4);
       addTearDown(old.close);
       final db = old.db;
       db.execute("INSERT INTO watches (title, area_id, created_at, updated_at) VALUES ('Guitar', 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')");
       const at = '2026-11-01T00:00:00.000Z';
-      // what step 3's subset made: one shop for every tenant of duckdns.org and of ddns.net
-      for (final (id, key) in [(1, 'duckdns.org'), (2, 'ddns.net'), (3, 'ebay.de|gitarren-profi24')]) {
-        db.execute("INSERT INTO shops (id, key, domain, seller, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '$at', '$at')", [id, key, key.split('|').first, id == 3 ? 'Gitarren-Profi24' : '', 'note $id']);
-        db.execute("INSERT INTO shop_warnings (shop_id, source, date, kind, added_at) VALUES (?, 'Watchlist Internet', '2026-11-02', 'fraud', '$at')", [id]);
+      // what step 3 made: one shop for every tenant of duckdns.org (Alice's and Bob's notes and
+      // warnings in one; Bob's offer is gone since), a seller by its name, a Unicode key
+      for (final (id, key) in [(1, 'duckdns.org'), (2, 'ddns.net'), (3, 'ebay.de|gitarren-profi24'), (4, 'bücher.de'), (5, 'quiet.org')]) {
+        db.execute("INSERT INTO shops (id, key, domain, seller, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, '$at', '$at')", [id, key, key.split('|').first, id == 3 ? 'Gitarren-Profi24' : '', id == 5 ? '' : 'note $id']);
+        if (id != 5) db.execute("INSERT INTO shop_warnings (shop_id, source, date, kind, added_at) VALUES (?, 'Watchlist Internet', '2026-11-02', 'fraud', '$at')", [id]);
         db.execute("INSERT INTO shop_signals (shop_id, kind, state, observed_at, expires_at) VALUES (?, 'rdap', 'concern', '$at', '2026-12-01T00:00:00.000Z')", [id]);
       }
       db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://alice.duckdns.org/p', 'alice.duckdns.org', 'ok', 1)");
       db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://bob.ddns.net/p', 'bob.ddns.net', 'ok', 2)");
       db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://eve.ddns.net/p', 'eve.ddns.net', 'ok', 2)");
       db.execute("INSERT INTO offers (watch_id, url, domain, seller, status, shop_id) VALUES (1, 'https://www.ebay.de/itm/1', 'www.ebay.de', 'Gitarren-Profi24', 'ok', 3)");
+      db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://www.bücher.de/p', 'www.bücher.de', 'ok', 4)");
       old.migrate();
       expect(db.userVersion, 5);
       Shop key(String k) => old.shopByKey(k)!;
-      expect([for (final o in old.offers(1)) old.shop(o.shopId!)!.key], ['alice.duckdns.org', 'bob.ddns.net', 'eve.ddns.net', 'ebay.de']);
-      // one shop: its notes and warning moved
-      expect(key('alice.duckdns.org').notes, 'note 1');
-      expect(old.warnings(key('alice.duckdns.org').id).length, 1);
-      expect(old.shopByKey('duckdns.org'), isNull);
-      // two shops: the evidence can't be split, so it stays where it was (shown, without links)
-      expect([key('ddns.net').notes, old.warnings(key('ddns.net').id).length], ['note 2', 1]);
-      expect(old.warnings(key('bob.ddns.net').id), isEmpty);
-      // a seller known only by its name: no seller shop; its evidence never goes to the marketplace
-      expect(old.warnings(key('ebay.de').id), isEmpty);
-      expect(key('ebay.de|gitarren-profi24').notes, 'note 3');
+      expect([for (final o in old.offers(1)) old.shop(o.shopId!)!.key], ['alice.duckdns.org', 'bob.ddns.net', 'eve.ddns.net', 'ebay.de', 'xn--bcher-kva.de']);
+      // only one tenant is linked now, but the evidence may have been Bob's: never moved to Alice
+      expect([key('alice.duckdns.org').notes, old.warnings(key('alice.duckdns.org').id)], ['', isEmpty]);
+      final apart = old.shops().where((s) => s.unassigned).toList()..sort((a, b) => a.id.compareTo(b.id));
+      expect([for (final s in apart) (s.key, s.notes, old.warnings(s.id).length)], [
+        ('unassigned:1:duckdns.org', 'note 1', 1),
+        ('unassigned:2:ddns.net', 'note 2', 1),
+        ('unassigned:3:ebay.de|gitarren-profi24', 'note 3', 1),
+      ]);
+      expect(old.warnings(key('ebay.de').id), isEmpty, reason: 'a seller’s evidence never goes to the marketplace');
+      // the old key made again is the new one: moved
+      expect([key('xn--bcher-kva.de').notes, old.warnings(key('xn--bcher-kva.de').id).length], ['note 4', 1]);
+      expect(old.shopByKey('bücher.de'), isNull);
+      expect(old.shopByKey('quiet.org'), isNull, reason: 'nothing to keep');
       expect(old.db.select('SELECT COUNT(*) AS n FROM shop_signals').first['n'], 0, reason: 'found again for the new identities');
+      // the user assigns or deletes them
+      final alice = old.assignShopEvidence(apart[0].id, key('alice.duckdns.org').id);
+      expect([alice.notes, old.warnings(alice.id).length, old.shop(apart[0].id)], ['note 1', 1, isNull]);
+      old.deleteUnassignedShop(apart[1].id);
+      expect(old.shop(apart[1].id), isNull);
+      expect(() => old.deleteUnassignedShop(alice.id), throwsA(isA<StoreError>()), reason: 'only unassigned ones');
     });
 
     test('a check links its offers to shops and finds their payment and price evidence', () async {
@@ -616,6 +674,19 @@ void main() {
       final refreshed = (await cli(['shops', 'refresh', '1']))['shop'] as Map;
       expect(refreshed['level'], 'review_advised');
       await cli(['shops', 'show', 'nowhere.example'], code: 1);
+      // round 2 (c): unassigned evidence from before the shop list was corrected
+      final db = PriceStore.open(paths.database);
+      for (final k in ['duckdns.org', 'ddns.net']) {
+        db.db.execute("INSERT INTO shops (key, domain, notes, unassigned, created_at, updated_at) VALUES ('unassigned:0:$k', '$k', 'old $k', 1, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
+      }
+      final ids = [for (final k in ['duckdns.org', 'ddns.net']) db.shops().firstWhere((s) => s.unassigned && s.domain == k).id];
+      db.close();
+      expect(((await cli(['shops', 'list']))['shops'] as List).where((s) => s['unassigned'] == true).length, 2);
+      final assigned = (await cli(['shops', 'assign', '${ids[0]}', 'newshop.com']))['shop'] as Map;
+      expect(assigned['notes'], 'Asked for an invoice\nold duckdns.org');
+      await cli(['shops', 'delete', '${ids[1]}']);
+      await cli(['shops', 'delete', '${assigned['id']}'], code: 1);
+      expect(((await cli(['shops', 'list']))['shops'] as List).where((s) => s['unassigned'] == true), isEmpty);
     });
   });
 }

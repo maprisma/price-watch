@@ -88,6 +88,8 @@ void main() {
       final us = w.store.shopByKey('us.example')!;
       w.store.addWarning(ShopWarning(shopId: us.id, source: 'Watchlist Internet', url: 'https://www.watchlist-internet.at/fake-shops/us-example/', date: DateTime(2026, 11, 2)));
       w.store.setShopNotes(w.store.shopByKey('laden.example')!.id, 'Phoned them on Monday: nobody answered.');
+      // evidence from before the shop list was corrected (migration 5)
+      w.store.db.execute("INSERT INTO shops (key, domain, notes, unassigned, created_at, updated_at) VALUES ('unassigned:0:duckdns.org', 'duckdns.org', 'Paid in advance, nothing came', 1, '2026-11-01T00:00:00Z', '2026-11-01T00:00:00Z')");
       w.state(tester).model.reload();
       await settle(tester);
       await saveShot(tester, '$name-16-vendor-badges');

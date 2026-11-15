@@ -7,7 +7,7 @@ described in [architecture.md](architecture.md).
 |---|---|---|
 | 1 | Family shell, settings, SQLite, URL watches with the JSON-LD preview, areas (EUR + destination, America, Japan; ECB rates), unknowns; vendor lists, parameter sets, pin a vendor, three-part window, appearance | **done** (main, 7be710c; two Codex reviews) |
 | 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`** (Codex review: [codex-review-step2.md](research/codex-review-step2.md), 9 findings fixed), not installed |
-| 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | **done on branch `step-3`** (Codex review: [codex-review-step3.md](research/codex-review-step3.md), 10 findings fixed), not installed |
+| 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | **done on branch `step-3`** (Codex review: [codex-review-step3.md](research/codex-review-step3.md), 10 findings fixed; round 2: 4 more fixed), not installed |
 | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | open |
 | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
 
@@ -52,6 +52,8 @@ described in [architecture.md](architecture.md).
       and marketplace-issued seller identities, expired evidence apart, no payment credit, peers by
       shop, Impressum only from the shop's own domain and unknown when a legal page can't be read,
       TLS failures at robots.txt, `shops note` needs its text
+- [x] Codex round 2: seller ids only from structured data, conflicting ids unresolved, unassigned
+      evidence after migration 5 (assign or delete), IDN names in ASCII form
 - [ ] on the real desktop: install (schema 3 → 4 on the user's database), a few real shops
 - [ ] later: eBay feedback (step 5, with the eBay adapter); refresh the suffix list now and then
       (`tools/update-psl --download`)

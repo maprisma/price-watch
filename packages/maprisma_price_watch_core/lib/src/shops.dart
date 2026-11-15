@@ -7,7 +7,7 @@ library;
 /// A shop: [domain] is the registrable domain ("thomann.de"); [seller] is set for a seller on a
 /// marketplace (then [domain] is the marketplace's).
 final class Shop {
-  Shop({this.id = 0, required this.key, required this.domain, this.seller = '', this.name = '', this.notes = '', DateTime? createdAt, DateTime? updatedAt})
+  Shop({this.id = 0, required this.key, required this.domain, this.seller = '', this.name = '', this.notes = '', DateTime? createdAt, DateTime? updatedAt, this.unassigned = false})
     : createdAt = createdAt ?? DateTime.now(),
       updatedAt = updatedAt ?? createdAt ?? DateTime.now();
   final int id;
@@ -16,6 +16,10 @@ final class Shop {
   /// The user's own notes: private, never sent anywhere, no weight in the level.
   final String notes;
   final DateTime createdAt, updatedAt;
+
+  /// Notes and warnings from before the shop list was corrected (migration 5) that couldn't be
+  /// given to one shop: the user assigns them to a shop or deletes them.
+  final bool unassigned;
 
   bool get isSeller => seller.isNotEmpty;
 
@@ -29,6 +33,7 @@ final class Shop {
     'seller': seller,
     'name': name,
     'notes': notes,
+    'unassigned': unassigned,
     'created_at': createdAt.toUtc().toIso8601String(),
     'updated_at': updatedAt.toUtc().toIso8601String(),
   };

@@ -361,9 +361,7 @@ final class PriceWatchCore {
             var name = _shopName(finalHost, list, allLists);
             final x = extractProducts(page.text, base: page.url);
             if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
-            // on a marketplace, the page's seller links (when its data names no seller profile)
-            final links = isMarketplace(registrableDomain(finalHost)) ? sellerLinks(page.text, page.url) : const <String>[];
-            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at, sellerLinks: links);
+            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
           } on FetchError catch (e) {
             failed++;
             if (e.code == 'robots_disallowed' || e.code == 'redirect_refused') blocked++;
@@ -488,7 +486,7 @@ final class PriceWatchCore {
   /// The watch's product on the page (identity: GTIN, model, variant; else `mismatch`), and of
   /// its offers the cheapest eligible one by delivered price in the area's currency (item +
   /// the cheapest shipping option that reaches the area, each option converted first).
-  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at, List<String> sellerLinks = const []}) {
+  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
     Offer bare(String status, String error, {ExtractedProduct? p}) => Offer(
       watchId: w.id,
       url: url,
@@ -511,7 +509,7 @@ final class PriceWatchCore {
     final candidates = <Offer>[
       for (final o in product.offers)
         if (o.priceMinor != null && o.currency != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition))
-          _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at, sellerLinks: sellerLinks),
+          _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at),
     ];
     if (candidates.isEmpty) return bare('no_price', 'no_price', p: product);
     // an AggregateOffer's lowPrice (maybe another variant) only when there is no real offer
@@ -526,11 +524,13 @@ final class PriceWatchCore {
     return candidates.first;
   }
 
-  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at, List<String> sellerLinks = const []}) {
-    // the marketplace's own identity of the seller: its data's profile URL, else the page's one
-    // seller link; a display name alone leaves it unresolved
+  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+    // the marketplace's own identity of the seller, only from the structured data's seller
+    // (@id/url on the marketplace, in its seller-URL form); never from links in the page's HTML
+    // (descriptions, comments and scripts are the seller's), never a display name; none or
+    // several different ones: unresolved
     final domain = registrableDomain(host);
-    final sellerId = sellerIdFrom(domain, o.sellerRefs) ?? sellerIdFrom(domain, sellerLinks) ?? '';
+    final sellerId = sellerIdFrom(domain, o.sellerRefs) ?? '';
     final currency = o.currency!;
     // which options reach the area: one saying "does not ship" there rules the area out; when
     // every option names other countries only, it can't deliver here either
