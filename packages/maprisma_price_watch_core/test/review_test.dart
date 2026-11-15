@@ -269,4 +269,96 @@ void main() {
       expect(() => PriceStore.open('${dir.path}/state/watch.db'), throwsA(isA<StoreError>().having((e) => e.code, 'code', 'not_private')));
     });
   });
+
+  // --- round 2 (docs/research/codex-review-step1-round2.md) ----------------------------------
+
+  group('R2 1 identity: GTIN with model/variant, whole words', () {
+    test('a matching GTIN with a contradicting model or variant is a mismatch', () async {
+      final body = page([product('Yamaha CG182C natural', gtin: '4957812345678', mpn: 'CG182C', offers: offer('949.00', 'EUR'))]);
+      expect((await checkOne(body, gtin: '4957812345678', model: 'CG182C')).priceMinor, 94900);
+      expect((await checkOne(body, gtin: '4957812345678', model: 'C40')).status, 'mismatch');
+      expect((await checkOne(body, gtin: '4957812345678', variant: 'black')).status, 'mismatch');
+      expect((await checkOne(body, gtin: '4957812345678', variant: 'Natural')).priceMinor, 94900);
+    });
+
+    test('"C40" does not name "C40II"; "CG 182 C" names "CG182C"', () async {
+      final c40ii = page([product('Yamaha C40II', mpn: 'C40II', offers: offer('129.00', 'EUR'))]);
+      expect((await checkOne(c40ii, model: 'C40')).status, 'mismatch');
+      expect((await checkOne(c40ii, model: 'C40 II')).priceMinor, 12900);
+      final x = extractProducts(page([product('Yamaha CG182C', offers: offer('1', 'EUR'))]));
+      expect(x.product(model: 'CG 182 C'), isNotNull);
+      expect(x.product(model: 'G182'), isNull);
+    });
+  });
+
+  group('R2 3 an explicit exclusion wins', () {
+    test('doesNotShip for DE beats a worldwide rate', () async {
+      final o = await checkOne(page([
+        product('G', offers: offer('50.00', 'EUR', shipping: [
+          {'@type': 'OfferShippingDetails', 'shippingRate': {'@type': 'MonetaryAmount', 'value': '9.00', 'currency': 'EUR'}},
+          ship(null, 'EUR', ['DE'], doesNotShip: true),
+        ])),
+      ]));
+      expect(o.ships, isFalse);
+      expect(eligibility(o, Watch(title: 'x', areaId: 1)).counted, isFalse);
+    });
+  });
+
+  group('R2 7 shipping that can\'t be converted is unknown, never free', () {
+    test('a ¥ rate without exchange rates: no delivered price, not counted', () async {
+      pages.remove(ecbDailyUrl); // the ECB answers 404: no rates at all
+      final o = await checkOne(page([product('G', offers: offer('50.00', 'EUR', shipping: [ship('500', 'JPY', ['DE'])]))]));
+      expect(o.comparedMinor, isNull);
+      expect(o.status, 'error');
+      expect(o.error, 'no_rate');
+      expect(eligibility(o, Watch(title: 'x', areaId: 1)).counted, isFalse);
+    });
+  });
+
+  group('R2 8 a cached redirect is checked again', () {
+    test('a 304 for A whose cached page came from B: B must still be allowed', () async {
+      final cache = MemoryFetchCache();
+      final seen = <String>[];
+      final web = FakeTransport({
+        'https://a.example/p': (Map<String, String> h) => h['if-none-match'] == '"v1"' ? Canned(304) : Canned(302, headers: {'location': 'https://b.example/p'}),
+        'https://b.example/p': Canned(200, headers: {'etag': '"v1"'}, body: 'B page'),
+      });
+      final f = Fetcher(transport: web, resolver: fakeResolver(), cache: cache, gap: Duration.zero);
+      bool allowB = true;
+      final first = await f.fetch('https://a.example/p', automated: false, allow: (u) {
+        seen.add(u.host);
+        return u.host != 'b.example' || allowB;
+      });
+      expect((first.url.host, first.text), ('b.example', 'B page'));
+      allowB = false; // B left the vendor list
+      await expectLater(
+        f.fetch('https://a.example/p', automated: false, allow: (u) => u.host != 'b.example' || allowB),
+        throwsA(isA<FetchError>().having((e) => e.code, 'code', 'redirect_refused')),
+      );
+    });
+  });
+
+  group('R2 A concrete offers before an AggregateOffer', () {
+    test('a standalone €50 AggregateOffer does not displace a concrete €90 offer', () async {
+      final o = await checkOne(page([
+        product('G', offers: [
+          {'@type': 'AggregateOffer', 'lowPrice': '50.00', 'highPrice': '120.00', 'priceCurrency': 'EUR'},
+          offer('90.00', 'EUR'),
+        ]),
+      ]));
+      expect((o.priceMinor, o.aggregate), (9000, false));
+      final only = await checkOne(page([product('G', offers: {'@type': 'AggregateOffer', 'lowPrice': '50.00', 'priceCurrency': 'EUR'})]));
+      expect((only.priceMinor, only.aggregate), (5000, true));
+    });
+  });
+
+  group('R2 B robots.txt and long paths', () {
+    test('a path over the cap is disallowed, so a \$-anchored end can\'t escape', () {
+      final r = RobotsRules.parse('User-agent: *\nDisallow: /*private\$\n');
+      expect(r.allows('/x/private'), isFalse);
+      expect(r.allows('/${'x' * (maxRobotsPath + 10)}private'), isFalse);
+      expect(r.allows('/x/public'), isTrue);
+      expect(RobotsRules.allowEverything().allows('/${'x' * (maxRobotsPath + 10)}'), isTrue);
+    });
+  });
 }

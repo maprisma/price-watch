@@ -34,7 +34,7 @@ Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `
 | `money.dart` | Integer minor units per ISO 4217 exponent (JPY 0, KWD 3, …), lenient but strict-by-default price parsing ("1.299,00", "1,299.00", "1.299,-"), per-language formatting. |
 | `fx.dart` | ECB `eurofxref-daily.xml` parsing; conversions in minor units; each conversion keeps the ECB date. |
 | `fetcher.dart` | HTTPS on 443 only, no user info; every resolved address must be public (loopback, private, link-local, CGNAT, ULA, multicast, documentation, NAT64/6to4/mapped forms of those are refused) and the TCP connection goes to the checked address (`connectionFactory`, TLS for the host name), so DNS can't swap in a private one afterwards; ≤ 5 redirects, each re-checked; 3 MiB cap (larger pages are cut and flagged `truncated`); timeouts; `User-Agent: MaprismaPriceWatch/0.1 (+desktop)`; robots.txt for automated checks (cached 24 h, unreachable = disallow for 1 h, 404 = allow); one request per host at a time with `politeness_seconds` between them; ETag/Last-Modified revalidation from the page cache. The transport and resolver are injectable (tests use `testing.dart`'s fakes; no network in tests). |
-| `robots.dart` | RFC 9309 parsing: our group (`maprismapricewatch`) else `*`, longest match, Allow wins ties, `*` and `$`; rule and path percent-encoding normalised alike; a linear two-pointer wildcard matcher (no regexes); at most 2000 rules of ≤ 1024 characters. |
+| `robots.dart` | RFC 9309 parsing: our group (`maprismapricewatch`) else `*`, longest match, Allow wins ties, `*` and `$`; rule and path percent-encoding normalised alike; a linear two-pointer wildcard matcher (no regexes); at most 2000 rules of ≤ 1024 characters; a path over 4096 characters counts as disallowed (never cut). |
 | `extractor.dart` | `package:html` parsing. JSON-LD first (every `application/ld+json` block, arrays, `@graph`, `@id` references, ProductGroup variants, AggregateOffer `lowPrice` marked "may be another variant", priceSpecification without list prices, OfferShippingDetails → rate, destination countries, handling + transit days, acceptedPaymentMethod on the offer or the seller, seller, gtin*/mpn/sku, brand, name, image), then microdata (`itemscope`/`itemprop`), then OpenGraph `product:price:*`. Nothing is read from free text; unknown stays null. |
 | `service.dart` | `PriceWatchCore`: `preview(url)` (as the user asked: robots.txt not consulted; link-only shops never fetched), `check(watchId)` (takes the runner lock; plans the URLs: vendor list "only" filters, "prefer" orders, seller limit cuts; link-only → a link card; each page fetched politely, the product matching the GTIN chosen, the cheapest offer matching the condition, shipping = cheapest option reaching the area's countries, compared price = item + known shipping in the area's currency at the ECB rate; one sample per price with an `eligible` flag from `eligibility()`), `rates()` (ECB once per local day, the newest stored day otherwise), `checkAll()`. `StoreFetchCache` keeps the page and robots caches in SQLite. Amazon domains are always link-only. |
 | `permissions.dart` | On every open the state folder must be ours and becomes 0700, the database (and -wal/-shm) ours, not a link, and 0600; chmod errors are errors (`StoreError` not_private / chmod_failed). |
@@ -44,18 +44,24 @@ Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `
 
 ### Identity, candidates, delivery (after Codex's review)
 
-- A watch with a GTIN takes only the page's product with that GTIN (a product without one only
-  when the model names it); with a model, one whose MPN/SKU/name names it; with a variant, it must
-  be named too. Otherwise the offer is `mismatch` — never another priced product on the page.
+- A watch with a GTIN takes only the page's product with that GTIN, and a model or variant the
+  watch also names must not contradict it (a product without a GTIN only when the model names it);
+  with a model, one whose MPN/SKU/name names it as whole words ("CG-182C" names "CG182C", "C40"
+  never "C40II"); with a variant, it must be named too. Otherwise the offer is `mismatch` — never another priced product on the page.
   Without any identity, the page's first product.
 - Every offer of the product becomes a candidate with its delivered price (item + the cheapest
   shipping option reaching the area, each option converted to one currency first, the total
-  converted to the area's) and its eligibility; the cheapest eligible candidate wins.
-- `doesNotShip` for the area, or options only for other countries, mean `ships = false`: shown as
+  converted to the area's) and its eligibility; the cheapest eligible candidate wins. An
+  AggregateOffer's lowPrice is used only when the product has no concrete offer. A shipping rate
+  that can't be converted (no exchange rate) leaves the delivered price unknown (`no_rate`),
+  never free.
+- `doesNotShip` for the area (winning over any general rate), or options only for other countries, mean `ships = false`: shown as
   "does not deliver to this area" and never counted (unlike unknown shipping).
 - The fetcher asks the check about every address before requesting it, redirects included: a
   link-only shop or, with a vendor list in "only" mode, a shop not on it ends the fetch
-  (`redirect_refused`, shown as not read); the offer records the final page and its shop.
+  (`redirect_refused`, shown as not read); the offer records the final page and its shop. A 304
+  for a page cached from a redirect checks the cached final address against the policy and
+  robots.txt again.
 - Migrations read the schema version inside `BEGIN IMMEDIATE`; a would-be deadlock on the first
   open (SQLITE_BUSY) is retried. A watch deleted during its check: nothing more is written, the run
   row ends `deleted`; any other error ends it `failed`.

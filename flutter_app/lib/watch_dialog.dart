@@ -77,6 +77,9 @@ class _WatchDialogState extends State<WatchDialog> {
 
   /// The drop value field holds something that is no number: Save waits.
   bool dropValid = true;
+
+  /// Raised each time a parameter set is applied (the drop value field shows its value again).
+  int generation = 0;
   List<Preview>? previews;
   bool previewing = false;
   String? error;
@@ -191,8 +194,11 @@ class _WatchDialogState extends State<WatchDialog> {
                 if (set == null) return;
                 setState(() {
                   startFrom = id;
+                  // a field of another kind starts afresh (valid); the same kind's field is set
+                  // again from the set and reports itself (generation)
+                  if (set.dropRule.kind != draft.dropRule.kind) dropValid = true;
                   draft = set.applyTo(draft);
-                  dropValid = true;
+                  generation++;
                 });
               },
             ),
@@ -242,6 +248,7 @@ class _WatchDialogState extends State<WatchDialog> {
           model: model,
           value: draft,
           dates: true,
+          generation: generation,
           onValid: (ok) => setState(() => dropValid = ok),
           onChanged: (w) => setState(() {
             if (w.dropRule != draft.dropRule) dropValid = true;
@@ -306,7 +313,10 @@ class PreviewRow extends StatelessWidget {
 /// The parameters a watch and a parameter set share. [dates]: the period may also be
 /// from–to dates (a watch); a set only has a number of days.
 class ParamsForm extends StatelessWidget {
-  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false, this.onValid});
+  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false, this.onValid, this.generation = 0});
+
+  /// See [DropValueRow.generation].
+  final int generation;
 
   /// The drop value field's validity (see [DropValueRow.onValid]).
   final ValueChanged<bool>? onValid;
@@ -474,6 +484,7 @@ class ParamsForm extends StatelessWidget {
                 currency: currency,
                 onChanged: (r) => onChanged(w.copyWith(dropRule: r)),
                 onValid: onValid,
+                generation: generation,
               ),
             SettingsToggle(
               key: const ValueKey('param-notify'),
@@ -499,8 +510,12 @@ class ParamsForm extends StatelessWidget {
 
 /// The target price or the percent of a drop rule.
 class DropValueRow extends StatefulWidget {
-  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged, this.onValid});
+  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged, this.onValid, this.generation = 0});
   final DropRule rule;
+
+  /// Raised when the rule was set from outside (a parameter set applied): the field shows the
+  /// rule again even when it equals the last one it sent.
+  final int generation;
   final String currency;
   final ValueChanged<DropRule> onChanged;
 
@@ -524,7 +539,7 @@ class _DropValueRowState extends State<DropValueRow> {
   @override
   void didUpdateWidget(DropValueRow old) {
     super.didUpdateWidget(old);
-    if (widget.rule != _sent) {
+    if (widget.rule != _sent || widget.generation != old.generation) {
       _sent = widget.rule;
       c.text = _text(widget.rule, widget.currency);
       if (bad) {

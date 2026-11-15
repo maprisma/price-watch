@@ -117,33 +117,44 @@ final class Extraction {
   /// (its main one). Never another product with a price instead: that is a mismatch.
   ExtractedProduct? product({String gtin = '', String model = '', String variant = ''}) {
     if (products.isEmpty) return null;
+    bool rest(ExtractedProduct p) => (model.isEmpty || namesModel(p, model)) && (variant.isEmpty || namesWord(p, variant));
     if (gtin.isNotEmpty) {
       for (final p in products) {
-        if (_sameGtin(p.gtin, gtin)) return p;
+        // the GTIN matches, and a model or variant the watch also names must not contradict it
+        if (_sameGtin(p.gtin, gtin)) return rest(p) ? p : null;
       }
       // a product without a GTIN may still be it when the model says so
       if (model.isEmpty) return null;
-      return _byModel(products.where((p) => p.gtin.isEmpty), model, variant);
+      return products.where((p) => p.gtin.isEmpty && rest(p)).firstOrNull;
     }
-    if (model.isNotEmpty) return _byModel(products, model, variant);
-    if (variant.isNotEmpty) return products.where((p) => _names(p, variant)).firstOrNull;
+    if (model.isNotEmpty || variant.isNotEmpty) return products.where(rest).firstOrNull;
     return products.first;
   }
 
-  static String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s_./-]+'), '');
-  static bool _names(ExtractedProduct p, String word) {
-    final w = _plain(word);
-    return w.isNotEmpty && [p.name, p.sku, p.mpn].any((x) => _plain(x).contains(w));
+  /// Lower-case words of [s] (letters and digits; every other character separates).
+  static List<String> _tokens(String s) => s.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((t) => t.isNotEmpty).toList();
+
+  /// Whether the words of [phrase] appear in [text] as whole words, joined or not: "CG-182C"
+  /// names "Yamaha CG182C" and "CG 182 C", but "C40" never names "C40II".
+  static bool _phraseIn(String phrase, String text) {
+    final want = _tokens(phrase).join();
+    if (want.isEmpty) return false;
+    final t = _tokens(text);
+    for (var i = 0; i < t.length; i++) {
+      var joined = '';
+      for (var j = i; j < t.length && joined.length < want.length; j++) {
+        joined += t[j];
+        if (joined == want) return true;
+      }
+    }
+    return false;
   }
 
-  static ExtractedProduct? _byModel(Iterable<ExtractedProduct> list, String model, String variant) {
-    final m = _plain(model);
-    for (final p in list) {
-      final named = _plain(p.mpn) == m || _plain(p.sku) == m || _plain(p.name).contains(m);
-      if (named && (variant.isEmpty || _names(p, variant))) return p;
-    }
-    return null;
-  }
+  /// [model] is the product's MPN or SKU, or a whole word (group) of its name.
+  static bool namesModel(ExtractedProduct p, String model) => [p.mpn, p.sku, p.name].any((x) => _phraseIn(model, x));
+
+  /// [word] (a variant) is a whole word (group) of the product's name, SKU or MPN.
+  static bool namesWord(ExtractedProduct p, String word) => [p.name, p.sku, p.mpn].any((x) => _phraseIn(word, x));
 
   Map<String, Object?> toJson() => {'source': source, 'site_name': siteName, 'products': [for (final p in products) p.toJson()]};
 }

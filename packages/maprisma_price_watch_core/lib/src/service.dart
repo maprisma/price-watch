@@ -370,15 +370,14 @@ final class PriceWatchCore {
           _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at),
     ];
     if (candidates.isEmpty) return bare('no_price', 'no_price', p: product);
-    // counted ones first, then priced ones, each by delivered price; real offers before an
-    // AggregateOffer's lowPrice at the same price
+    // an AggregateOffer's lowPrice (maybe another variant) only when there is no real offer
+    if (candidates.any((c) => !c.aggregate)) candidates.removeWhere((c) => c.aggregate);
+    // counted ones first, then priced ones, each by delivered price
     int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
     candidates.sort((a, b) {
       final r = rank(a).compareTo(rank(b));
       if (r != 0) return r;
-      final c = (a.comparedMinor ?? 0).compareTo(b.comparedMinor ?? 0);
-      if (c != 0) return c;
-      return (a.aggregate ? 1 : 0).compareTo(b.aggregate ? 1 : 0);
+      return (a.comparedMinor ?? 0).compareTo(b.comparedMinor ?? 0);
     });
     return candidates.first;
   }
@@ -388,9 +387,11 @@ final class PriceWatchCore {
     // which options reach the area: one saying "does not ship" there rules the area out; when
     // every option names other countries only, it can't deliver here either
     final reaching = [for (final s in o.shipping) if (!s.doesNotShip && s.reaches(area.countries)) s];
+    final priced = reaching.where((s) => s.rateMinor != null && s.currency != null).toList();
     final refused = o.shipping.any((s) => s.doesNotShip && s.reaches(area.countries));
     bool? ships;
-    if (refused && reaching.isEmpty) {
+    if (refused) {
+      // an explicit "does not ship" for the area wins over any general rate
       ships = false;
     } else if (reaching.isNotEmpty) {
       ships = true;
@@ -410,8 +411,11 @@ final class PriceWatchCore {
       }
     }
     final delivery = chosen ?? reaching.firstOrNull;
+    // a known rate that can't be converted (no exchange rate) is not free shipping: the
+    // delivered price is unknown then
+    final unconvertible = ships != false && priced.isNotEmpty && shipping == null;
     final total = o.priceMinor! + (shipping ?? 0);
-    final compared = currency == area.currency ? total : fx?.convert(total, currency, area.currency);
+    final compared = unconvertible ? null : (currency == area.currency ? total : fx?.convert(total, currency, area.currency));
     return Offer(
       watchId: w.id,
       url: url,

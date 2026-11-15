@@ -183,6 +183,7 @@ void main() {
     final w = await openWindow(tester);
     w.store.addParamSet(ParamSet(name: 'Target', areaId: 2, dropRule: const DropRule.below(50000)));
     w.state(tester).model.reload();
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('watch-params-1')));
     await settle(tester);
     FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('watch-save')));
@@ -202,6 +203,29 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('watch-save')));
     await settle(tester);
     expect(w.store.watch(1)!.dropRule.toJson(), {'kind': 'below', 'value': 50000});
+  });
+
+  testWidgets('applying a set with the same target as before shows it again and enables Save', (tester) async {
+    final w = await openWindow(tester);
+    w.store.updateWatch(w.store.watch(1)!.copyWith(dropRule: const DropRule.below(50000)));
+    w.store.addParamSet(ParamSet(name: 'Target', areaId: 2, dropRule: const DropRule.below(50000)));
+    w.state(tester).model.reload();
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('watch-params-1')));
+    await settle(tester);
+    FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('watch-save')));
+    String shown() => tester.widget<TextField>(find.byKey(const ValueKey('drop-value'))).controller!.text;
+    expect(shown(), '500.00');
+    await tester.ensureVisible(find.byKey(const ValueKey('drop-value')));
+    await tester.enterText(find.byKey(const ValueKey('drop-value')), 'lots');
+    await settle(tester);
+    expect(save().onPressed, isNull);
+    await tapChoice(tester, 'start-from');
+    await settle(tester);
+    await tester.tap(find.text('Target').last);
+    await settle(tester);
+    expect(shown(), '500.00', reason: 'the field shows the applied value, not the broken text');
+    expect(save().onPressed, isNotNull);
   });
 
   testWidgets('Esc: menu, then dialog, then a field, then a side page, then the window hides', (tester) async {

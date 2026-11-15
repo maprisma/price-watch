@@ -1,8 +1,8 @@
 /// robots.txt (RFC 9309): the group for our product token (else `*`), longest matching rule
 /// wins, Allow wins a tie, `*` and `$` in paths. Rules and paths are compared percent-encoding
 /// normalised (RFC 9309 2.2.2: unreserved characters decoded, other escapes in upper case,
-/// non-ASCII UTF-8 encoded), with a linear wildcard matcher (no regular expressions a server
-/// could make backtrack) and bounded rules.
+/// non-ASCII UTF-8 encoded), with a bounded wildcard matcher (at most pattern × path steps; no
+/// regular expressions a server could make backtrack) and bounded rules.
 library;
 
 import 'dart:convert';
@@ -10,7 +10,8 @@ import 'dart:convert';
 /// At most this many rules are kept, each at most this long; longer ones are ignored.
 const maxRobotsRules = 2000, maxRobotsPattern = 1024;
 
-/// Paths are compared up to this length.
+/// Longer paths are not compared (that could cut off a `$`-anchored end): they count as
+/// disallowed wherever robots.txt has rules.
 const maxRobotsPath = 4096;
 
 /// The product token our User-Agent starts with.
@@ -81,9 +82,9 @@ final class RobotsRules {
   bool allows(String path) {
     if (allowAll) return true;
     if (disallowAll) return false;
-    var p = normalizeRobotsPath(path);
+    final p = normalizeRobotsPath(path);
     if (p == '/robots.txt') return true;
-    if (p.length > maxRobotsPath) p = p.substring(0, maxRobotsPath);
+    if (p.length > maxRobotsPath) return _rules.isEmpty;
     var best = -1;
     var allowed = true;
     for (final (allow, pattern) in _rules) {

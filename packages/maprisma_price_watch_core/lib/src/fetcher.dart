@@ -238,6 +238,14 @@ final class Fetcher {
         continue;
       }
       if (status == 304 && cached != null) {
+        // the cached page may have come from a redirect: its final address must still be
+        // allowed now (a vendor list may have changed since)
+        final cachedFinal = Uri.tryParse(cached.finalUrl);
+        if (cachedFinal == null) throw FetchError('bad_url', cached.finalUrl);
+        if (cachedFinal.host != uri.host) {
+          if (allow != null && !allow(cachedFinal)) throw FetchError('redirect_refused', cachedFinal.host);
+          if (automated && !await _robotsAllow(cachedFinal)) throw FetchError('robots_disallowed', cachedFinal.host);
+        }
         return FetchResult(url: Uri.parse(cached.finalUrl), status: 200, body: cached.body, contentType: cached.contentType, fromCache: true);
       }
       if (status < 200 || status >= 300) throw FetchError('http_status', '$status', status);
