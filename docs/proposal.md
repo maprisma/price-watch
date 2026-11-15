@@ -101,3 +101,19 @@ politeness (requests per shop); the shared AI helper is set in Maprisma Settings
 3. Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier).
 4. Ask AI search sessions with page verification and Define watch (the list stays).
 5. Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry.
+
+## Changes by Uwe (2026-11-15, after the decisions)
+
+- **Areas are configurable**: besides Germany and the EU also e.g. **America** or **Japan** (an area =
+  name, destination country/countries, currency). So currencies come in v1: prices kept in the shop's
+  currency, compared in the area's currency with the day's ECB reference rates (date stored; an
+  exchange-rate move is told apart from a shop's price change).
+- **Several vendor lists** (named, ordered, prefer/only, Amazon etc. as links and pasted URLs); **a watch
+  may name one vendor list** (optional parameter).
+- **Window layout like Maprisma Settings, three parts:**
+  1. a **sidebar** with settings and actions (collapsible);
+  2. a column of **watch cards**: name, a button for the parameter dialog, how much of the period is
+     used, the interval, next check, best price and change;
+  3. a column of **vendor cards** for the selected watch: shop, a preview (picture, price, delivery,
+     payment, trust level) and its URL as a link (collapsible).
+  The watch column and the vendor column can be **resized in width** (drag the divider).
