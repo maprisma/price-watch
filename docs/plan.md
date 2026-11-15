@@ -7,7 +7,7 @@ described in [architecture.md](architecture.md).
 |---|---|---|
 | 1 | Family shell, settings, SQLite, URL watches with the JSON-LD preview, areas (EUR + destination, America, Japan; ECB rates), unknowns; vendor lists, parameter sets, pin a vendor, three-part window, appearance | **done** (main, 7be710c; two Codex reviews) |
 | 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`** (Codex review: [codex-review-step2.md](research/codex-review-step2.md), 9 findings fixed), not installed |
-| 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | open |
+| 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | **done on branch `step-3`**, not installed, no Codex review yet |
 | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | open |
 | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
 
@@ -32,3 +32,23 @@ described in [architecture.md](architecture.md).
 - [x] Codex review of step 2: relay caller policy and sender check, notification queue with
       retries, per-watch re-read and isolation, mute read at commit and delivery, FX-only changes,
       upgrade (alertable, legacy times), server restart, settings reload in the window
+
+## Step 3 in detail
+
+- [x] shops by registrable domain (built-in Public Suffix List part), marketplace sellers apart;
+      offers and vendors linked (schema 4, a data migration from schema 3)
+- [x] signals with value, source, observed date, expiry, confidence: RDAP domain age (IANA
+      bootstrap), Impressum/contact where expected, invalid TLS, payment claims, price outlier,
+      Google Safe Browsing (only with a key)
+- [x] levels Insufficient evidence · Few observed concerns · Review advised · Source warning, plus
+      the security warning; reasons, what could not be checked, attributed wording
+- [x] lookup links (Fakeshop-Finder with the domain copied, Watchlist Internet, web search), Attach
+      a warning, private notes
+- [x] window: badge on vendor cards and in vendor lists, evidence panel, Shops page, Settings › Shop
+      trust; the drop notification names a shop with Review advised or a warning
+- [x] CLI `shops list|show|note|warn|unwarn|refresh`
+- [x] 8 languages, tests (core with saved fixtures, Flutter), screenshots
+- [ ] Codex review of step 3
+- [ ] on the real desktop: install (schema 3 → 4 on the user's database), a few real shops
+- [ ] later: the full Public Suffix List (a generated file) instead of the built-in part; eBay
+      feedback (step 5, with the eBay adapter)

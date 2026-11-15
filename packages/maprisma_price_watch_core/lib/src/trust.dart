@@ -183,7 +183,7 @@ TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> wa
       continue;
     }
     final p = trustWeights[kind]?[s.state] ?? 0;
-    final reason = TrustReason(kind: kind, state: s.state, text: signalText(s), points: p, source: s.source, date: s.observedAt, expires: s.expiresAt, url: '${s.detail['page'] ?? ''}');
+    final reason = TrustReason(kind: kind, state: s.state, text: signalText(s), points: p, source: sourceLabel(s.source), date: s.observedAt, expires: s.expiresAt, url: '${s.detail['page'] ?? ''}');
     if (kind == 'safe_browsing') {
       if (s.state == 'threat') security = reason;
       reasons.add(reason);
@@ -218,6 +218,14 @@ TrustAssessment assess(Shop shop, List<ShopSignal> signals, List<ShopWarning> wa
   }
   return TrustAssessment(level: level, points: points, coverage: coverage, reasons: reasons, unchecked: unchecked, security: security, warnings: warnings);
 }
+
+/// A signal's source in words: the codes of local sources are translated when shown (a stored
+/// signal keeps the code, so a change of language counts), host names stay as they are.
+String sourceLabel(String source) => switch (source) {
+  'product_pages' => tr('the shop’s product pages'),
+  'peer_offers' => tr('the other shops of the same watches'),
+  _ => source,
+};
 
 /// "Not checked yet" per kind.
 String notCheckedYet(String kind) => switch (kind) {
@@ -480,7 +488,7 @@ ShopSignal paymentSignal(int shopId, List<Offer> offers, DateTime now, Duration 
     kind: 'payment',
     state: state,
     detail: {'methods': ordered, if (ordered.isEmpty) 'reason': 'none_named'},
-    source: tr('the shop’s product pages'),
+    source: 'product_pages',
     observedAt: now,
     expiresAt: now.add(ttl),
     confidence: 'low',
@@ -525,7 +533,7 @@ ShopSignal priceSignal(int shopId, List<Offer> shopOffers, List<Offer> Function(
     kind: 'price',
     state: concern != null ? 'concern' : (compared > 0 ? 'ok' : 'unknown'),
     detail: concern ?? {'peers': peers, if (compared == 0) 'reason': 'too_few_peers'},
-    source: tr('the other shops of the same watches'),
+    source: 'peer_offers',
     observedAt: now,
     expiresAt: now.add(ttl),
     confidence: 'medium',

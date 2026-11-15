@@ -1,10 +1,11 @@
-# Maprisma Price Watch: architecture (steps 1 and 2)
+# Maprisma Price Watch: architecture (steps 1 to 3)
 
 Step 1 of [proposal.md](proposal.md): the family shell, settings, SQLite, URL watches with the
 schema.org preview, areas with currencies (ECB rates), vendor lists, named parameter sets, and a
 manual "Check now". Step 2 (section [Step 2](#step-2-background-checks-drops-notifications-bar-icon)
 below): the systemd user timer, batches under the runner lock, drop events, notifications and
-the bar icon. The plan: [plan.md](plan.md).
+the bar icon. Step 3 (section [Step 3](#step-3-shop-notes-and-trust)): shops, their evidence and
+levels, warnings, notes. The plan: [plan.md](plan.md).
 
 ```
 flutter_app/                         the window (Flutter, GTK runner)
@@ -21,7 +22,7 @@ packaging/                           desktop entry, app icon, symbolic icon; bar
 | What | Where |
 |---|---|
 | Settings (JSON, atomic, unknown keys kept, broken values → defaults) | `~/.config/maprisma-price-watch/settings.json` |
-| Watches, offers, samples, runs, alert events, areas, vendor lists, parameter sets, FX rates, page cache, robots.txt cache | `~/.local/state/maprisma-price-watch/watch.db` (SQLite, 0600 in a 0700 folder) |
+| Watches, offers, samples, runs, alert events, areas, vendor lists, parameter sets, FX rates, page cache, robots.txt cache; shops, their signals, warnings and notes, the RDAP bootstrap and the Safe Browsing key (meta) | `~/.local/state/maprisma-price-watch/watch.db` (SQLite, 0600 in a 0700 folder) |
 | Runner lock (one checking run at a time; `flock`; the holder's pid inside while held) | `~/.local/state/maprisma-price-watch/runner.lock` |
 | The timer (installed by tools/install-local, enabled from Settings) | `~/.config/systemd/user/maprisma-price-watch.{timer,service}` |
 | Bar icon | `~/.local/bin/maprisma-price-watch-{tray,applet}`, `~/.config/autostart/io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray.desktop`, `~/.local/share/applications/io.github.ubruckhaus.CosmicMaprismaPriceWatch.desktop` |
@@ -30,7 +31,8 @@ packaging/                           desktop entry, app icon, symbolic icon; bar
 Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `screenshot_key`,
 `sidebar_collapsed`, `vendors_collapsed`, `watch_column_width` (260–900), `politeness_seconds` (2–60, default 5),
 `background_checks` (the timer should run; set with it), `checks_paused` (Pause all: `run --due`
-does nothing), `window_size`, `window_position`.
+does nothing), `window_size`, `window_position`, `trust_checks` (step 3: shop lookups during
+checks, default on), `trust_refresh_days` (1–90, default 7).
 
 ## Core (`packages/maprisma_price_watch_core`)
 
@@ -315,3 +317,103 @@ was blocked at their last check), `paused`, `background`, `watches` (active), `l
 - Flutter `test/step2_window_test.dart`: unread on sidebar/card/rail, dropped shop, mark read; Runs;
   Check all now is one batch; Background checks with a fake systemctl (on/off, state, next check,
   Pause all, not installed); `--show-watch`/`--page`; reload after another connection wrote.
+
+## Step 3: shop notes and trust
+
+Evidence, never a verdict ([proposal.md](proposal.md) "Shops: notes and trust",
+[codex-round2.md](research/codex-round2.md) "Shop trust"). The AI never sets a level; Price Watch
+never calls a shop "fake" or "criminal" itself.
+
+### Shops (`domains.dart`, `shops.dart`, schema 4)
+
+- A **shop** per registrable domain (eTLD+1: `www.thomann.de` → `thomann.de`, `shop.co.uk`,
+  `guitars.com.au`, `x.myshopify.com`). The public suffixes are a built-in part of the Public Suffix
+  List (multi-label ccTLD suffixes of the shopping countries and hosting suffixes); any other name
+  takes its last label as the suffix. A **seller on a marketplace** (eBay, Amazon, Kaufland, OTTO,
+  Allegro, Etsy, …) that the page names is a shop of its own (`ebay.de|seller`); the marketplace
+  naming itself is not a seller.
+- Migration 4 (a new one; 1–3 untouched): `shops` (key, domain, seller, name, notes), `shop_signals`
+  (shop, kind, state, detail JSON, source, observed_at, expires_at, confidence; one per kind),
+  `shop_warnings` (source, url, date, kind fraud|problems, note), `offers.shop_id`,
+  `vendors.shop_id`. The migration makes the shops of the existing offers and vendors and links them
+  (`_linkShops`). A check links every offer it writes; adding or editing a vendor links it.
+
+### Signals (`trust.dart`, `ShopTrust`)
+
+Each signal keeps its value, source, observed date, expiry and confidence. After each watch's check
+(under the runner lock, never failing the check) its shops' **payment** and **price** signals are
+recomputed from the offers; with `trust_checks` on, the **network** signals that expired are looked
+up again through the polite fetcher; **Check again** (window) / `shops refresh` looks at once.
+Expiry: `trust_refresh_days` (default 7); a lookup that failed is retried after a day.
+
+| Signal | How | States (points) |
+|---|---|---|
+| `rdap` | IANA's bootstrap `https://data.iana.org/rdap/dns.json` (kept a week in meta) → the TLD's https RDAP server → `domain/<domain>`; the `registration` event. Only the domain is sent. | younger than 90 days: concern (+10); else ok (no credit); no server / no date / error: unknown |
+| `impressum` | Expected for .de/.at/.ch domains or shops in an area with an EU country or CH. The home page (`https://<domain>/`, else `www.`), then at most two of its links to Impressum/imprint/legal notice/contact on the same domain; robots.txt respected. Found = a street with a number and a postcode + town, plus an e-mail or phone (mailto:/tel: too), in the visible text (scripts left out). | found: ok; read but not found: concern (+10); a page that couldn't be read, robots.txt, link-only shops, a script-only page: unknown; not expected: not_expected |
+| `tls` | The home page's TLS handshake failed | concern (+15); a valid certificate is never shown or credited |
+| `payment` | The offers' payment claims (schema.org) | only bank transfer/prepayment: concern (+20); PayPal, card or invoice claimed: reassure (−5); others: ok; none named: unknown |
+| `price` | Each offer against the other shops' matched offers of the same watch (status ok, same currency, not an AggregateOffer, another domain) | below 60 % of the median of ≥ 3 peers: concern (+15), also flagged on the vendor card; else ok; fewer peers: unknown |
+| `safe_browsing` | Google Safe Browsing Lookup API v4 (`threatMatches:find`, POST through the fetcher) for the home page and up to 10 product URLs, only with a key (Settings; kept in the database's meta, never in settings.json) | a match: threat (a separate security warning, not a level); none: ok (no credit) |
+
+Warning lists are **never scraped**: `lookupLinks(domain)` gives Verbraucherzentrale's
+Fakeshop-Finder (opened, the domain copied to the clipboard to paste there), Watchlist Internet's
+search (`?s=<domain>`) and a web search for `"<domain>" Betrug OR Fake-Shop OR Erfahrungen`. The user
+attaches what they find (`shop_warnings`).
+
+### Level (`assess`)
+
+1. Any attached warning → **Source warning**, worded by its kind: "Watchlist Internet warns about
+   this domain (2026-11-02)." / "… lists problem reports about this domain (…)".
+2. Fewer than 2 of rdap, impressum, payment, price checked → **Insufficient evidence** (whatever the
+   points).
+3. ≥ 20 concern points → **Review advised**; else **Few observed concerns**.
+
+A Safe Browsing match is shown apart ("Security warning"). Every assessment carries its reasons
+(concerns first, each with source, date and expiry), what could not be checked (always including
+"Warning lists are not searched automatically"), and a summary line. Notes have no weight. A drop's
+notification at a shop with Review advised, a source warning or a security warning says so (a
+suffix on its line, and a line in the body of a single drop).
+
+### Window
+
+- `trust_widgets.dart`: `TrustBadge` (colour and icon per level: grey help, green fact-check, yellow
+  warning, red report; red shield for Safe Browsing), `EvidencePanel` (level card, security card,
+  What was found, Could not be checked, Look it up yourself + Attach a warning… + attached warnings,
+  Your notes, Check again), `showEvidenceDialog`, the warning dialog, `ShopsPage`.
+- Vendor cards: the badge under the shop's name (a tap opens the evidence) and "Far below the
+  others" with a line in the details; vendor lists: the badge on each shop; sidebar **Shops** (count,
+  "N warned"): worst first, a row opens the shop's evidence; Esc goes back to the list first.
+- Settings › **Shop trust**: Look up shops during checks, Look again after (1/3/7/14/30 days), Google
+  Safe Browsing key (Set…/Change…/Turn off) with the note that Google gets the URLs and its free API
+  is for non-commercial use. About › Your data names what leaves the PC.
+
+### CLI (step 3)
+
+```
+maprisma-price-watch-core shops list
+maprisma-price-watch-core shops show <domain|url|key|id>          # signals, assessment, lookup links
+maprisma-price-watch-core shops note <domain> <text…>             # '' clears
+maprisma-price-watch-core shops warn <domain> --source S [--url U] [--kind fraud|problems] [--date yyyy-mm-dd] [--note T]
+maprisma-price-watch-core shops unwarn <warning-id>
+maprisma-price-watch-core shops refresh <domain>                  # every signal now
+```
+
+The fetcher gained `post()` (an API call: same address checks and host queue, no robots.txt, no
+cache, no redirects); `HttpTransport.post` in the real and the fake transport.
+
+### Tests (step 3)
+
+- Core `test/trust_test.dart` (no network: the fake transport): eTLD+1 (co.uk, com.au, co.jp,
+  myshopify, IPs), marketplace sellers, vendor links; RDAP bootstrap and registration dates from saved
+  fixtures (`rdap_bootstrap.json`, `rdap_old.json`, `rdap_young.json`), only the domain sent, the
+  bootstrap cached, failures unknown with a one-day retry; Impressum on fixture pages (German
+  `impressum_home_de.html` → `impressum_de.html`, English `imprint_en.html`, none, script-only,
+  robots.txt, unreadable), legal links; payment and outlier signals; level computation and wording
+  (no "fake"/"criminal"/"fraud"/"scam" in our own texts, German labels); expiry; trust checks off;
+  Safe Browsing request and match; migration from schema 3 with data; a check linking shops; the
+  notification text; the `shops` CLI.
+- Flutter `test/step3_window_test.dart`: badges and colours, the evidence panel (signals, sources,
+  dates, unchecked, lookup links with the clipboard, Check again), attaching and removing warnings
+  (both kinds, errors), notes, the Shops page (order, Esc), levels in vendor lists, Settings › Shop
+  trust (toggle, days, the key kept out of settings.json). Screenshots `shots/*-16…21-*.png`.
+- The bar (Rust) is unchanged: it relays the core's notification texts.
