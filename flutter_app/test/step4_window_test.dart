@@ -19,7 +19,7 @@ Future<void> searchDone(WidgetTester tester, TestWindow w) async {
 }
 
 Future<SearchSession> ask(WidgetTester tester, TestWindow w, String request) async {
-  await tester.tap(find.byKey(const ValueKey('nav-ask')));
+  await openAskPage(tester);
   await settle(tester);
   await tester.enterText(find.byKey(const ValueKey('ask-request')), request);
   await tester.pump();
@@ -34,7 +34,7 @@ SearchProduct product(TestWindow w, int sessionId, String model) => w.store.sear
 void main() {
   testWidgets('prompt → list → Define watch → the list stays → Back → prompt → watches', (tester) async {
     final w = await openWindow(tester, size: const Size(1280, 1400));
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     expect(find.byKey(const ValueKey('ask-prompt')), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('ask-request')), 'Look for a nylon string guitar for around 1000 euro');
@@ -101,7 +101,7 @@ void main() {
     await key(tester, LogicalKeyboardKey.escape);
     expect(find.byKey(const ValueKey('watches-page')), findsOneWidget);
     // and back: the request is still there; the session opens again, no new search
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     expect(tester.widget<TextField>(find.byKey(const ValueKey('ask-request'))).controller!.text, 'Look for a nylon string guitar for around 1000 euro');
     await tester.tap(find.byKey(ValueKey('session-${s.id}')));
@@ -124,7 +124,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('watches-page')), findsOneWidget);
     expect(w.state(tester).model.selected, watchId);
-    await key(tester, LogicalKeyboardKey.keyK, ctrl: true);
+    await openAskPage(tester, session: s.id);
     expect(find.byKey(ValueKey('ask-session-${s.id}')), findsOneWidget);
     // a changed budget for Search again
     await tester.tap(find.byKey(const ValueKey('chip-budget')));
@@ -158,7 +158,7 @@ void main() {
 
   testWidgets('without web search: suggestions, browser search links, a pasted page is read', (tester) async {
     final w = await openWindow(tester, size: const Size(1280, 1200), webSearch: false);
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     expect(find.byKey(const ValueKey('ask-web-off')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ask-open-ai')));
@@ -187,7 +187,7 @@ void main() {
   testWidgets('cancel while the helper is asked: stopped, nothing read; the AI log shows the prompt', (tester) async {
     final gate = Completer<void>();
     final w = await openWindow(tester, askGate: gate);
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     await tester.enterText(find.byKey(const ValueKey('ask-request')), 'nylon guitar around 1000 euro');
     await tester.pump();

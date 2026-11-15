@@ -7,6 +7,7 @@ import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'app_look.dart';
 import 'find_shops_view.dart';
 import 'labels.dart';
+import 'quick_watch_view.dart';
 import 'services.dart';
 import 'theme.dart';
 import 'trust_widgets.dart';
@@ -24,8 +25,17 @@ class WatchesPage extends StatefulWidget {
     required this.onNewList,
     this.vendorsCollapsed = false,
     this.onVendorsCollapsed,
+    required this.quickController,
+    required this.quickFocus,
+    required this.onOpenSession,
   });
   final PriceModel model;
+
+  /// The field "What would you like to watch?" (kept by the home page: Ctrl+K, the sidebar's Ask
+  /// AI and the bar's New watch… focus it).
+  final TextEditingController quickController;
+  final FocusNode quickFocus;
+  final void Function(int? sessionId) onOpenSession;
 
   /// The vendor column is hidden: the watch column takes the room, a thin strip brings it back.
   final bool vendorsCollapsed;
@@ -46,12 +56,34 @@ class _WatchesPageState extends State<WatchesPage> {
   @override
   Widget build(BuildContext context) {
     if (model.watches.isEmpty) {
-      return EmptyState(
+      final scheme = Theme.of(context).colorScheme;
+      return Center(
         key: const ValueKey('no-watches'),
-        icon: Icons.local_offer_outlined,
-        title: tr('No watches yet'),
-        text: tr('Paste a product page and Price Watch checks its price for as long as you like.'),
-        action: FilledButton.icon(key: const ValueKey('empty-new-watch'), onPressed: widget.onNewWatch, icon: const Icon(Icons.add), label: Text(tr('New watch'))),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppSpace.xl),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Icon(Icons.local_offer_outlined, size: 40, color: scheme.onSurfaceVariant),
+                const SizedBox(height: AppSpace.md),
+                Text(tr('No watches yet'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(height: AppSpace.xs),
+                Text(
+                  tr('Type a product, paste a shop page or an EAN: Price Watch finds the shops, checks their prices and watches them for as long as you like.'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: AppSpace.lg),
+                _quick(context),
+                const SizedBox(height: AppSpace.sm),
+                Center(child: TextButton.icon(key: const ValueKey('empty-new-watch'), onPressed: widget.onNewWatch, icon: const Icon(Icons.add), label: Text(tr('New watch with all parameters')))),
+              ],
+            ),
+          ),
+        ),
       );
     }
     if (widget.vendorsCollapsed) {
@@ -96,6 +128,24 @@ class _WatchesPageState extends State<WatchesPage> {
     );
   }
 
+  /// The field, what its prompt led to and the watch it made.
+  Widget _quick(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      QuickField(model: model, controller: widget.quickController, focusNode: widget.quickFocus, onOpenSession: widget.onOpenSession),
+      if (model.quickRunning || model.quickResult != null) ...[
+        const SizedBox(height: AppSpace.sm),
+        QuickResults(
+          model: model,
+          onPrompt: (t) {
+            widget.quickController.text = t;
+            unawaited(model.runQuick(t));
+          },
+        ),
+      ],
+    ],
+  );
+
   Widget _watchColumn(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
@@ -119,13 +169,35 @@ class _WatchesPageState extends State<WatchesPage> {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.xs, AppSpace.sm),
+          child: QuickField(model: model, controller: widget.quickController, focusNode: widget.quickFocus, onOpenSession: widget.onOpenSession),
+        ),
         Expanded(
           child: ListView.separated(
+            key: const ValueKey('watch-list'),
             padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xs, AppSpace.xs, AppSpace.lg),
-            itemCount: model.watches.length,
-            separatorBuilder: (_, _) => const SizedBox(height: AppSpace.md),
+            itemCount: model.watches.length + 1,
+            separatorBuilder: (_, i) => i == 0 && !(model.lastCreated != null || model.quickRunning || model.quickResult != null) ? const SizedBox.shrink() : const SizedBox(height: AppSpace.md),
             itemBuilder: (context, i) {
-              final w = model.watches[i];
+              if (i == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    QuickCreatedBanner(model: model),
+                    if (model.lastCreated != null && (model.quickRunning || model.quickResult != null)) const SizedBox(height: AppSpace.sm),
+                    if (model.quickRunning || model.quickResult != null)
+                      QuickResults(
+                        model: model,
+                        onPrompt: (t) {
+                          widget.quickController.text = t;
+                          unawaited(model.runQuick(t));
+                        },
+                      ),
+                  ],
+                );
+              }
+              final w = model.watches[i - 1];
               return WatchCard(
                 key: ValueKey('watch-${w.id}'),
                 model: model,
@@ -444,6 +516,10 @@ class _VendorColumnState extends State<VendorColumn> {
                       ].join(' · '),
                       style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
+                    if (model.quickRecords[w.id] case final quick?) ...[
+                      const SizedBox(height: AppSpace.xs),
+                      watchChips(context, model, w, quick),
+                    ],
                     if (w.shopsFound > 0 && w.shopsFoundAt != null)
                       Text(
                         w.shopsFound == 1 ? trf('1 shop found automatically on {0}', [day(w.shopsFoundAt!)]) : trf('{0} shops found automatically on {1}', [w.shopsFound, day(w.shopsFoundAt!)]),

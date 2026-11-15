@@ -127,7 +127,7 @@ void main() {
       final w = await openWindow(tester, look: look, size: const Size(1280, 1000));
       // an earlier search, so the prompt lists one
       await w.search.search('Kopfhörer unter 300 €', readRequest('Kopfhörer unter 300 €', area: w.store.areas().first));
-      await tester.tap(find.byKey(const ValueKey('nav-ask')));
+      await openAskPage(tester);
       await settle(tester);
       await tester.enterText(find.byKey(const ValueKey('ask-request')), 'Look for a nylon string guitar for around 1000 euro');
       await tester.pump();
@@ -169,7 +169,7 @@ void main() {
 
   testWidgets('shots: Ask AI without web search', (tester) async {
     final w = await openWindow(tester, webSearch: false, size: const Size(1280, 1000));
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     await tester.enterText(find.byKey(const ValueKey('ask-request')), 'Suche eine Konzertgitarre um die 1000 €');
     await tester.pump();

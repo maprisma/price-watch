@@ -11,6 +11,7 @@ String triggerName(String trigger) => switch (trigger) {
   'timer' => tr('Background check'),
   'tray' => tr('Check all now (bar icon)'),
   'cli' => tr('Command line'),
+  'quick' => tr('Quick watch'),
   _ => tr('In the window'),
 };
 

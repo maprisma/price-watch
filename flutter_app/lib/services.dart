@@ -24,6 +24,9 @@ final class PriceServices {
   /// Find shops (null: none, tests of other parts); also the core's, so checks search first.
   final ShopFinder? finder;
 
+  /// Quick watch: the one prompt "What would you like to watch?" (Find shops + Ask AI's search).
+  late final QuickWatch quick = QuickWatch(store: store, core: core, finder: finder, search: search, clock: now);
+
   /// Ask AI's search (step 4; null: no Ask AI, tests of other parts).
   final PriceSearch? search;
 
@@ -123,7 +126,101 @@ final class PriceModel extends ChangeNotifier {
   PriceModel(this.services) {
     services.search?.onChange = _searchChanged;
     services.finder?.onChange = _findChanged;
+    services.quick.onChange = notifyListeners;
     reload();
+  }
+
+  // --- Quick watch ------------------------------------------------------------------------
+
+  /// What the last prompt led to (null: none shown).
+  QuickResult? quickResult;
+
+  /// A prompt is being looked into.
+  bool get quickRunning => services.quick.job != null;
+
+  /// The watch Quick watch made last and when (the "Watching …" line with Undo).
+  ({int watchId, DateTime at})? lastCreated;
+
+  /// Each Quick watch's record (its chips).
+  Map<int, Map<String, Object?>> quickRecords = const {};
+
+  /// The prompt: read, searched, and for an address or an EAN watched at once (then selected).
+  Future<QuickResult?> runQuick(String prompt) async {
+    if (prompt.trim().isEmpty || quickRunning) return null;
+    quickResult = null;
+    notifyListeners();
+    try {
+      final r = await services.quick.run(prompt);
+      quickResult = r;
+      if (r.createdWatchId != null) _created(r.createdWatchId!);
+      return r;
+    } on StateError {
+      return null;
+    } finally {
+      reload();
+      final id = quickResult?.createdWatchId;
+      if (id != null) {
+        final b = services.quick.background[id];
+        if (b != null) unawaited(b.whenComplete(reload));
+      }
+    }
+  }
+
+  void _created(int id) {
+    selected = id;
+    lastCreated = (watchId: id, at: now);
+    unawaited(refreshTimer());
+  }
+
+  /// Watch on a product of the last prompt (Enter on the Ready card): made from the existing
+  /// save path with the pages read copied in, then selected; the list of products stays.
+  Future<int?> quickWatch(QuickCandidate c, {Set<String> include = const {}, int? target}) async {
+    final r = quickResult;
+    if (r == null || c.watchId != null && watches.any((w) => w.id == c.watchId)) return c.watchId;
+    checking.add(0);
+    notifyListeners();
+    try {
+      final id = await services.quick.createWatch(r, c, include: include, targetMinor: target);
+      _created(id);
+      final b = services.quick.background[id];
+      if (b != null) unawaited(b.whenComplete(reload));
+      return id;
+    } finally {
+      checking.remove(0);
+      reload();
+    }
+  }
+
+  /// Undo: the watch made a moment ago goes, with its data.
+  void undoQuick(int watchId) {
+    services.quick.undo(watchId);
+    if (lastCreated?.watchId == watchId) lastCreated = null;
+    for (final c in quickResult?.candidates ?? const <QuickCandidate>[]) {
+      if (c.watchId == watchId) c.watchId = null;
+    }
+    if (quickResult?.createdWatchId == watchId) quickResult = null;
+    reload();
+  }
+
+  void closeQuick() {
+    quickResult = null;
+    notifyListeners();
+  }
+
+  void cancelQuick() => services.quick.cancel();
+
+  /// A watch chip's ×: the parameter goes back to the set's value (judged again at once).
+  void revertChip(int watchId, String field) {
+    services.quick.revert(watchId, field);
+    reload();
+    if (field == 'area') unawaited(check(watchId));
+  }
+
+  /// A watch chip's popover: the parameter changed (judged again at once; a new area is checked).
+  void setChip(int watchId, String field, Object? value) {
+    services.quick.setField(watchId, field, value);
+    reload();
+    if (field == 'area') unawaited(check(watchId));
   }
 
   bool _finding = false;
@@ -278,7 +375,7 @@ final class PriceModel extends ChangeNotifier {
   String? notice;
 
   /// A check or an Ask AI search runs (the close button hides then).
-  bool get busy => checking.isNotEmpty || checkingAll || services.search?.job != null || services.finder?.job != null;
+  bool get busy => checking.isNotEmpty || checkingAll || services.search?.job != null || services.finder?.job != null || quickRunning;
 
   Watch? get selectedWatch => watches.where((w) => w.id == selected).firstOrNull;
 
@@ -303,6 +400,8 @@ final class PriceModel extends ChangeNotifier {
       latestDrop.putIfAbsent(e.watchId, () => e);
     }
     batches = store.batches(limit: 100);
+    quickRecords = store.watchQuicks();
+    if (lastCreated != null && !watches.any((w) => w.id == lastCreated!.watchId)) lastCreated = null;
     _loadShops();
     _dataVersion = store.dataVersion;
     if (selected != null && !watches.any((w) => w.id == selected)) selected = null;

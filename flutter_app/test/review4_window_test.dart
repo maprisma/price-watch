@@ -14,7 +14,7 @@ void main() {
     await openWindow(tester, webSearch: false, helper: 'gemini', helperStates: [
       {'id': 'gemini', 'name': 'Gemini CLI', 'installed': true, 'signed_in': true, 'local': false},
     ]);
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     expect(find.byKey(const ValueKey('ask-helper-issue')), findsOneWidget);
     expect(find.textContaining('can’t be limited to no web search'), findsWidgets);
@@ -22,7 +22,7 @@ void main() {
 
   testWidgets('5: a malformed budget is refused in the dialog, nothing thrown', (tester) async {
     await openWindow(tester);
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('chip-budget')));
     await settle(tester);
@@ -59,7 +59,7 @@ void main() {
     ]);
     w.store.db.execute("UPDATE search_sessions SET status = 'checking', owner_pid = 999999999, owner_start = '1' WHERE id = ?", [id]);
     w.state(tester).model.reload();
-    await tester.tap(find.byKey(const ValueKey('nav-ask')));
+    await openAskPage(tester);
     await settle(tester);
     expect(find.textContaining('interrupted'), findsOneWidget);
     await tester.tap(find.byKey(ValueKey('session-$id')));

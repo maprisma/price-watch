@@ -296,3 +296,14 @@ Future<void> key(WidgetTester tester, LogicalKeyboardKey key, {bool shift = fals
   if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
   await settle(tester);
 }
+
+/// Ask AI's page: the sidebar's Ask AI leads to the field "What would you like to watch?", whose
+/// clock menu lists the earlier searches ([session]) and the page with all of them.
+Future<void> openAskPage(WidgetTester tester, {int? session}) async {
+  await tester.tap(find.byKey(const ValueKey('nav-ask')));
+  await settle(tester);
+  await tester.tap(find.byKey(const ValueKey('quick-history')));
+  await settle(tester);
+  await tester.tap(find.byKey(ValueKey(session == null ? 'quick-history-ask-page' : 'quick-history-$session')));
+  await settle(tester);
+}

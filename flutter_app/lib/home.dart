@@ -24,7 +24,7 @@ enum Section { ask, watches, runs, vendorLists, shops, areas, params, settings }
 
 /// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
 /// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
-/// Ctrl+N a new watch, Ctrl+K Ask AI, F5 checks the selected watch, Ctrl+, the settings, ] hides
+/// Ctrl+N a new watch (all parameters), Ctrl+K or `/` the field "What would you like to watch?", F5 checks the selected watch, Ctrl+, the settings, ] hides
 /// or shows the vendor column.
 class PriceHome extends StatefulWidget {
   const PriceHome({super.key, required this.model, required this.settings, required this.onSetting});
@@ -49,14 +49,41 @@ class PriceHomeState extends State<PriceHome> {
   int? askSession;
   final askRequest = TextEditingController();
 
+  /// Quick watch's field "What would you like to watch?" (the Watches page's top).
+  final quickText = TextEditingController();
+  final quickFocus = FocusNode(debugLabel: 'quick-field');
+
   PriceModel get model => widget.model;
 
-  /// Esc's side page: anything but the watches.
-  bool get hasSidePage => section != Section.watches;
+  /// Esc's side page: anything but the watches, or a prompt's results over them.
+  bool get hasSidePage => section != Section.watches || model.quickResult != null || model.quickRunning;
 
-  /// Esc / Back: from a shop's evidence to all shops, from a search's list to the prompt, else
-  /// to the watches.
+  /// The field "What would you like to watch?" gets the keyboard (Ctrl+K, `/`, the sidebar's
+  /// Ask AI, the bar's New watch… = `--focus-prompt`).
+  void focusPrompt() {
+    setState(() {
+      section = Section.watches;
+      listId = null;
+      shopId = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      quickFocus.requestFocus();
+      quickText.selection = TextSelection(baseOffset: 0, extentOffset: quickText.text.length);
+    });
+  }
+
+  /// Esc / Back: from a shop's evidence to all shops, from a search's list to the prompt, a
+  /// prompt's results closed, else to the watches.
   void back() => setState(() {
+    if (section == Section.watches && (model.quickResult != null || model.quickRunning)) {
+      if (model.quickRunning) {
+        model.cancelQuick();
+      } else {
+        model.closeQuick();
+      }
+      return;
+    }
     if (section == Section.shops && shopId != null) {
       shopId = null;
       return;
@@ -100,6 +127,7 @@ class PriceHomeState extends State<PriceHome> {
 
   /// The words of a start (`--show-watch 3`, `--page settings|runs|watches`).
   void openWords(List<String> words) {
+    if (words.contains('--focus-prompt')) focusPrompt();
     for (var i = 0; i + 1 < words.length; i++) {
       if (words[i] == '--show-watch') {
         final id = int.tryParse(words[i + 1]);
@@ -121,6 +149,8 @@ class PriceHomeState extends State<PriceHome> {
   void dispose() {
     model.removeListener(_changed);
     askRequest.dispose();
+    quickText.dispose();
+    quickFocus.dispose();
     super.dispose();
   }
 
@@ -178,6 +208,9 @@ class PriceHomeState extends State<PriceHome> {
       onVendorsCollapsed: _setVendors,
       onNewWatch: newWatch,
       onNewList: newList,
+      quickController: quickText,
+      quickFocus: quickFocus,
+      onOpenSession: openSession,
     ),
     Section.vendorLists => VendorListsPage(key: ValueKey('lists-$listId'), model: model, listId: listId, onOpen: (id) => open(Section.vendorLists, list: id), onNewList: newList),
     Section.shops => ShopsPage(key: ValueKey('shops-$shopId'), model: model, shopId: shopId, onOpen: (id) => open(Section.shops, shop: id)),
@@ -199,13 +232,22 @@ class PriceHomeState extends State<PriceHome> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): newWatch,
-        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () => open(Section.ask),
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): focusPrompt,
         const SingleActivator(LogicalKeyboardKey.f5): _checkSelected,
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () => open(Section.settings),
         const CharacterActivator(']'): _toggleVendors,
       },
       child: Focus(
         autofocus: true,
+        // `/` when no field has the keyboard: the field "What would you like to watch?"
+        onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent || event.character != '/') return KeyEventResult.ignored;
+          final focus = FocusManager.instance.primaryFocus?.context;
+          final inField = focus != null && (focus.widget is EditableText || focus.findAncestorStateOfType<EditableTextState>() != null);
+          if (inField) return KeyEventResult.ignored;
+          focusPrompt();
+          return KeyEventResult.handled;
+        },
         child: Scaffold(
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,6 +263,7 @@ class PriceHomeState extends State<PriceHome> {
                 onNewWatch: newWatch,
                 onNewList: newList,
                 onAppearance: (v) => widget.onSetting('appearance', v),
+                onAsk: focusPrompt,
               ),
               Expanded(child: _page()),
             ],
@@ -293,8 +336,13 @@ class PriceSidebar extends StatelessWidget {
     required this.onNewWatch,
     required this.onNewList,
     required this.onAppearance,
+    required this.onAsk,
   });
   final PriceModel model;
+
+  /// The sidebar's Ask AI: the field "What would you like to watch?" (Ask AI's earlier searches
+  /// are in its clock menu).
+  final VoidCallback onAsk;
   final bool collapsed;
   final Section section;
   final int? listId;
@@ -374,8 +422,8 @@ class PriceSidebar extends StatelessWidget {
                     icon(Section.ask, on: section == Section.ask),
                     name(Section.ask),
                     section == Section.ask,
-                    () => onOpen(Section.ask),
-                    busy: model.services.search?.job != null ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+                    onAsk,
+                    busy: model.services.search?.job != null || model.quickRunning ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
                   ),
                   entry(
                     'nav-watches',

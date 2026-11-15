@@ -118,14 +118,30 @@ final class QuickCandidate {
 
 /// What a prompt led to.
 final class QuickResult {
-  QuickResult({required this.input, required this.draft, required this.made, required this.area, this.areaNew = false, this.set});
+  QuickResult({required this.input, required this.draft, required List<String> made, required this.area, this.areaNew = false, this.set}) : made = [...made];
   final QuickInput input;
 
-  /// The parameters: the set's with the prompt's over them (no product yet).
-  final Watch draft;
+  /// The parameters: the set's with the prompt's over them (no product yet); the Ready card's
+  /// chips change them before the watch is made.
+  Watch draft;
 
-  /// The fields the prompt set.
+  /// The fields the prompt set (still set: a chip's × takes one out).
   final List<String> made;
+
+  /// The parameter set's values (what a chip's × goes back to).
+  Map<String, Object?> get base {
+    final s = set;
+    return s == null ? quickValues(draft) : quickValues(s.applyTo(Watch(title: draft.title, areaId: s.areaId)));
+  }
+
+  /// A chip's × on the Ready card: [field] back to the set's value.
+  void revertDraft(String field) {
+    draft = withQuickValue(draft, field, base[field]);
+    made.remove(field);
+  }
+
+  /// A chip's popover on the Ready card.
+  void setDraft(String field, Object? value) => draft = withQuickValue(draft, field, value);
 
   /// The area the watch goes to (id 0: a single-country area to make with the watch).
   final Area area;
@@ -342,7 +358,6 @@ final class QuickWatch {
 
   Future<void> _name(QuickResult r, QuickJob job) async {
     final input = r.input;
-    final local = QuickCandidate(title: input.rest, brand: input.brand, model: input.model, condition: r.draft.condition);
     final f = finder;
     final s = search;
     final probe = r.draft.copyWith(title: input.rest, model: input.model);
@@ -387,9 +402,18 @@ final class QuickWatch {
     }
 
     final results = await Future.wait<Object?>([shops(), ai()]);
-    final find = results[0] as ShopFindResult?;
-    final session = results[1] as SearchSession?;
-    r.find = find;
+    r.find = results[0] as ShopFindResult?;
+    _assemble(r, results[1] as SearchSession?);
+  }
+
+  /// A name's products from what Find shops ([QuickResult.find]) and the AI's search
+  /// ([session]) found.
+  void _assemble(QuickResult r, SearchSession? session) {
+    final input = r.input;
+    final local = QuickCandidate(title: input.rest, brand: input.brand, model: input.model, condition: r.draft.condition);
+    final find = r.find;
+    r.candidates.clear();
+    r.browserLinks.clear();
     if (find != null) {
       for (final p in find.pages) {
         if (p.offer == null || !(p.confirmed || p.offered)) continue;
@@ -468,7 +492,7 @@ final class QuickWatch {
       } else if (session.mode != 'web') {
         r.aiReason = s.webSearchAllowed ? 'no_web' : 'off';
       }
-      r.candidates.addAll([for (final p in session.sorted) _fromProduct(p)]);
+      _wishFrom(r, session);
     } on SearchUnavailable catch (e) {
       r
         ..aiReason = 'no_helper'
@@ -476,6 +500,47 @@ final class QuickWatch {
       r.browserLinks.add((name: 'DuckDuckGo', url: browserSearchUrl(r.input.rest)));
     }
     r.view = 'wish';
+  }
+
+  void _wishFrom(QuickResult r, SearchSession session) {
+    r.candidates
+      ..clear()
+      ..addAll([for (final p in session.sorted) _fromProduct(p)]);
+  }
+
+  /// Continue checking: the pages a stopped (or interrupted) AI search didn't read are read now
+  /// (no new helper call, as Ask AI's Continue checking), and the products are put together again.
+  Future<void> continueSearch(QuickResult r) async {
+    final s = search;
+    final id = r.sessionId;
+    if (s == null || id == null || _job != null) return;
+    final job = _job = QuickJob(r.input)..phase = 'searching';
+    _changed();
+    try {
+      final session = await s.continueChecking(id);
+      r.aiReason = session.status == 'cancelled' ? 'cancelled' : (session.status == 'failed' ? 'failed' : '');
+      if (r.input.kind == QuickKind.wish) {
+        _wishFrom(r, session);
+      } else {
+        _assemble(r, session);
+      }
+      r.status = 'done';
+    } on SearchUnavailable catch (e) {
+      r.aiMessage = e.message;
+    } finally {
+      job.phase = 'done';
+      if (identical(_job, job)) _job = null;
+      _changed();
+    }
+  }
+
+  /// Whether the AI's part stopped before it read every page (Continue checking).
+  bool canContinue(QuickResult r) {
+    final id = r.sessionId;
+    if (id == null || search == null) return false;
+    search!.reconcile();
+    final st = store.searchSession(id)?.status;
+    return st == 'cancelled' || st == 'interrupted';
   }
 
   /// A session's product as a candidate: checked offers confirmed, not confirmed ones possible.
@@ -540,6 +605,14 @@ final class QuickWatch {
     if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
     var area = r.area;
     var areaCreated = false;
+    // the Ready card's area chip picked another area: the pages read were for the old one, so the
+    // watch's first check reads them again
+    final moved = area.id != 0 && r.draft.areaId != area.id && store.area(r.draft.areaId) != null;
+    if (moved) area = store.area(r.draft.areaId)!;
+    if (area.id == 0 && r.draft.areaId == r.set?.areaId && !r.made.contains('area') && store.area(r.draft.areaId) != null) {
+      // the country chip was taken away: the set's area
+      area = store.area(r.draft.areaId)!;
+    }
     if (area.id == 0) {
       final again = areaForCountry(area.countries.first);
       if (again.$1.id != 0) {
@@ -599,7 +672,7 @@ final class QuickWatch {
     _changed();
     // the pages read during the search become the watch's first check, as they are
     if (pages.isNotEmpty) {
-      await core.check(saved.id, trigger: 'quick', prefetched: {for (final p in pages) p.url: p.offer});
+      await core.check(saved.id, trigger: 'quick', prefetched: moved ? const {} : {for (final p in pages) p.url: p.offer});
     }
     // an address or an EAN: more shops in the background (the page's identity), the name filled in
     final kind = r.input.kind;
