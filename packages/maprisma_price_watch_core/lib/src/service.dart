@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'domains.dart';
 import 'drops.dart';
 import 'extractor.dart';
 import 'fetcher.dart';
@@ -14,6 +15,7 @@ import 'models.dart';
 import 'runner_lock.dart';
 import 'schedule.dart';
 import 'store.dart';
+import 'trust.dart';
 
 /// Domains that don't want automated price checks: always link-only (shown, never fetched).
 const builtinLinkOnly = <String>['amazon.'];
@@ -158,10 +160,14 @@ Eligibility eligibility(Offer o, Watch w) {
 }
 
 final class PriceWatchCore {
-  PriceWatchCore({required this.store, required this.fetcher, this.lockPath, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  PriceWatchCore({required this.store, required this.fetcher, this.lockPath, DateTime Function()? clock, this.trust}) : _clock = clock ?? DateTime.now;
 
   final PriceStore store;
   final Fetcher fetcher;
+
+  /// Shop trust (step 3): after each watch's check its shops' signals are recomputed (null:
+  /// not at all; tests of other parts).
+  final ShopTrust? trust;
 
   /// The runner lock's file (null: no lock, tests).
   final String? lockPath;
@@ -374,6 +380,11 @@ final class PriceWatchCore {
         final kept = store.transaction(() {
           if (store.watch(w.id) == null) return false;
           final id = store.upsertOffer(offer);
+          // the offer's shop: its registrable domain, or a seller of its own on a marketplace
+          final (domain, seller) = shopIdentity(offer.domain, offer.seller);
+          if (domain.isNotEmpty) {
+            store.linkOffer(id, store.ensureShop(domain, seller: seller, name: PriceStore.offerShopName(offer.shopName, offer.domain, seller), now: at).id);
+          }
           if (offer.priceMinor != null && offer.currency != null) {
             store.addSample(PriceSample(
               offerId: id,
@@ -410,6 +421,14 @@ final class PriceWatchCore {
         return status == 'failed' ? null : _drop(current, runId, batchId, fx);
       });
       finish(status, '$samples samples, $failed failed');
+      // the shops' evidence: never lets the check fail
+      if (trust != null && store.watch(w.id) != null) {
+        try {
+          await trust!.afterCheck(w.id);
+        } on Object {
+          // a signal that couldn't be found stays as it was
+        }
+      }
       return CheckReport(
         watchId: w.id,
         status: status,

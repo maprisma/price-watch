@@ -42,6 +42,9 @@ final class TransportResponse {
 /// TLS for [uri]'s host. Tests give a fake one.
 abstract interface class HttpTransport {
   Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout});
+
+  /// One POST of [body] (an API such as Google Safe Browsing's Lookup), never redirected.
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout});
 }
 
 typedef Resolver = Future<List<InternetAddress>> Function(String host);
@@ -259,8 +262,18 @@ final class Fetcher {
     throw FetchError('too_many_redirects', url);
   }
 
+  /// POSTs [body] to [url] (an API: no robots.txt, no cache, no redirects), through the same
+  /// address checks and host queue as a page. A non-2xx answer is a [FetchError] http_status.
+  Future<FetchResult> post(String url, List<int> body, {String contentType = 'application/json', int maxBytes = 256 * 1024}) async {
+    final uri = checkUrl(url);
+    final headers = <String, String>{'user-agent': userAgent, 'accept': 'application/json', 'content-type': contentType};
+    final response = await _get(uri, headers, maxBytes, body: body);
+    if (response.status < 200 || response.status >= 300) throw FetchError('http_status', '${response.status}', response.status);
+    return FetchResult(url: uri, status: response.status, body: response.body, contentType: response.headers['content-type'] ?? '', truncated: response.truncated);
+  }
+
   /// One request through the host's queue: resolved, checked, and spaced [gap] from the last.
-  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes) {
+  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body}) {
     final host = uri.host.toLowerCase();
     final before = _hostQueue[host] ?? Future.value();
     final done = Completer<void>();
@@ -275,7 +288,10 @@ final class Fetcher {
         }
         final address = await _publicAddress(host);
         try {
-          return await transport.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout).timeout(timeout + const Duration(seconds: 2));
+          final sent = body == null
+              ? transport.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout)
+              : transport.post(uri, address, headers, body, maxBytes: maxBytes, timeout: timeout);
+          return await sent.timeout(timeout + const Duration(seconds: 2));
         } on TimeoutException {
           throw FetchError('timeout', host);
         } on FetchError {
@@ -351,7 +367,14 @@ final class Fetcher {
 /// address with TLS (and certificate check) for the URL's host name.
 final class IoTransport implements HttpTransport {
   @override
-  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) async {
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) =>
+      _send('GET', uri, address, headers, null, maxBytes: maxBytes, timeout: timeout);
+
+  @override
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout}) =>
+      _send('POST', uri, address, headers, body, maxBytes: maxBytes, timeout: timeout);
+
+  Future<TransportResponse> _send(String method, Uri uri, InternetAddress address, Map<String, String> headers, List<int>? body, {required int maxBytes, required Duration timeout}) async {
     final client = HttpClient()
       ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = timeout
@@ -364,10 +387,14 @@ final class IoTransport implements HttpTransport {
         return ConnectionTask.fromSocket(secure, task.cancel);
       };
     try {
-      final request = await client.getUrl(uri).timeout(timeout);
+      final request = await client.openUrl(method, uri).timeout(timeout);
       request.followRedirects = false;
       request.persistentConnection = false;
       headers.forEach((k, v) => request.headers.set(k, v));
+      if (body != null) {
+        request.contentLength = body.length;
+        request.add(body);
+      }
       final response = await request.close().timeout(timeout);
       final out = BytesBuilder(copy: false);
       var truncated = false;

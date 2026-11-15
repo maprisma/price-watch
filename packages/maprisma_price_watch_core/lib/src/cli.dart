@@ -16,6 +16,8 @@
 ///   alerts list [--unread] [--watch <id>] | read [--watch <id>]
 ///   snooze <watch-id>… [--for 1d|6h|<minutes>|off]
 ///   pause-all on | off
+///   shops list | show <domain> | note <domain> <text> | warn <domain> --source S [--url U]
+///         [--kind fraud|problems] [--date yyyy-mm-dd] [--note T] | unwarn <warning-id> | refresh <domain>
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -40,9 +42,12 @@ import 'notify.dart';
 import 'paths.dart';
 import 'runner_lock.dart';
 import 'service.dart';
+import 'domains.dart';
 import 'settings.dart';
+import 'shops.dart';
 import 'status.dart';
 import 'store.dart';
+import 'trust.dart';
 
 final class UsageError implements Exception {
   UsageError(this.message);
@@ -171,7 +176,7 @@ Future<int> runCli(
   void write(Map<String, Object?> j) => sink.writeln(const JsonEncoder.withIndent('  ').convert(j));
   final a = Args(argv);
   if (a.words.isEmpty || a.has('help')) {
-    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params; see docs/architecture.md'});
+    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops; see docs/architecture.md'});
     return a.words.isEmpty && !a.has('help') ? 2 : 0;
   }
   final where = paths ?? PricePaths.fromEnvironment();
@@ -182,8 +187,9 @@ Future<int> runCli(
     final settings = settingsStore.read();
     configureLanguage(settings['language'] as String?);
     final f = fetcher ?? Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings['politeness_seconds'] as int));
-    final core = PriceWatchCore(store: store, fetcher: f, lockPath: where.runnerLock, clock: clock);
-    final ctx = _Context(where, settingsStore, notifier ?? Notifier(), background ?? BackgroundControl(), clock ?? DateTime.now);
+    final trust = ShopTrust(store: store, fetcher: f, clock: clock, options: trustOptionsFrom(settingsStore, store));
+    final core = PriceWatchCore(store: store, fetcher: f, lockPath: where.runnerLock, clock: clock, trust: trust);
+    final ctx = _Context(where, settingsStore, notifier ?? Notifier(), background ?? BackgroundControl(), clock ?? DateTime.now, trust);
     final result = await _command(a, store, core, ctx);
     write({'ok': true, ...result});
     return 0;
@@ -217,12 +223,42 @@ Future<String> _deliver(PriceStore store, _Context ctx) async {
 }
 
 final class _Context {
-  _Context(this.paths, this.settings, this.notifier, this.background, this.clock);
+  _Context(this.paths, this.settings, this.notifier, this.background, this.clock, this.trust);
+  final ShopTrust trust;
   final PricePaths paths;
   final SettingsStore settings;
   final Notifier notifier;
   final BackgroundControl background;
   final DateTime Function() clock;
+}
+
+/// A shop named on the command line: its id, its key ("ebay.de|seller"), a host or a URL.
+Shop _shopArg(PriceStore store, String arg) {
+  final id = int.tryParse(arg);
+  final shop = id != null
+      ? store.shop(id)
+      : (arg.contains('|') ? store.shopByKey(arg.toLowerCase()) : store.shopByKey(registrableDomain(Uri.tryParse(arg)?.host.isNotEmpty == true ? Uri.parse(arg).host : arg)));
+  if (shop == null) throw StoreError('not_found', 'shop $arg');
+  return shop;
+}
+
+/// A shop with its level and where it appears; [full]: also the signals, reasons and links.
+Map<String, Object?> _shopOut(PriceStore store, Shop shop, {bool full = false}) {
+  final a = assessShop(store, shop.id)!;
+  return {
+    ...shop.toJson(),
+    'level': a.level.code,
+    'label': a.level.label,
+    'summary': a.summary,
+    'security_warning': a.security != null,
+    'watches': [for (final (id, title) in store.watchesOfShop(shop.id)) {'id': id, 'title': title}],
+    'warnings': [for (final w in a.warnings) w.toJson()],
+    if (full) ...{
+      'assessment': a.toJson(),
+      'signals': [for (final s in store.signals(shop.id)) s.toJson()],
+      'links': [for (final l in lookupLinks(shop.domain)) l.toJson()],
+    },
+  };
 }
 
 /// "1d", "6h", "90" (minutes) as a span for snooze.
@@ -328,6 +364,35 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       if (w.length < 2) throw UsageError('pause-all on|off');
       ctx.settings.set('checks_paused', onOff(w[1], 'pause-all'));
       return {'paused': ctx.settings.read()['checks_paused']};
+    case 'shops':
+      String arg() => w.length > 2 ? w[2] : throw UsageError('missing shop (domain, key or id)');
+      switch (sub()) {
+        case 'list':
+          return {'shops': [for (final x in store.shops()) _shopOut(store, x)]};
+        case 'show':
+          return {'shop': _shopOut(store, _shopArg(store, arg()), full: true)};
+        case 'note':
+          final shop = _shopArg(store, arg());
+          return {'shop': _shopOut(store, store.setShopNotes(shop.id, w.skip(3).join(' ')))};
+        case 'warn':
+          final shop = _shopArg(store, arg());
+          final kind = switch (a.one('kind') ?? 'fraud') {
+            'fraud' || 'fake-shop' || 'fakeshop' || 'warning' => 'fraud',
+            'problems' || 'problem' || 'reports' => 'problems',
+            _ => throw UsageError('--kind fraud|problems'),
+          };
+          final date = a.has('date') ? DateTime.tryParse(a.one('date')!) : ctx.clock();
+          if (date == null) throw UsageError('--date yyyy-mm-dd');
+          final warning = store.addWarning(ShopWarning(shopId: shop.id, source: a.one('source') ?? '', url: a.one('url') ?? '', date: date, kind: kind, note: a.one('note') ?? '', addedAt: ctx.clock()));
+          return {'warning': warning.toJson(), 'shop': _shopOut(store, shop)};
+        case 'unwarn':
+          store.removeWarning(id(2, 'warning id'));
+          return {};
+        case 'refresh':
+          final shop = _shopArg(store, arg());
+          await ctx.trust.refresh(shop, force: true);
+          return {'shop': _shopOut(store, shop, full: true)};
+      }
     case 'areas':
       List<String> countries() => [for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+'))) if (c.isNotEmpty) c.toUpperCase()];
       switch (sub()) {

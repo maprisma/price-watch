@@ -31,6 +31,19 @@ final class FakeTransport implements HttpTransport {
     return TransportResponse(c.status, c.headers, Uint8List.fromList(truncated ? c.bytes.sublist(0, maxBytes) : c.bytes), truncated: truncated);
   }
 
+  /// POST bodies by URL (Safe Browsing lookups); answered from `answers['POST <url>']`.
+  final posts = <(Uri, String)>[];
+
+  @override
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout}) async {
+    requests.add((uri, address, headers));
+    posts.add((uri, utf8.decode(body)));
+    var a = answers['POST $uri'] ?? Canned(404);
+    if (a is Canned Function(String)) a = a(utf8.decode(body));
+    final c = a as Canned;
+    return TransportResponse(c.status, c.headers, Uint8List.fromList(c.bytes));
+  }
+
   List<String> get urls => [for (final r in requests) '${r.$1}'];
 }
 

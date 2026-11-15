@@ -19,6 +19,7 @@ import 'i18n.dart';
 import 'models.dart';
 import 'money.dart';
 import 'store.dart';
+import 'trust.dart';
 
 const appName = 'Maprisma Price Watch';
 const desktopEntry = 'com.maprisma.PriceWatch';
@@ -31,9 +32,13 @@ const trayInterface = 'com.maprisma.PriceWatch.Tray';
 
 /// One drop with the names it is shown with.
 final class NamedDrop {
-  NamedDrop(this.event, this.title);
+  NamedDrop(this.event, this.title, {this.trust});
   final AlertEvent event;
   final String title;
+
+  /// The level of the shop it dropped at (the notification says "Review advised" or the
+  /// source's warning).
+  final TrustAssessment? trust;
 }
 
 /// What one notification says, and which watches its buttons act on.
@@ -70,9 +75,12 @@ String percentText(int percent) => '−$percent %';
 String dropLine(NamedDrop d) {
   final e = d.event;
   final price = _price(e.newMinor!, e.currency);
-  return e.shop.isEmpty
+  final line = e.shop.isEmpty
       ? trf('{0} now {1} ({2})', [d.title, price, percentText(e.percent)])
       : trf('{0} now {1} ({2}) at {3}', [d.title, price, percentText(e.percent), e.shop]);
+  final t = d.trust;
+  if (!trustWorthMentioning(t)) return line;
+  return '$line · ${t!.security != null ? tr('Security warning') : t.level.label}';
 }
 
 /// How many drops a grouped notification names before "and N more".
@@ -93,7 +101,10 @@ NotificationText? notificationFor(List<NamedDrop> drops) {
     final e = sorted.single.event;
     return NotificationText(
       summary: dropLine(sorted.single),
-      body: e.oldMinor == null ? '' : trf('Before: {0}', [_price(e.oldMinor!, e.currency)]),
+      body: [
+        if (e.oldMinor != null) trf('Before: {0}', [_price(e.oldMinor!, e.currency)]),
+        if (trustWorthMentioning(sorted.single.trust)) trustNotice(sorted.single.trust),
+      ].join('\n'),
       watchIds: watches,
       openWatch: e.watchId,
     );
@@ -196,7 +207,8 @@ Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now)
     } else if (d.lastAttemptAt != null && now.isBefore(d.lastAttemptAt!.add(retryAfter(d.attempts)))) {
       waiting = true;
     } else {
-      ready.add(NamedDrop(d, w.title));
+      final shopId = d.offerId == null ? null : store.offerShop(d.offerId!);
+      ready.add(NamedDrop(d, w.title, trust: shopId == null ? null : assessShop(store, shopId)));
     }
   }
   if (ready.isEmpty) return waiting ? 'waiting' : 'none';

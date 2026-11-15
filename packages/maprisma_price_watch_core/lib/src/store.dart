@@ -9,8 +9,10 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'domains.dart';
 import 'models.dart';
 import 'permissions.dart';
+import 'shops.dart';
 
 /// Each step brings the schema from version i to i + 1; never edit a released one.
 const _migrations = <String>[
@@ -209,6 +211,48 @@ const _migrations = <String>[
   ALTER TABLE alert_events ADD COLUMN gave_up INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX alert_events_watch ON alert_events(watch_id, seen);
   ''',
+  // 4 (step 3): shops by registrable domain (a marketplace's sellers separately), what was found
+  // about each (signals with source, date, expiry, confidence), warnings the user attached, and
+  // the user's notes; offers and vendors link to their shop. Filled from the offers and vendors
+  // there are (see _linkShops).
+  '''
+  CREATE TABLE shops (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    domain TEXT NOT NULL,
+    seller TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX shops_domain ON shops(domain);
+  CREATE TABLE shop_signals (
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}',
+    source TEXT NOT NULL DEFAULT '',
+    observed_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    confidence TEXT NOT NULL DEFAULT 'medium',
+    PRIMARY KEY (shop_id, kind)
+  );
+  CREATE TABLE shop_warnings (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    url TEXT NOT NULL DEFAULT '',
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('fraud', 'problems')),
+    note TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL
+  );
+  CREATE INDEX shop_warnings_shop ON shop_warnings(shop_id);
+  ALTER TABLE offers ADD COLUMN shop_id INTEGER REFERENCES shops(id) ON DELETE SET NULL;
+  ALTER TABLE vendors ADD COLUMN shop_id INTEGER REFERENCES shops(id) ON DELETE SET NULL;
+  CREATE INDEX offers_shop ON offers(shop_id);
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -300,6 +344,7 @@ final class PriceStore {
         db.execute(_migrations[v]);
         if (v == 0) _seed();
         if (v == 2) _legacyTimesToUtc();
+        if (v == 3) _linkShops();
         db.userVersion = v + 1;
         return false;
       });
@@ -342,6 +387,33 @@ final class PriceStore {
       final hhmm = '${offset.inHours.abs().toString().padLeft(2, '0')}:${(offset.inMinutes.abs() % 60).toString().padLeft(2, '0')}';
       setMeta('legacy_times_zone', '${now.timeZoneName} (UTC$sign$hhmm), $converted values');
     }
+  }
+
+  /// Migration 4: a shop for every offer's and vendor's domain (a seller on a marketplace one
+  /// of its own), and the links to them.
+  void _linkShops() {
+    for (final r in db.select('SELECT id, domain, seller, shop_name FROM offers')) {
+      final (domain, seller) = shopIdentity(r['domain'] as String, r['seller'] as String);
+      if (domain.isEmpty) continue;
+      final shop = ensureShop(domain, seller: seller, name: offerShopName(r['shop_name'] as String, r['domain'] as String, seller));
+      db.execute('UPDATE offers SET shop_id = ? WHERE id = ?', [shop.id, r['id']]);
+    }
+    for (final r in db.select('SELECT id, name, domains FROM vendors')) {
+      final domains = _strings(r['domains']);
+      if (domains.isEmpty) continue;
+      final shop = ensureShop(registrableDomain(domains.first), name: r['name'] as String);
+      db.execute('UPDATE vendors SET shop_id = ? WHERE id = ?', [shop.id, r['id']]);
+    }
+  }
+
+  /// The name an offer gives its shop (the seller on a marketplace), unless it is only its
+  /// host or domain.
+  static String offerShopName(String shopName, String host, String seller) {
+    if (seller.isNotEmpty) return seller;
+    final n = shopName.trim();
+    String bare(String h) => h.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
+    if (n.isEmpty || bare(n) == bare(host) || bare(n) == registrableDomain(host)) return '';
+    return n;
   }
 
   void _seed() {
@@ -501,7 +573,8 @@ final class PriceStore {
     return transaction(() {
       if (vendorList(listId) == null) throw StoreError('not_found', 'vendor list $listId');
       final next = db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM vendors WHERE list_id = ?', [listId]).first['n'] as int;
-      db.execute('INSERT INTO vendors (list_id, position, name, domains, note, link_only) VALUES (?, ?, ?, ?, ?, ?)', [listId, next, v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0]);
+      final shop = ensureShop(registrableDomain(domains.first), name: v.name.trim());
+      db.execute('INSERT INTO vendors (list_id, position, name, domains, note, link_only, shop_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [listId, next, v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, shop.id]);
       return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [db.lastInsertRowId]).first);
     });
   }
@@ -510,9 +583,12 @@ final class PriceStore {
     if (v.name.trim().isEmpty) throw StoreError('invalid', 'a vendor needs a name');
     final domains = cleanDomains(v.domains);
     if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
-    db.execute('UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ? WHERE id = ?', [v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, v.id]);
-    if (db.updatedRows == 0) throw StoreError('not_found', 'vendor ${v.id}');
-    return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [v.id]).first);
+    return transaction(() {
+      final shop = ensureShop(registrableDomain(domains.first), name: v.name.trim());
+      db.execute('UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ?, shop_id = ? WHERE id = ?', [v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, shop.id, v.id]);
+      if (db.updatedRows == 0) throw StoreError('not_found', 'vendor ${v.id}');
+      return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [v.id]).first);
+    });
   }
 
   void removeVendor(int id) {
@@ -727,6 +803,7 @@ final class PriceStore {
     linkOnly: r['link_only'] == 1,
     ships: r['ships'] == null ? null : r['ships'] == 1,
     finalUrl: r['final_url'] as String,
+    shopId: r['shop_id'] as int?,
   );
 
   /// Writes the offer for (watch, url), new or replacing the last state; returns its id.
@@ -1033,6 +1110,155 @@ final class PriceStore {
   /// Changes whenever another connection (the timer's run, the CLI) committed: the window
   /// reloads then.
   int get dataVersion => db.select('PRAGMA data_version').first.values.first as int;
+
+  // --- shops (step 3) ----------------------------------------------------------------------
+
+  static Shop _shop(Row r) => Shop(
+    id: r['id'] as int,
+    key: r['key'] as String,
+    domain: r['domain'] as String,
+    seller: r['seller'] as String,
+    name: r['name'] as String,
+    notes: r['notes'] as String,
+    createdAt: _date(r['created_at']),
+    updatedAt: _date(r['updated_at']),
+  );
+
+  /// The shop of [domain] (registrable) and [seller] (on a marketplace), made when it is new; a
+  /// [name] fills in a missing one.
+  Shop ensureShop(String domain, {String seller = '', String name = '', DateTime? now}) {
+    final key = shopKey(domain, seller);
+    final at = stamp(now ?? DateTime.now());
+    db.execute('INSERT OR IGNORE INTO shops (key, domain, seller, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', [key, domain, seller.trim(), name.trim(), at, at]);
+    if (name.trim().isNotEmpty) db.execute("UPDATE shops SET name = ? WHERE key = ? AND name = ''", [name.trim(), key]);
+    return shopByKey(key)!;
+  }
+
+  List<Shop> shops() => [for (final r in db.select('SELECT * FROM shops ORDER BY domain, seller')) _shop(r)];
+
+  Shop? shop(int id) {
+    final r = db.select('SELECT * FROM shops WHERE id = ?', [id]);
+    return r.isEmpty ? null : _shop(r.first);
+  }
+
+  Shop? shopByKey(String key) {
+    final r = db.select('SELECT * FROM shops WHERE key = ?', [key]);
+    return r.isEmpty ? null : _shop(r.first);
+  }
+
+  /// The shop a host (or URL) belongs to, when there is one (not a marketplace's seller).
+  Shop? shopForHost(String host) => shopByKey(registrableDomain(host));
+
+  /// The user's notes on a shop (private; '' clears them).
+  Shop setShopNotes(int id, String notes, {DateTime? now}) {
+    db.execute('UPDATE shops SET notes = ?, updated_at = ? WHERE id = ?', [notes.trim(), stamp(now ?? DateTime.now()), id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'shop $id');
+    return shop(id)!;
+  }
+
+  void linkOffer(int offerId, int shopId) => db.execute('UPDATE offers SET shop_id = ? WHERE id = ?', [shopId, offerId]);
+
+  /// Every offer of the shop, over all watches.
+  List<Offer> offersOfShop(int shopId) => [for (final r in db.select('SELECT * FROM offers WHERE shop_id = ? ORDER BY watch_id, id', [shopId])) _offer(r)];
+
+  /// The watches the shop appears in: (id, title).
+  List<(int, String)> watchesOfShop(int shopId) => [
+    for (final r in db.select('SELECT DISTINCT w.id, w.title FROM watches w JOIN offers o ON o.watch_id = w.id WHERE o.shop_id = ? ORDER BY w.id', [shopId]))
+      (r['id'] as int, r['title'] as String),
+  ];
+
+  /// The destination countries of the areas of the watches the shop appears in.
+  Set<String> shopCountries(int shopId) => {
+    for (final r in db.select('SELECT DISTINCT a.countries FROM areas a JOIN watches w ON w.area_id = a.id JOIN offers o ON o.watch_id = w.id WHERE o.shop_id = ?', [shopId]))
+      ..._strings(r['countries']),
+  };
+
+  /// The vendors (in lists) that name the shop.
+  List<Vendor> vendorsOfShop(int shopId) => [for (final r in db.select('SELECT * FROM vendors WHERE shop_id = ? ORDER BY list_id, position', [shopId])) _vendor(r)];
+
+  static ShopSignal _signal(Row r) => ShopSignal(
+    shopId: r['shop_id'] as int,
+    kind: r['kind'] as String,
+    state: r['state'] as String,
+    detail: switch (_json(r['detail'])) {
+      final Map m => Map<String, Object?>.from(m),
+      _ => const {},
+    },
+    source: r['source'] as String,
+    observedAt: _date(r['observed_at'])!,
+    expiresAt: _date(r['expires_at'])!,
+    confidence: r['confidence'] as String,
+  );
+
+  List<ShopSignal> signals(int shopId) => [for (final r in db.select('SELECT * FROM shop_signals WHERE shop_id = ? ORDER BY kind', [shopId])) _signal(r)];
+
+  /// Every shop's signals (shop id → signals), for the lists.
+  Map<int, List<ShopSignal>> allSignals() {
+    final out = <int, List<ShopSignal>>{};
+    for (final r in db.select('SELECT * FROM shop_signals ORDER BY shop_id, kind')) {
+      final s = _signal(r);
+      (out[s.shopId] ??= []).add(s);
+    }
+    return out;
+  }
+
+  /// Stores [s] in place of the shop's earlier signal of that kind.
+  void putSignal(ShopSignal s) {
+    if (!signalKinds.contains(s.kind) || !signalStates.contains(s.state)) throw StoreError('invalid', 'signal ${s.kind}/${s.state}');
+    db.execute(
+      'INSERT OR REPLACE INTO shop_signals (shop_id, kind, state, detail, source, observed_at, expires_at, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [s.shopId, s.kind, s.state, jsonEncode(s.detail), s.source, stamp(s.observedAt), stamp(s.expiresAt), s.confidence],
+    );
+  }
+
+  static ShopWarning _warning(Row r) => ShopWarning(
+    id: r['id'] as int,
+    shopId: r['shop_id'] as int,
+    source: r['source'] as String,
+    url: r['url'] as String,
+    date: DateTime.tryParse(r['date'] as String) ?? DateTime(2000),
+    kind: r['kind'] as String,
+    note: r['note'] as String,
+    addedAt: _date(r['added_at']),
+  );
+
+  List<ShopWarning> warnings(int shopId) => [for (final r in db.select('SELECT * FROM shop_warnings WHERE shop_id = ? ORDER BY date DESC, id DESC', [shopId])) _warning(r)];
+
+  Map<int, List<ShopWarning>> allWarnings() {
+    final out = <int, List<ShopWarning>>{};
+    for (final r in db.select('SELECT * FROM shop_warnings ORDER BY date DESC, id DESC')) {
+      final w = _warning(r);
+      (out[w.shopId] ??= []).add(w);
+    }
+    return out;
+  }
+
+  /// Attaches a warning: a source name, an https address (or none), the day, fraud or problems.
+  ShopWarning addWarning(ShopWarning w) {
+    if (w.source.trim().isEmpty) throw StoreError('invalid', 'a warning needs its source');
+    if (!warningKinds.contains(w.kind)) throw StoreError('invalid', 'kind is fraud or problems');
+    if (w.url.trim().isNotEmpty) {
+      final u = Uri.tryParse(w.url.trim());
+      if (u == null || (u.scheme != 'https' && u.scheme != 'http') || u.host.isEmpty) throw StoreError('invalid', 'not a web address: ${w.url}');
+    }
+    if (shop(w.shopId) == null) throw StoreError('not_found', 'shop ${w.shopId}');
+    // a day (local, as the source gave it), not a moment
+    db.execute('INSERT INTO shop_warnings (shop_id, source, url, date, kind, note, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      w.shopId, w.source.trim(), w.url.trim(), w.toJson()['date'], w.kind, w.note.trim(), stamp(w.addedAt),
+    ]);
+    return _warning(db.select('SELECT * FROM shop_warnings WHERE id = ?', [db.lastInsertRowId]).first);
+  }
+
+  void removeWarning(int id) {
+    db.execute('DELETE FROM shop_warnings WHERE id = ?', [id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'warning $id');
+  }
+
+  /// The shop of an offer (the notification names its level).
+  int? offerShop(int offerId) {
+    final r = db.select('SELECT shop_id FROM offers WHERE id = ?', [offerId]);
+    return r.isEmpty ? null : r.first['shop_id'] as int?;
+  }
 
   // --- helpers ----------------------------------------------------------------------------
 

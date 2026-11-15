@@ -5,6 +5,7 @@ library;
 
 export 'src/background.dart';
 export 'src/desktop_look.dart';
+export 'src/domains.dart';
 export 'src/drops.dart';
 export 'src/extractor.dart';
 export 'src/fetcher.dart';
@@ -20,5 +21,7 @@ export 'src/schedule.dart';
 export 'src/screenshot.dart';
 export 'src/service.dart';
 export 'src/settings.dart';
+export 'src/shops.dart';
 export 'src/status.dart';
 export 'src/store.dart';
+export 'src/trust.dart';

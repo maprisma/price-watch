@@ -1,0 +1,18 @@
+{
+  "objectClassName": "domain",
+  "handle": "2138514_DOMAIN_COM-VRSN",
+  "ldhName": "NEWSHOP.COM",
+  "links": [{"value": "https://rdap.verisign.com/com/v1/domain/NEWSHOP.COM", "rel": "self", "href": "https://rdap.verisign.com/com/v1/domain/NEWSHOP.COM", "type": "application/rdap+json"}],
+  "status": ["client delete prohibited", "client transfer prohibited"],
+  "entities": [{"objectClassName": "entity", "handle": "292", "roles": ["registrar"], "vcardArray": ["vcard", [["version", {}, "text", "4.0"], ["fn", {}, "text", "Example Registrar, Inc."]]]}],
+  "events": [
+    {"eventAction": "registration", "eventDate": "2026-10-20T14:22:05Z"},
+    {"eventAction": "expiration", "eventDate": "2027-10-20T04:00:00Z"},
+    {"eventAction": "last changed", "eventDate": "2025-02-08T09:12:44Z"},
+    {"eventAction": "last update of RDAP database", "eventDate": "2026-11-15T09:01:33Z"}
+  ],
+  "secureDNS": {"delegationSigned": false},
+  "nameservers": [{"objectClassName": "nameserver", "ldhName": "NS1.EXAMPLE.NET"}],
+  "rdapConformance": ["rdap_level_0", "icann_rdap_technical_implementation_guide_0", "icann_rdap_response_profile_0"],
+  "notices": [{"title": "Terms of Use", "description": ["Service subject to Terms of Use."]}]
+}

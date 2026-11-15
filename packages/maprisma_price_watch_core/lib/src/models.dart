@@ -392,9 +392,13 @@ final class Offer {
     this.linkOnly = false,
     this.ships,
     this.finalUrl = '',
+    this.shopId,
   });
 
   final int id, watchId;
+
+  /// The shop it belongs to (shops.dart; null: not linked yet).
+  final int? shopId;
 
   /// [url] is the product page as given (the offer's key); [finalUrl] where it led after
   /// redirects, and [domain] that page's shop.
@@ -461,6 +465,7 @@ final class Offer {
     'link_only': linkOnly,
     'ships': ships,
     'final_url': finalUrl,
+    'shop_id': shopId,
   };
 }
 

@@ -1,0 +1,14 @@
+{
+  "description": "RDAP bootstrap file for Domain Name System registrations",
+  "publication": "2026-10-28T19:00:01Z",
+  "services": [
+    [["com", "net"], ["https://rdap.verisign.com/com/v1/"]],
+    [["org"], ["https://rdap.publicinterestregistry.org/rdap/"]],
+    [["shop", "store"], ["http://rdap.centralnic.com/shop/", "https://rdap.centralnic.com/shop/"]],
+    [["uk"], ["https://rdap.nominet.uk/uk/"]],
+    [["at"], ["https://rdap.nic.at/"]],
+    [["au"], ["https://rdap.cctld.au/rdap/"]],
+    [["xyz", "online"], ["https://rdap.centralnic.com/xyz/"]]
+  ],
+  "version": "1.0"
+}

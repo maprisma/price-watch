@@ -25,6 +25,10 @@ const settingDefaults = <String, Object?>{
   'politeness_seconds': 5,
   'background_checks': false,
   'checks_paused': false,
+  // step 3: shop trust lookups during checks (domain age, Impressum, Safe Browsing when a key is
+  // set) and how many days a found signal holds
+  'trust_checks': true,
+  'trust_refresh_days': 7,
 };
 
 final class SettingsStore {
@@ -47,7 +51,8 @@ final class SettingsStore {
     'language' => v is String && const {'auto', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'}.contains(v),
     'corners' => v is String && const {'desktop', 'windows', 'slight', 'rounded', 'square'}.contains(v),
     'appearance' => v is String && const {'desktop', 'light', 'dark'}.contains(v),
-    'screenshot_key' || 'sidebar_collapsed' || 'vendors_collapsed' || 'background_checks' || 'checks_paused' => v is bool,
+    'screenshot_key' || 'sidebar_collapsed' || 'vendors_collapsed' || 'background_checks' || 'checks_paused' || 'trust_checks' => v is bool,
+    'trust_refresh_days' => v is int && v >= 1 && v <= 90,
     'watch_column_width' => v is int && v >= minWatchColumn && v <= maxWatchColumn,
     'politeness_seconds' => v is int && v >= 2 && v <= 60,
     'window_size' => v is List && v.length == 2 && v.every((x) => x is int && x > 0 && x <= 20000),
