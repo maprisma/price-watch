@@ -262,6 +262,76 @@ const _migrations = <String>[
   ALTER TABLE offers ADD COLUMN seller_id TEXT NOT NULL DEFAULT '';
   ALTER TABLE shops ADD COLUMN unassigned INTEGER NOT NULL DEFAULT 0;
   ''',
+  // 6 (step 4): Ask AI's search sessions (the request, the app's reading of it, how products
+  // were found), the products the helper proposed and the offers the app read on their pages.
+  // A product a watch was defined from keeps the watch's id ("Watching").
+  '''
+  CREATE TABLE search_sessions (
+    id INTEGER PRIMARY KEY,
+    query TEXT NOT NULL,
+    constraints TEXT NOT NULL DEFAULT '{}',
+    mode TEXT NOT NULL DEFAULT 'web' CHECK (mode IN ('web', 'suggest')),
+    status TEXT NOT NULL DEFAULT 'discovering',
+    helper TEXT NOT NULL DEFAULT '',
+    helper_name TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    checked_at TEXT
+  );
+  CREATE TABLE search_products (
+    id INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES search_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    gtin TEXT NOT NULL DEFAULT '',
+    condition TEXT NOT NULL DEFAULT 'new',
+    search_terms TEXT NOT NULL DEFAULT '[]',
+    watch_id INTEGER REFERENCES watches(id) ON DELETE SET NULL
+  );
+  CREATE INDEX search_products_session ON search_products(session_id, position);
+  CREATE TABLE search_offers (
+    id INTEGER PRIMARY KEY,
+    product_id INTEGER NOT NULL REFERENCES search_products(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'ai' CHECK (source IN ('ai', 'user')),
+    url TEXT NOT NULL,
+    named_shop TEXT NOT NULL DEFAULT '',
+    final_url TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL DEFAULT '',
+    shop_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    error TEXT NOT NULL DEFAULT '',
+    identity TEXT NOT NULL DEFAULT '',
+    page_title TEXT NOT NULL DEFAULT '',
+    page_gtin TEXT NOT NULL DEFAULT '',
+    page_mpn TEXT NOT NULL DEFAULT '',
+    image TEXT NOT NULL DEFAULT '',
+    price_minor INTEGER,
+    currency TEXT,
+    shipping_minor INTEGER,
+    ships INTEGER,
+    compared_minor INTEGER,
+    compared_currency TEXT,
+    fx_date TEXT,
+    delivery_min_days INTEGER,
+    delivery_max_days INTEGER,
+    availability TEXT,
+    payment_methods TEXT,
+    seller TEXT NOT NULL DEFAULT '',
+    seller_id TEXT NOT NULL DEFAULT '',
+    aggregate INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT,
+    shop_id INTEGER REFERENCES shops(id) ON DELETE SET NULL,
+    UNIQUE (product_id, url)
+  );
+  CREATE INDEX search_offers_product ON search_offers(product_id, position);
+  CREATE INDEX search_offers_shop ON search_offers(shop_id);
+  ''',
 ];
 
 /// The newest schema this build knows.

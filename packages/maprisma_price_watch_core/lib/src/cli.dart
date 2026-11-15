@@ -19,6 +19,8 @@
 ///   shops list | show <domain> | note <domain> <text|''> | warn <domain> --source S [--url U]
 ///         [--kind fraud|problems] [--date yyyy-mm-dd] [--note T] | unwarn <warning-id> | refresh <domain>
 ///         | assign <unassigned-id> <domain> | delete <unassigned-id>
+///   ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]   (Ask AI: discovery + page checks)
+///   sessions list | show <id> | delete <id>
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -42,6 +44,9 @@ import 'models.dart';
 import 'notify.dart';
 import 'paths.dart';
 import 'runner_lock.dart';
+import 'search.dart';
+import 'search_service.dart';
+import 'search_store.dart';
 import 'service.dart';
 import 'domains.dart';
 import 'settings.dart';
@@ -68,7 +73,7 @@ final class Args {
           value = a.substring(eq + 1);
         } else {
           key = a.substring(2);
-          final takesNone = const {'link-only', 'default', 'due', 'all', 'unread', 'no-notify'}.contains(key);
+          final takesNone = const {'link-only', 'default', 'due', 'all', 'unread', 'no-notify', 'json'}.contains(key) && !(key == 'json' && i + 1 < argv.length && argv[i + 1].startsWith('{'));
           if (!takesNone && i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
             value = argv[++i];
           } else {
@@ -172,12 +177,15 @@ Future<int> runCli(
   Notifier? notifier,
   BackgroundControl? background,
   DateTime Function()? clock,
+  Map<String, String>? environment,
+  Future<String> Function(String helperId, String prompt, bool web)? askOverride,
+  Future<List<Map<String, dynamic>>> Function()? helperStates,
 }) async {
   final sink = out ?? stdout;
   void write(Map<String, Object?> j) => sink.writeln(const JsonEncoder.withIndent('  ').convert(j));
   final a = Args(argv);
   if (a.words.isEmpty || a.has('help')) {
-    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops; see docs/architecture.md'});
+    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|ask|sessions; see docs/architecture.md'});
     return a.words.isEmpty && !a.has('help') ? 2 : 0;
   }
   final where = paths ?? PricePaths.fromEnvironment();
@@ -190,10 +198,31 @@ Future<int> runCli(
     final f = fetcher ?? Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings['politeness_seconds'] as int));
     final trust = ShopTrust(store: store, fetcher: f, clock: clock, options: trustOptionsFrom(settingsStore, store));
     final core = PriceWatchCore(store: store, fetcher: f, lockPath: where.runnerLock, clock: clock, trust: trust);
-    final ctx = _Context(where, settingsStore, notifier ?? Notifier(), background ?? BackgroundControl(), clock ?? DateTime.now, trust);
+    final env = environment ?? Platform.environment;
+    final search = PriceSearch(
+      store: store,
+      core: core,
+      trust: trust,
+      home: env['HOME'] ?? where.home,
+      environment: env,
+      sharedSettingsFile: sharedAiFileFor(env),
+      stateDir: where.state,
+      debugLog: () => settingsStore.read()['ai_debug_log'] == true,
+      askOverride: askOverride,
+      statesOverride: helperStates,
+      clock: clock,
+    );
+    final ctx = _Context(where, settingsStore, notifier ?? Notifier(), background ?? BackgroundControl(), clock ?? DateTime.now, trust, search);
     final result = await _command(a, store, core, ctx);
+    if (result['__text'] is String) {
+      sink.write(result['__text']);
+      return result['__exit'] as int? ?? 0;
+    }
     write({'ok': true, ...result});
     return 0;
+  } on SearchUnavailable catch (e) {
+    write({'ok': false, 'error': e.settings ? 'ai_settings' : 'unavailable', 'message': e.message});
+    return 1;
   } on UsageError catch (e) {
     write({'ok': false, 'error': 'usage', 'message': e.message});
     return 2;
@@ -224,8 +253,9 @@ Future<String> _deliver(PriceStore store, _Context ctx) async {
 }
 
 final class _Context {
-  _Context(this.paths, this.settings, this.notifier, this.background, this.clock, this.trust);
+  _Context(this.paths, this.settings, this.notifier, this.background, this.clock, this.trust, this.search);
   final ShopTrust trust;
+  final PriceSearch search;
   final PricePaths paths;
   final SettingsStore settings;
   final Notifier notifier;
@@ -404,6 +434,45 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
           await ctx.trust.refresh(shop, force: true);
           return {'shop': _shopOut(store, shop, ctx.clock(), full: true)};
       }
+    case 'ask':
+      final request = w.skip(1).join(' ').trim();
+      if (request.isEmpty) throw UsageError('ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]');
+      final areas = store.areas();
+      Area? area;
+      if (a.has('area')) {
+        final v = a.one('area')!;
+        area = areas.where((x) => '${x.id}' == v || x.name.toLowerCase() == v.toLowerCase()).firstOrNull;
+        if (area == null) throw StoreError('not_found', 'area $v');
+      }
+      area ??= store.area(store.defaultParamSet().areaId) ?? areas.first;
+      int? listId;
+      if (a.has('vendor-list')) {
+        listId = intArg(a.one('vendor-list'), '--vendor-list');
+        if (store.vendorList(listId) == null) throw StoreError('not_found', 'vendor list $listId');
+      }
+      var c = readRequest(request, area: area, areas: areas, vendorListId: listId);
+      // an area given on the command line wins over a country in the words
+      if (a.has('area')) c = c.copyWith(area: area);
+      final session = await ctx.search.search(request, c);
+      if (a.has('json')) return {'session': session.toJson()};
+      return {'__text': sessionText(session), '__exit': session.status == 'failed' ? 1 : 0};
+    case 'sessions':
+      switch (sub()) {
+        case 'list':
+          return {
+            'sessions': [
+              for (final x in store.searchSessions())
+                {'id': x.id, 'query': x.query, 'status': x.status, 'mode': x.mode, 'created_at': x.createdAt.toUtc().toIso8601String(), 'products': x.products, 'checked': x.checked, 'watching': x.watching},
+            ],
+          };
+        case 'show':
+          final s = store.searchSession(id(2, 'session id'));
+          if (s == null) throw StoreError('not_found', 'session');
+          return {'session': s.toJson()};
+        case 'delete':
+          store.removeSession(id(2, 'session id'));
+          return {};
+      }
     case 'areas':
       List<String> countries() => [for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+'))) if (c.isNotEmpty) c.toUpperCase()];
       switch (sub()) {
@@ -471,4 +540,29 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       }
   }
   throw UsageError('unknown command: ${w.join(' ')}');
+}
+
+/// A session as lines of text (`ask` without --json).
+String sessionText(SearchSession s) {
+  final b = StringBuffer();
+  final c = s.constraints;
+  b.writeln('Session ${s.id}: ${s.query}');
+  b.writeln('Reading: ${[if (c.category.isNotEmpty) c.category, if (c.hasBudget) budgetText(c), c.areaName, c.condition].join(' · ')}');
+  b.writeln('Helper: ${s.helperName.isEmpty ? s.helper : s.helperName} (${s.mode == 'web' ? 'web search' : 'suggestions only, no web search'}) · ${s.status}${s.error.isEmpty ? '' : ': ${s.error}'}');
+  if (s.note.isNotEmpty) b.writeln(s.note);
+  for (final p in s.sorted) {
+    final best = p.best;
+    b.writeln('');
+    b.writeln('* ${p.title}${p.model.isEmpty ? '' : ' [${[p.brand, p.model, p.variant].where((x) => x.isNotEmpty).join(' ')}]'}'
+        '${best == null ? '' : ' · from ${formatMoney(best.comparedMinor!, best.comparedCurrency!)}'}${p.watchId == null ? '' : ' · watching (watch ${p.watchId})'}');
+    for (final t in p.searchTerms) {
+      b.writeln('    search: $t  ${browserSearchUrl(t)}');
+    }
+    for (final o in p.offers) {
+      final price = o.checked ? formatMoney(o.comparedMinor!, o.comparedCurrency!) : 'price not confirmed';
+      final why = o.checked ? (o.shippingMinor == null ? 'shipping unknown' : (o.shippingMinor == 0 ? 'free shipping' : 'incl. shipping')) : [o.status, if (o.error.isNotEmpty) o.error].join(': ');
+      b.writeln('    - ${o.displayShop}: $price ($why)  ${o.link}');
+    }
+  }
+  return b.toString();
 }

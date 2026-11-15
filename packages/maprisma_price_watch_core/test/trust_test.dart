@@ -535,9 +535,9 @@ void main() {
       db.execute("INSERT INTO vendors (list_id, name, domains) VALUES (1, 'Musik Produktiv', '[\"musik-produktiv.de\"]')");
       db.execute("INSERT INTO vendors (list_id, name, domains) VALUES (1, 'Thomann', '[\"thomann.de\"]')");
       db.execute("INSERT INTO samples (offer_id, watch_id, at, price_minor, currency) VALUES (1, 1, '2026-11-02T00:00:00.000Z', 94900, 'EUR')");
-      old.migrate();
+      old.migrate(upTo: 5);
       expect(db.userVersion, 5);
-      expect(schemaVersion, 5);
+      expect(schemaVersion, greaterThanOrEqualTo(5));
       final keys = {for (final s in old.shops()) s.key: s.name};
       expect(keys, {'ebay.de': '', 'example.co.uk': '', 'musik-produktiv.de': 'Musik Produktiv', 'thomann.de': 'Thomann'});
       final offers = old.offers(1);
@@ -565,7 +565,7 @@ void main() {
       db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://eve.ddns.net/p', 'eve.ddns.net', 'ok', 2)");
       db.execute("INSERT INTO offers (watch_id, url, domain, seller, status, shop_id) VALUES (1, 'https://www.ebay.de/itm/1', 'www.ebay.de', 'Gitarren-Profi24', 'ok', 3)");
       db.execute("INSERT INTO offers (watch_id, url, domain, status, shop_id) VALUES (1, 'https://www.bücher.de/p', 'www.bücher.de', 'ok', 4)");
-      old.migrate();
+      old.migrate(upTo: 5);
       expect(db.userVersion, 5);
       Shop key(String k) => old.shopByKey(k)!;
       expect([for (final o in old.offers(1)) old.shop(o.shopId!)!.key], ['alice.duckdns.org', 'bob.ddns.net', 'eve.ddns.net', 'ebay.de', 'xn--bcher-kva.de']);

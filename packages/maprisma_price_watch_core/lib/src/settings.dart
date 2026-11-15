@@ -29,6 +29,8 @@ const settingDefaults = <String, Object?>{
   // set) and how many days a found signal holds
   'trust_checks': true,
   'trust_refresh_days': 7,
+  // step 4: Ask AI's prompts also kept for 24 hours in ~/.local/state/maprisma-price-watch/ai-log.jsonl
+  'ai_debug_log': false,
 };
 
 final class SettingsStore {
@@ -51,7 +53,7 @@ final class SettingsStore {
     'language' => v is String && const {'auto', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'}.contains(v),
     'corners' => v is String && const {'desktop', 'windows', 'slight', 'rounded', 'square'}.contains(v),
     'appearance' => v is String && const {'desktop', 'light', 'dark'}.contains(v),
-    'screenshot_key' || 'sidebar_collapsed' || 'vendors_collapsed' || 'background_checks' || 'checks_paused' || 'trust_checks' => v is bool,
+    'screenshot_key' || 'sidebar_collapsed' || 'vendors_collapsed' || 'background_checks' || 'checks_paused' || 'trust_checks' || 'ai_debug_log' => v is bool,
     'trust_refresh_days' => v is int && v >= 1 && v <= 90,
     'watch_column_width' => v is int && v >= minWatchColumn && v <= maxWatchColumn,
     'politeness_seconds' => v is int && v >= 2 && v <= 60,

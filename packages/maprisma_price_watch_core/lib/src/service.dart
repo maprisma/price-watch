@@ -216,6 +216,45 @@ final class PriceWatchCore {
     }
   }
 
+  // --- Ask AI's page reads (step 4) ---------------------------------------------------------
+
+  /// Reads one product page for a search (search_service.dart): fetched politely ([automated]:
+  /// robots.txt honoured; a pasted address is read as the user asked, like [preview]), the
+  /// product found by the first of [identities] that the page confirms (GTIN, model, variant, as
+  /// a watch's check does), its cheapest offer delivered to [area] in the area's currency. The
+  /// offer's `watchId` is 0. [matched]: the index of the identity that matched, -1 for none.
+  Future<({Offer offer, int matched})> readProductPage(String url, {required List<Watch> identities, required Area area, required FxRates? fx, bool automated = true}) async {
+    final at = _clock();
+    final all = store.vendorLists();
+    Uri uri;
+    try {
+      uri = checkUrl(url);
+    } on FetchError catch (e) {
+      return (offer: Offer(watchId: 0, url: url, domain: '', status: 'error', error: e.code, lastCheckedAt: at), matched: -1);
+    }
+    final host = uri.host.toLowerCase();
+    if (linkOnlyHost(host, null, all)) {
+      return (offer: Offer(watchId: 0, url: url, domain: host, shopName: _shopName(host, null, all), status: 'link_only', linkOnly: true, lastCheckedAt: at), matched: -1);
+    }
+    try {
+      final page = await fetcher.fetch('$uri', automated: automated, allow: (u) => !linkOnlyHost(u.host.toLowerCase(), null, all));
+      final finalHost = page.url.host.toLowerCase();
+      var name = _shopName(finalHost, null, all);
+      final x = extractProducts(page.text, base: page.url);
+      if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
+      Offer? first;
+      for (var i = 0; i < identities.length; i++) {
+        final o = _offerFrom(identities[i], area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
+        first ??= o;
+        if (o.status != 'mismatch') return (offer: o, matched: i);
+      }
+      return (offer: first ?? Offer(watchId: 0, url: url, domain: finalHost, status: 'no_price', error: 'no_product', lastCheckedAt: at), matched: -1);
+    } on FetchError catch (e) {
+      final blocked = e.code == 'robots_disallowed' || e.code == 'redirect_refused';
+      return (offer: Offer(watchId: 0, url: url, domain: host, shopName: _shopName(host, null, all), status: blocked ? 'blocked' : 'error', error: e.code, lastCheckedAt: at), matched: -1);
+    }
+  }
+
   // --- checks ---------------------------------------------------------------------------
 
   /// The URLs a check of [w] visits, in order: with a vendor list in "only" mode just its
