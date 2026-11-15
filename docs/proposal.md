@@ -127,3 +127,7 @@ politeness (requests per shop); the shared AI helper is set in Maprisma Settings
   sets (area, period, interval, max delivery days, payment methods, unknown handling, seller limit,
   vendor list, drop rule, notify); one is the default. The watch dialog has a "Start from" picker for
   them, and new watches start from the default set.
+- **Appearance: Follow the desktop / Light / Dark** (step 1): a setting, plus a sun/moon button in
+  the sidebar that switches Light ↔ Dark (a long press goes back to Follow the desktop). Light and
+  Dark keep the desktop's accent and corners; only the palette changes (the opposite one is derived
+  from the accent when the desktop gives just one). Saved in settings.json, applied at once.

@@ -18,6 +18,7 @@ const settingDefaults = <String, Object?>{
   'language': 'auto',
   'corners': 'desktop',
   'screenshot_key': true,
+  'appearance': 'desktop',
   'sidebar_collapsed': false,
   'watch_column_width': defaultWatchColumn,
   'politeness_seconds': 5,
@@ -43,6 +44,7 @@ final class SettingsStore {
   static bool valid(String key, Object? v) => switch (key) {
     'language' => v is String && const {'auto', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'}.contains(v),
     'corners' => v is String && const {'desktop', 'windows', 'slight', 'rounded', 'square'}.contains(v),
+    'appearance' => v is String && const {'desktop', 'light', 'dark'}.contains(v),
     'screenshot_key' || 'sidebar_collapsed' || 'background_checks' => v is bool,
     'watch_column_width' => v is int && v >= minWatchColumn && v <= maxWatchColumn,
     'politeness_seconds' => v is int && v >= 2 && v <= 60,

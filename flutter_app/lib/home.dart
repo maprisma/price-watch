@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+
+import 'app_look.dart';
+import 'areas_page.dart';
+import 'params_page.dart';
+import 'services.dart';
+import 'settings_page.dart';
+import 'theme.dart';
+import 'appearance.dart';
+import 'vendor_lists_page.dart';
+import 'watch_dialog.dart';
+import 'watches_page.dart';
+
+/// The window's pages, in the sidebar's order.
+enum Section { watches, vendorLists, areas, params, settings }
+
+/// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
+/// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
+/// Ctrl+N a new watch, F5 checks the selected watch, Ctrl+, the settings.
+class PriceHome extends StatefulWidget {
+  const PriceHome({super.key, required this.model, required this.settings, required this.onSetting});
+  final PriceModel model;
+  final Map<String, dynamic> settings;
+  final void Function(String key, Object? value) onSetting;
+  @override
+  State<PriceHome> createState() => PriceHomeState();
+}
+
+class PriceHomeState extends State<PriceHome> {
+  Section section = Section.watches;
+
+  /// The vendor list open on the Vendor lists page (null: the overview).
+  int? listId;
+
+  PriceModel get model => widget.model;
+
+  /// Esc's side page: anything but the watches.
+  bool get hasSidePage => section != Section.watches;
+
+  void back() => setState(() {
+    section = Section.watches;
+    listId = null;
+  });
+
+  void open(Section s, {int? list}) => setState(() {
+    section = s;
+    listId = list;
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    model.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    model.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    final notice = model.notice;
+    if (notice != null) {
+      model.notice = null;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Another check is running; try again in a moment.'))));
+    }
+    if (listId != null && model.vendorList(listId) == null) listId = null;
+    setState(() {});
+  }
+
+  Future<void> newWatch() async {
+    await showWatchDialog(context, model);
+  }
+
+  Future<void> newList() async {
+    final name = await askName(context, title: tr('New vendor list'), label: tr('Name'));
+    if (name == null || name.trim().isEmpty) return;
+    final l = model.addList(name.trim());
+    open(Section.vendorLists, list: l.id);
+  }
+
+  void _checkSelected() {
+    final w = model.selectedWatch;
+    if (w != null && !model.checking.contains(w.id)) unawaited(model.check(w.id));
+  }
+
+  Widget _page() => switch (section) {
+    Section.watches => WatchesPage(
+      key: const ValueKey('watches-page'),
+      model: model,
+      columnWidth: (widget.settings['watch_column_width'] as int).toDouble(),
+      onColumnWidth: (w) => widget.onSetting('watch_column_width', w),
+      onNewWatch: newWatch,
+      onNewList: newList,
+    ),
+    Section.vendorLists => VendorListsPage(key: ValueKey('lists-$listId'), model: model, listId: listId, onOpen: (id) => open(Section.vendorLists, list: id), onNewList: newList),
+    Section.areas => AreasPage(key: const ValueKey('areas-page'), model: model),
+    Section.params => ParamsPage(key: const ValueKey('params-page'), model: model),
+    Section.settings => PriceSettingsPage(
+      key: const ValueKey('settings-page'),
+      model: model,
+      settings: widget.settings,
+      onSetting: widget.onSetting,
+      onOpenParams: () => open(Section.params),
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final collapsed = widget.settings['sidebar_collapsed'] == true;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): newWatch,
+        const SingleActivator(LogicalKeyboardKey.f5): _checkSelected,
+        const SingleActivator(LogicalKeyboardKey.comma, control: true): () => open(Section.settings),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          body: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PriceSidebar(
+                model: model,
+                collapsed: collapsed,
+                section: section,
+                listId: listId,
+                appearance: widget.settings['appearance'] as String? ?? 'desktop',
+                onCollapse: () => widget.onSetting('sidebar_collapsed', !collapsed),
+                onOpen: open,
+                onNewWatch: newWatch,
+                onNewList: newList,
+                onAppearance: (v) => widget.onSetting('appearance', v),
+              ),
+              Expanded(child: _page()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small dialog asking for one name (a new list, a rename).
+Future<String?> askName(BuildContext context, {required String title, required String label, String initial = ''}) {
+  final controller = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 380,
+        child: TextField(
+          key: const ValueKey('name-field'),
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(labelText: label),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+        FilledButton(key: const ValueKey('name-ok'), onPressed: () => Navigator.pop(context, controller.text), child: Text(tr('Save'))),
+      ],
+    ),
+  );
+}
+
+/// Asks before something is deleted; true: go ahead.
+Future<bool> confirmDelete(BuildContext context, {required String title, required String text}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(width: 420, child: Text(text)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+        FilledButton(
+          key: const ValueKey('confirm-delete'),
+          style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error, foregroundColor: Theme.of(context).colorScheme.onError),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(tr('Delete')),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// Maprisma Settings' sidebar: a rounded panel of entries; collapsed, an icon rail with the
+/// names as tooltips. Actions first, then the pages (the vendor lists under theirs), Settings
+/// at the bottom with the light/dark button.
+class PriceSidebar extends StatelessWidget {
+  const PriceSidebar({
+    super.key,
+    required this.model,
+    required this.collapsed,
+    required this.section,
+    required this.listId,
+    required this.appearance,
+    required this.onCollapse,
+    required this.onOpen,
+    required this.onNewWatch,
+    required this.onNewList,
+    required this.onAppearance,
+  });
+  final PriceModel model;
+  final bool collapsed;
+  final Section section;
+  final int? listId;
+  final String appearance;
+  final VoidCallback onCollapse, onNewWatch, onNewList;
+  final void Function(Section s, {int? list}) onOpen;
+  final ValueChanged<String> onAppearance;
+
+  static const width = 240.0, railWidth = 56.0, itemHeight = 32.0, gap = 4.0;
+
+  static IconData icon(Section s, {bool on = false}) => switch (s) {
+    Section.watches => on ? Icons.local_offer : Icons.local_offer_outlined,
+    Section.vendorLists => on ? Icons.storefront : Icons.storefront_outlined,
+    Section.areas => on ? Icons.public : Icons.public_outlined,
+    Section.params => on ? Icons.tune : Icons.tune_outlined,
+    Section.settings => on ? Icons.settings : Icons.settings_outlined,
+  };
+
+  static String name(Section s) => switch (s) {
+    Section.watches => tr('Watches'),
+    Section.vendorLists => tr('Vendor lists'),
+    Section.areas => tr('Areas'),
+    Section.params => tr('Default parameters'),
+    Section.settings => tr('Settings'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final radius = cornerSizes(context);
+    final pill = min(radius.radius, 16.0);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    Widget entry(String key, IconData icon, String label, bool on, VoidCallback onTap, {String? badge, double indent = 0, Widget? busy, VoidCallback? onLongPress}) => Padding(
+      padding: const EdgeInsets.only(bottom: gap),
+      child: SidebarEntry(key: ValueKey(key), icon: icon, label: label, on: on, radius: pill, rail: collapsed, onTap: onTap, badge: badge, indent: indent, busy: busy, onLongPress: onLongPress),
+    );
+    final divider = Divider(height: AppSpace.md, color: scheme.outlineVariant.withValues(alpha: .6));
+    final checking = model.checkingAll || model.checking.isNotEmpty;
+    return AnimatedContainer(
+      key: const ValueKey('sidebar'),
+      duration: const Duration(milliseconds: 160),
+      width: collapsed ? railWidth : width,
+      margin: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.sm, 0, AppSpace.sm),
+      padding: EdgeInsets.all(collapsed ? AppSpace.xs : AppSpace.sm),
+      decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: BorderRadius.circular(radius.control)),
+      clipBehavior: Clip.antiAlias,
+      child: FocusTraversalGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            entry('sidebar-toggle', collapsed ? Icons.menu : Icons.menu_open, collapsed ? tr('Show the sidebar') : tr('Hide the sidebar'), false, onCollapse),
+            divider,
+            Expanded(
+              child: ListView(
+                children: [
+                  entry('action-new-watch', Icons.add, tr('New watch'), false, onNewWatch),
+                  entry(
+                    'action-check-all',
+                    Icons.refresh,
+                    checking ? tr('Checking…') : tr('Check all now'),
+                    false,
+                    checking ? () {} : () => unawaited(model.checkAll()),
+                    busy: checking ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+                  ),
+                  divider,
+                  entry('nav-watches', icon(Section.watches, on: section == Section.watches), name(Section.watches), section == Section.watches, () => onOpen(Section.watches), badge: model.watches.isEmpty ? null : '${model.watches.length}'),
+                  entry('nav-vendorLists', icon(Section.vendorLists, on: section == Section.vendorLists && listId == null), name(Section.vendorLists), section == Section.vendorLists && listId == null, () => onOpen(Section.vendorLists)),
+                  if (!collapsed)
+                    for (final l in model.vendorLists)
+                      entry('nav-list-${l.id}', section == Section.vendorLists && listId == l.id ? Icons.list_alt : Icons.list_alt_outlined, l.name, section == Section.vendorLists && listId == l.id, () => onOpen(Section.vendorLists, list: l.id), badge: '${l.vendors.length}', indent: AppSpace.md),
+                  if (!collapsed) entry('nav-new-list', Icons.playlist_add, tr('New list…'), false, onNewList, indent: AppSpace.md),
+                  entry('nav-areas', icon(Section.areas, on: section == Section.areas), name(Section.areas), section == Section.areas, () => onOpen(Section.areas)),
+                  entry('nav-params', icon(Section.params, on: section == Section.params), name(Section.params), section == Section.params, () => onOpen(Section.params)),
+                ],
+              ),
+            ),
+            divider,
+            entry(
+              'appearance-toggle',
+              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+              appearance == 'desktop' ? (dark ? tr('Light mode') : tr('Dark mode')) : (dark ? tr('Light mode (hold: follow the desktop)') : tr('Dark mode (hold: follow the desktop)')),
+              false,
+              () => onAppearance(toggledAppearance(Theme.of(context).brightness)),
+              onLongPress: () => onAppearance('desktop'),
+            ),
+            entry('nav-settings', icon(Section.settings, on: section == Section.settings), name(Section.settings), section == Section.settings, () => onOpen(Section.settings)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SidebarEntry extends StatelessWidget {
+  const SidebarEntry({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.on,
+    required this.radius,
+    required this.onTap,
+    this.badge,
+    this.rail = false,
+    this.indent = 0,
+    this.busy,
+    this.onLongPress,
+  });
+  final IconData icon;
+  final String label;
+  final String? badge;
+  final bool on, rail;
+  final double radius, indent;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Widget? busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = on ? scheme.primary : scheme.onSurface;
+    final text = Theme.of(context).textTheme;
+    // while the sidebar animates its width the names come and go with the room
+    final entry = LayoutBuilder(builder: (context, box) => _entry(context, rail || box.maxWidth < 120, color, text));
+    final tip = rail ? label : '';
+    return Semantics(selected: on, button: true, label: label, child: Tooltip(message: tip, waitDuration: const Duration(milliseconds: 600), child: entry));
+  }
+
+  Widget _entry(BuildContext context, bool rail, Color color, TextTheme text) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: on ? scheme.onSurface.withValues(alpha: .12) : Colors.transparent,
+      borderRadius: BorderRadius.circular(radius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        canRequestFocus: false,
+        hoverColor: scheme.onSurface.withValues(alpha: .08),
+        child: SizedBox(
+          height: PriceSidebar.itemHeight,
+          child: rail
+              ? Center(child: busy ?? Icon(icon, size: 18, color: color))
+              : Padding(
+                  padding: EdgeInsets.only(left: AppSpace.md + indent, right: AppSpace.md),
+                  child: Row(
+                    children: [
+                      busy ?? Icon(icon, size: 16, color: color),
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodyMedium?.copyWith(color: color, fontWeight: on ? FontWeight.w600 : FontWeight.w400)),
+                      ),
+                      if (badge != null)
+                        Text(badge!, style: text.labelSmall?.copyWith(color: on ? scheme.primary : scheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()])),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
