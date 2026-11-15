@@ -1,6 +1,10 @@
 /// One checking run at a time across processes (the window, the CLI, step 2's timer):
 /// `flock(LOCK_EX | LOCK_NB)` on `~/.local/state/maprisma-price-watch/runner.lock`. The kernel
 /// drops the lock when the process ends, so a crash never leaves it stuck.
+///
+/// The holder writes its pid into the file (emptied again on release), so the bar icon can tell
+/// "a run is going on" without taking the lock itself: [RunnerLock.holder] reads that pid and
+/// finds its flock in /proc/locks (a stale pid without a lock there counts as nobody).
 library;
 
 import 'dart:convert';
@@ -13,6 +17,8 @@ final _flock = _libc.lookupFunction<Int32 Function(Int32, Int32), int Function(i
 final _close = _libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
 final _malloc = _libc.lookupFunction<Pointer<Void> Function(IntPtr), Pointer<Void> Function(int)>('malloc');
 final _free = _libc.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('free');
+final _ftruncate = _libc.lookupFunction<Int32 Function(Int32, Int64), int Function(int, int)>('ftruncate');
+final _pwrite = _libc.lookupFunction<IntPtr Function(Int32, Pointer<Uint8>, IntPtr, Int64), int Function(int, Pointer<Uint8>, int, int)>('pwrite');
 
 const _oRdwr = 2, _oCreat = 0x40, _oNofollow = 0x20000, _oCloexec = 0x80000;
 const _lockEx = 2, _lockNb = 4;
@@ -27,8 +33,9 @@ final class RunnerLock {
     final dir = Directory(File(path).parent.path);
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final bytes = utf8.encode(path);
-    final name = _malloc(bytes.length + 1).cast<Uint8>();
+    final name = _malloc(bytes.length + 32).cast<Uint8>();
     if (name.address == 0) throw StateError('out of memory');
+    // the buffer also carries the pid written below (32 bytes more than the path)
     try {
       name.asTypedList(bytes.length + 1)
         ..setAll(0, bytes)
@@ -39,6 +46,10 @@ final class RunnerLock {
         _close(fd);
         return null;
       }
+      final mine = utf8.encode('$pid\n');
+      name.asTypedList(mine.length).setAll(0, mine);
+      _ftruncate(fd, 0);
+      _pwrite(fd, name, mine.length, 0);
       return RunnerLock._(fd, path);
     } finally {
       _free(name.cast());
@@ -49,7 +60,37 @@ final class RunnerLock {
 
   void release() {
     if (_fd < 0) return;
+    _ftruncate(_fd, 0);
     _close(_fd);
     _fd = -1;
   }
+
+  /// The pid of the process holding the lock at [path], without touching the lock (null:
+  /// nobody). [procLocks]: the text of /proc/locks (tests).
+  static int? holder(String path, {String? procLocks}) {
+    final int? who;
+    try {
+      who = int.tryParse(File(path).readAsStringSync().trim());
+    } on FileSystemException {
+      return null;
+    }
+    if (who == null) return null;
+    String locks;
+    try {
+      locks = procLocks ?? File('/proc/locks').readAsStringSync();
+    } on FileSystemException {
+      return null;
+    }
+    return flockHeldBy(locks, who) ? who : null;
+  }
+}
+
+/// Whether /proc/locks lists an exclusive flock of [pid] ("1: FLOCK  ADVISORY  WRITE 1234 …").
+bool flockHeldBy(String procLocks, int pid) {
+  for (final line in procLocks.split('\n')) {
+    final f = line.trim().split(RegExp(r'\s+'));
+    // "1:" "FLOCK" "ADVISORY" "WRITE" "<pid>" "<dev:inode>" …; blocked waiters start with "->"
+    if (f.length >= 6 && f[0] != '->' && f[1] == 'FLOCK' && f[3] == 'WRITE' && f[4] == '$pid') return true;
+  }
+  return false;
 }

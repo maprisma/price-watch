@@ -9,6 +9,12 @@
 ///           | remove-list <id> | add <list-id> --name N --domain d [--domain d2] [--note T] [--link-only]
 ///           | edit <vendor-id> [same] | remove <vendor-id> | move <vendor-id> <position>
 ///   params list | add --name N [watch parameter flags] [--default] | edit <id> [...] | remove <id> | default <id>
+///   run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+///   status
+///   background on | off | status
+///   alerts list [--unread] [--watch <id>] | read [--watch <id>]
+///   snooze <watch-id>… [--for 1d|6h|<minutes>|off]
+///   pause-all on | off
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -24,12 +30,16 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'background.dart';
 import 'fetcher.dart';
+import 'i18n.dart';
 import 'money.dart';
 import 'models.dart';
+import 'notify.dart';
 import 'paths.dart';
 import 'service.dart';
 import 'settings.dart';
+import 'status.dart';
 import 'store.dart';
 
 final class UsageError implements Exception {
@@ -50,7 +60,7 @@ final class Args {
           value = a.substring(eq + 1);
         } else {
           key = a.substring(2);
-          final takesNone = const {'link-only', 'default'}.contains(key);
+          final takesNone = const {'link-only', 'default', 'due', 'all', 'unread', 'no-notify'}.contains(key);
           if (!takesNone && i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
             value = argv[++i];
           } else {
@@ -137,7 +147,7 @@ Map<String, Object?> parseDrop(String v, String currency) {
 
 Map<String, Object?> _watchOut(PriceStore store, Watch w) => {
   ...w.toJson(),
-  'next_check': w.nextCheck(DateTime.now())?.toIso8601String(),
+  'next_check': w.nextCheck(DateTime.now())?.toUtc().toIso8601String(),
   'period_used': w.periodUsed(DateTime.now()),
   'best': switch (store.bestPrice(w.id)) {
     null => null,
@@ -146,22 +156,33 @@ Map<String, Object?> _watchOut(PriceStore store, Watch w) => {
 };
 
 /// Runs one command; returns the exit code. [out] gets one JSON document.
-Future<int> runCli(List<String> argv, {PricePaths? paths, Fetcher? fetcher, IOSink? out}) async {
+Future<int> runCli(
+  List<String> argv, {
+  PricePaths? paths,
+  Fetcher? fetcher,
+  IOSink? out,
+  Notifier? notifier,
+  BackgroundControl? background,
+  DateTime Function()? clock,
+}) async {
   final sink = out ?? stdout;
   void write(Map<String, Object?> j) => sink.writeln(const JsonEncoder.withIndent('  ').convert(j));
   final a = Args(argv);
   if (a.words.isEmpty || a.has('help')) {
-    write({'ok': true, 'usage': 'watches|preview|check|areas|vendors|params; see docs/architecture.md'});
+    write({'ok': true, 'usage': 'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params; see docs/architecture.md'});
     return a.words.isEmpty && !a.has('help') ? 2 : 0;
   }
   final where = paths ?? PricePaths.fromEnvironment();
   where.ensure();
   final store = PriceStore.open(where.database);
   try {
-    final settings = SettingsStore(where.settingsFile).read();
+    final settingsStore = SettingsStore(where.settingsFile);
+    final settings = settingsStore.read();
+    configureLanguage(settings['language'] as String?);
     final f = fetcher ?? Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings['politeness_seconds'] as int));
-    final core = PriceWatchCore(store: store, fetcher: f, lockPath: where.runnerLock);
-    final result = await _command(a, store, core);
+    final core = PriceWatchCore(store: store, fetcher: f, lockPath: where.runnerLock, clock: clock);
+    final ctx = _Context(where, settingsStore, notifier ?? Notifier(), background ?? BackgroundControl(), clock ?? DateTime.now);
+    final result = await _command(a, store, core, ctx);
     write({'ok': true, ...result});
     return 0;
   } on UsageError catch (e) {
@@ -181,7 +202,19 @@ Future<int> runCli(List<String> argv, {PricePaths? paths, Fetcher? fetcher, IOSi
   }
 }
 
-Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore core) async {
+final class _Context {
+  _Context(this.paths, this.settings, this.notifier, this.background, this.clock);
+  final PricePaths paths;
+  final SettingsStore settings;
+  final Notifier notifier;
+  final BackgroundControl background;
+  final DateTime Function() clock;
+}
+
+/// "1d", "6h", "90" (minutes) as a span for snooze.
+Duration parseSpan(String v) => Duration(minutes: parseInterval(v));
+
+Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore core, _Context ctx) async {
   final w = a.words;
   String sub() => w.length > 1 ? w[1] : 'list';
   int id(int at, String what) => w.length > at ? intArg(w[at], what) : throw UsageError('missing $what');
@@ -221,6 +254,59 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
       if (r.status == 'not_found') throw StoreError('not_found', 'watch');
       if (r.status == 'busy') throw StoreError('busy', 'another check is running');
       return {'check': r.toJson()};
+    case 'run':
+      final trigger = a.one('trigger') ?? (a.has('due') ? 'timer' : 'cli');
+      if (!const {'timer', 'tray', 'cli', 'manual'}.contains(trigger)) throw UsageError('--trigger timer|tray|cli');
+      RunSummary r;
+      if (a.has('due')) {
+        // Pause all: the timer does nothing (Check all now still works when asked)
+        if (ctx.settings.read()['checks_paused'] == true) return {'run': {'status': 'paused'}};
+        r = await core.runDue(trigger: trigger);
+      } else if (a.has('all')) {
+        r = await core.checkAll(trigger: trigger);
+      } else {
+        final watchId = id(1, 'watch id (or --due, --all)');
+        if (store.watch(watchId) == null) throw StoreError('not_found', 'watch');
+        r = await core.runWatches(() => [?store.watch(watchId)], trigger: trigger);
+      }
+      final notified = a.has('no-notify') || r.drops.isEmpty ? 'none' : await notifyDrops(store, r.drops, ctx.notifier);
+      return {'run': {...r.toJson(), 'notification': notified}};
+    case 'status':
+      return {'status': statusOf(store, lockPath: ctx.paths.runnerLock, settings: ctx.settings.read(), now: ctx.clock())};
+    case 'background':
+      switch (sub() == 'list' ? 'status' : sub()) {
+        case 'status':
+          return {'background': ctx.settings.read()['background_checks'] == true, 'timer': (await ctx.background.status()).toJson()};
+        case 'on' || 'off':
+          final on = sub() == 'on';
+          final t = await ctx.background.set(on);
+          if (t.error.isNotEmpty) throw StoreError('systemctl', t.error);
+          if (!t.installed) throw StoreError('not_installed', 'the timer is not installed: run tools/install-local');
+          ctx.settings.set('background_checks', on);
+          return {'background': on, 'timer': t.toJson()};
+      }
+    case 'alerts':
+      final watchId = a.has('watch') ? intArg(a.one('watch'), '--watch') : null;
+      switch (sub()) {
+        case 'list':
+          return {'alerts': [for (final e in store.alerts(watchId: watchId, unreadOnly: a.has('unread'))) e.toJson()]};
+        case 'read':
+          return {'marked': store.markRead(watchId: watchId)};
+      }
+    case 'snooze':
+      final ids = [for (final x in w.skip(1)) intArg(x, 'watch id')];
+      if (ids.isEmpty) throw UsageError('snooze <watch-id>… [--for 1d|off]');
+      for (final i in ids) {
+        if (store.watch(i) == null) throw StoreError('not_found', 'watch $i');
+      }
+      final span = a.one('for') ?? '1d';
+      final until = span == 'off' ? null : ctx.clock().add(parseSpan(span));
+      store.setSnoozed(ids, until);
+      return {'snoozed': ids, 'until': until?.toUtc().toIso8601String()};
+    case 'pause-all':
+      if (w.length < 2) throw UsageError('pause-all on|off');
+      ctx.settings.set('checks_paused', onOff(w[1], 'pause-all'));
+      return {'paused': ctx.settings.read()['checks_paused']};
     case 'areas':
       List<String> countries() => [for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+'))) if (c.isNotEmpty) c.toUpperCase()];
       switch (sub()) {

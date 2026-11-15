@@ -348,10 +348,10 @@ final class Watch {
     'drop_rule': dropRule.toJson(),
     'notify': notify,
     'paused': paused,
-    'snoozed_until': snoozedUntil?.toIso8601String(),
-    'created_at': createdAt.toIso8601String(),
-    'updated_at': updatedAt.toIso8601String(),
-    'last_check_at': lastCheckAt?.toIso8601String(),
+    'snoozed_until': snoozedUntil?.toUtc().toIso8601String(),
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    'last_check_at': lastCheckAt?.toUtc().toIso8601String(),
     'last_check_status': lastCheckStatus,
   };
 }
@@ -455,7 +455,7 @@ final class Offer {
     'compared_minor': comparedMinor,
     'compared_currency': comparedCurrency,
     'fx_date': fxDate,
-    'last_checked_at': lastCheckedAt?.toIso8601String(),
+    'last_checked_at': lastCheckedAt?.toUtc().toIso8601String(),
     'status': status,
     'error': error,
     'link_only': linkOnly,
@@ -481,11 +481,16 @@ final class PriceSample {
     this.fxDate,
     this.availability,
     this.eligible = true,
+    this.alertable = false,
   });
   final int id, offerId, watchId;
 
   /// Met the watch's constraints (delivery, payment, condition, stock) at that check.
   final bool eligible;
+
+  /// May raise an alert: eligible, and nothing the watch asks for is unknown (unless the watch
+  /// counts unknowns as fine). See drops.dart.
+  final bool alertable;
   final int? runId;
   final DateTime at;
   final int priceMinor;
@@ -503,7 +508,7 @@ final class PriceSample {
     'offer_id': offerId,
     'watch_id': watchId,
     'run_id': runId,
-    'at': at.toIso8601String(),
+    'at': at.toUtc().toIso8601String(),
     'price_minor': priceMinor,
     'currency': currency,
     'shipping_minor': shippingMinor,
@@ -513,6 +518,120 @@ final class PriceSample {
     'fx_date': fxDate,
     'availability': availability,
     'eligible': eligible,
+    'alertable': alertable,
+  };
+}
+
+/// A price drop found by a check: the best alertable price against the previous successful
+/// check's ([oldMinor] → [newMinor], in [currency]), at the shop of the new best offer.
+final class AlertEvent {
+  AlertEvent({
+    this.id = 0,
+    required this.watchId,
+    this.runId,
+    this.batchId,
+    required this.at,
+    this.kind = 'drop',
+    this.oldMinor,
+    this.newMinor,
+    this.currency = '',
+    this.offerId,
+    this.shop = '',
+    this.url = '',
+    this.rule = '',
+    this.muted = false,
+    this.notified = false,
+    this.seen = false,
+  });
+  final int id, watchId;
+  final int? runId, batchId, offerId;
+  final DateTime at;
+
+  /// 'drop'.
+  final String kind;
+  final int? oldMinor, newMinor;
+  final String currency, shop, url;
+
+  /// The watch's drop rule when it fired: any · below · percent.
+  final String rule;
+
+  /// Snoozed or the watch's alerts off when it happened: kept, but no notification.
+  final bool muted;
+
+  /// A desktop notification was sent for it.
+  final bool notified;
+
+  /// Read in the window.
+  final bool seen;
+
+  /// How much lower, in whole percent (at least 1 for any drop).
+  int get percent {
+    final o = oldMinor, n = newMinor;
+    if (o == null || n == null || o <= 0 || n >= o) return 0;
+    final p = ((o - n) * 100 / o).round();
+    return p < 1 ? 1 : p;
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'watch_id': watchId,
+    'run_id': runId,
+    'batch_id': batchId,
+    'at': at.toUtc().toIso8601String(),
+    'kind': kind,
+    'old_minor': oldMinor,
+    'new_minor': newMinor,
+    'currency': currency,
+    'percent': percent,
+    'offer_id': offerId,
+    'shop': shop,
+    'url': url,
+    'rule': rule,
+    'muted': muted,
+    'notified': notified,
+    'seen': seen,
+  };
+}
+
+/// One batch of checks: a timer tick, Check all now, or Check now on one watch.
+final class RunBatch {
+  RunBatch({
+    required this.id,
+    required this.startedAt,
+    this.finishedAt,
+    this.trigger = 'manual',
+    this.status = 'running',
+    this.watches = 0,
+    this.drops = 0,
+    this.errors = 0,
+    this.blocked = 0,
+    this.note = '',
+  });
+  final int id;
+  final DateTime startedAt;
+  final DateTime? finishedAt;
+
+  /// manual (the window) · timer · tray (Check all now in the bar menu) · cli
+  final String trigger;
+
+  /// running · ok · partial · failed
+  final String status;
+
+  /// Watches checked, drops found, pages that failed, pages a shop's robots.txt or a redirect kept us from.
+  final int watches, drops, errors, blocked;
+  final String note;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'started_at': startedAt.toUtc().toIso8601String(),
+    'finished_at': finishedAt?.toUtc().toIso8601String(),
+    'trigger': trigger,
+    'status': status,
+    'watches': watches,
+    'drops': drops,
+    'errors': errors,
+    'blocked': blocked,
+    'note': note,
   };
 }
 

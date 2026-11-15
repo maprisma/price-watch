@@ -173,6 +173,38 @@ const _migrations = <String>[
   ALTER TABLE offers ADD COLUMN ships INTEGER;
   ALTER TABLE offers ADD COLUMN final_url TEXT NOT NULL DEFAULT '';
   ''',
+  // 3 (step 2): runs grouped into batches (one per timer tick, Check all now or Check now),
+  // samples that may raise an alert, and alert events with the shop that dropped.
+  '''
+  CREATE TABLE batches (
+    id INTEGER PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    status TEXT NOT NULL DEFAULT 'running',
+    watches INTEGER NOT NULL DEFAULT 0,
+    drops INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    blocked INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT ''
+  );
+  ALTER TABLE runs ADD COLUMN batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
+  ALTER TABLE runs ADD COLUMN errors INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE runs ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX runs_batch ON runs(batch_id);
+  CREATE INDEX runs_watch ON runs(watch_id, id);
+  ALTER TABLE samples ADD COLUMN alertable INTEGER NOT NULL DEFAULT 0;
+  UPDATE samples SET alertable = eligible;
+  CREATE INDEX samples_run ON samples(run_id);
+  ALTER TABLE alert_events ADD COLUMN offer_id INTEGER REFERENCES offers(id) ON DELETE SET NULL;
+  ALTER TABLE alert_events ADD COLUMN shop TEXT NOT NULL DEFAULT '';
+  ALTER TABLE alert_events ADD COLUMN url TEXT NOT NULL DEFAULT '';
+  ALTER TABLE alert_events ADD COLUMN rule TEXT NOT NULL DEFAULT '';
+  ALTER TABLE alert_events ADD COLUMN batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
+  ALTER TABLE alert_events ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE alert_events ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX alert_events_watch ON alert_events(watch_id, seen);
+  ''',
 ];
 
 /// The newest schema this build knows.
@@ -572,7 +604,7 @@ final class PriceStore {
     jsonEncode(w.dropRule.toJson()),
     w.notify ? 1 : 0,
     w.paused ? 1 : 0,
-    w.snoozedUntil?.toIso8601String(),
+    w.snoozedUntil == null ? null : stamp(w.snoozedUntil!),
   ];
 
   static const _watchColumns = 'title, gtin, model, variant, condition, seed_urls, area_id, period_from, period_to, period_days, '
@@ -581,7 +613,7 @@ final class PriceStore {
 
   Watch addWatch(Watch w, {DateTime? now}) {
     _checkWatch(w);
-    final at = (now ?? DateTime.now()).toIso8601String();
+    final at = stamp(now ?? DateTime.now());
     db.execute('INSERT INTO watches ($_watchColumns, created_at, updated_at) VALUES (${List.filled(22, '?').join(', ')})', [..._watchValues(w), at, at]);
     return watch(db.lastInsertRowId)!;
   }
@@ -589,7 +621,7 @@ final class PriceStore {
   Watch updateWatch(Watch w, {DateTime? now}) {
     _checkWatch(w);
     final sets = _watchColumns.split(', ').map((c) => '$c = ?').join(', ');
-    db.execute('UPDATE watches SET $sets, updated_at = ? WHERE id = ?', [..._watchValues(w), (now ?? DateTime.now()).toIso8601String(), w.id]);
+    db.execute('UPDATE watches SET $sets, updated_at = ? WHERE id = ?', [..._watchValues(w), stamp(now ?? DateTime.now()), w.id]);
     if (db.updatedRows == 0) throw StoreError('not_found', 'watch ${w.id}');
     return watch(w.id)!;
   }
@@ -601,7 +633,7 @@ final class PriceStore {
   }
 
   void setLastCheck(int watchId, DateTime at, String status) =>
-      db.execute('UPDATE watches SET last_check_at = ?, last_check_status = ? WHERE id = ?', [at.toIso8601String(), status, watchId]);
+      db.execute('UPDATE watches SET last_check_at = ?, last_check_status = ? WHERE id = ?', [stamp(at), status, watchId]);
 
   // --- offers and samples -----------------------------------------------------------------
 
@@ -659,7 +691,7 @@ final class PriceStore {
         o.watchId, o.url, o.domain, o.shopName, o.title, o.image, o.priceMinor, o.currency, o.shippingMinor,
         o.deliveryMinDays, o.deliveryMaxDays, o.availability, o.paymentMethods == null ? null : jsonEncode(o.paymentMethods),
         o.seller, o.gtin, o.mpn, o.sku, o.brand, o.aggregate ? 1 : 0, o.comparedMinor, o.comparedCurrency, o.fxDate,
-        o.lastCheckedAt?.toIso8601String(), o.status, o.error, o.linkOnly ? 1 : 0,
+        o.lastCheckedAt == null ? null : stamp(o.lastCheckedAt!), o.status, o.error, o.linkOnly ? 1 : 0,
         o.ships == null ? null : (o.ships! ? 1 : 0), o.finalUrl,
       ],
     );
@@ -674,9 +706,9 @@ final class PriceStore {
 
   int addSample(PriceSample s) {
     db.execute(
-      'INSERT INTO samples (offer_id, watch_id, run_id, at, price_minor, currency, shipping_minor, compared_minor, compared_currency, fx_rate, fx_date, availability, eligible) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [s.offerId, s.watchId, s.runId, s.at.toIso8601String(), s.priceMinor, s.currency, s.shippingMinor, s.comparedMinor, s.comparedCurrency, s.fxRate, s.fxDate, s.availability, s.eligible ? 1 : 0],
+      'INSERT INTO samples (offer_id, watch_id, run_id, at, price_minor, currency, shipping_minor, compared_minor, compared_currency, fx_rate, fx_date, availability, eligible, alertable) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [s.offerId, s.watchId, s.runId, stamp(s.at), s.priceMinor, s.currency, s.shippingMinor, s.comparedMinor, s.comparedCurrency, s.fxRate, s.fxDate, s.availability, s.eligible ? 1 : 0, s.alertable ? 1 : 0],
     );
     return db.lastInsertRowId;
   }
@@ -698,6 +730,7 @@ final class PriceStore {
         fxDate: r['fx_date'] as String?,
         availability: r['availability'] as String?,
         eligible: r['eligible'] == 1,
+        alertable: r['alertable'] == 1,
       ),
   ];
 
@@ -748,23 +781,162 @@ final class PriceStore {
   void putRobots(String host, int status, String body, DateTime at) =>
       db.execute('INSERT OR REPLACE INTO robots (host, fetched_at, status, body) VALUES (?, ?, ?, ?)', [host, at.toIso8601String(), status, body]);
 
-  // --- runs -------------------------------------------------------------------------------
+  // --- runs and batches ------------------------------------------------------------------
 
-  int startRun(int? watchId, {String trigger = 'manual', DateTime? at}) {
-    db.execute('INSERT INTO runs (watch_id, started_at, trigger) VALUES (?, ?, ?)', [watchId, (at ?? DateTime.now()).toIso8601String(), trigger]);
+  /// A batch: one timer tick, Check all now, or Check now (one watch); its runs are the
+  /// watches it checked.
+  int startBatch({String trigger = 'manual', DateTime? at}) {
+    db.execute('INSERT INTO batches (started_at, trigger) VALUES (?, ?)', [stamp(at ?? DateTime.now()), trigger]);
     return db.lastInsertRowId;
   }
 
-  void finishRun(int id, String status, {String note = '', DateTime? at}) =>
-      db.execute('UPDATE runs SET finished_at = ?, status = ?, note = ? WHERE id = ?', [(at ?? DateTime.now()).toIso8601String(), status, note, id]);
+  void finishBatch(int id, String status, {int watches = 0, int drops = 0, int errors = 0, int blocked = 0, String note = '', DateTime? at}) => db.execute(
+    'UPDATE batches SET finished_at = ?, status = ?, watches = ?, drops = ?, errors = ?, blocked = ?, note = ? WHERE id = ?',
+    [stamp(at ?? DateTime.now()), status, watches, drops, errors, blocked, note, id],
+  );
 
-  List<Map<String, Object?>> runs({int? watchId, int limit = 50}) => [
-    for (final r in db.select(
-      watchId == null ? 'SELECT * FROM runs ORDER BY id DESC LIMIT ?' : 'SELECT * FROM runs WHERE watch_id = ? ORDER BY id DESC LIMIT ?',
-      [?watchId, limit],
-    ))
-      {for (final c in r.keys) c: r[c]},
-  ];
+  /// The newest batches first.
+  List<RunBatch> batches({int limit = 50}) => [for (final r in db.select('SELECT * FROM batches ORDER BY id DESC LIMIT ?', [limit])) _batch(r)];
+
+  RunBatch? batch(int id) {
+    final r = db.select('SELECT * FROM batches WHERE id = ?', [id]);
+    return r.isEmpty ? null : _batch(r.first);
+  }
+
+  /// The newest finished batch.
+  RunBatch? lastBatch() {
+    final r = db.select('SELECT * FROM batches WHERE finished_at IS NOT NULL ORDER BY id DESC LIMIT 1');
+    return r.isEmpty ? null : _batch(r.first);
+  }
+
+  static RunBatch _batch(Row r) => RunBatch(
+    id: r['id'] as int,
+    startedAt: _date(r['started_at'])!,
+    finishedAt: _date(r['finished_at']),
+    trigger: r['trigger'] as String,
+    status: r['status'] as String,
+    watches: r['watches'] as int,
+    drops: r['drops'] as int,
+    errors: r['errors'] as int,
+    blocked: r['blocked'] as int,
+    note: r['note'] as String,
+  );
+
+  int startRun(int? watchId, {String trigger = 'manual', DateTime? at, int? batchId}) {
+    db.execute('INSERT INTO runs (watch_id, started_at, trigger, batch_id) VALUES (?, ?, ?, ?)', [watchId, stamp(at ?? DateTime.now()), trigger, batchId]);
+    return db.lastInsertRowId;
+  }
+
+  void finishRun(int id, String status, {String note = '', DateTime? at, int errors = 0, int blocked = 0}) =>
+      db.execute('UPDATE runs SET finished_at = ?, status = ?, note = ?, errors = ?, blocked = ? WHERE id = ?', [stamp(at ?? DateTime.now()), status, note, errors, blocked, id]);
+
+  List<Map<String, Object?>> runs({int? watchId, int? batchId, int limit = 50}) {
+    final where = [if (watchId != null) 'watch_id = ?', if (batchId != null) 'batch_id = ?'];
+    return [
+      for (final r in db.select('SELECT * FROM runs ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'} ORDER BY id DESC LIMIT ?', [?watchId, ?batchId, limit]))
+        {for (final c in r.keys) c: r[c]},
+    ];
+  }
+
+  // --- drops ------------------------------------------------------------------------------
+
+  /// The lowest compared price of run [runId] among the samples that may raise an alert:
+  /// (minor, currency, offer id), or null.
+  (int, String, int)? alertBest(int runId) {
+    final r = db.select(
+      '''SELECT compared_minor, compared_currency, offer_id FROM samples
+         WHERE run_id = ? AND alertable = 1 AND compared_minor IS NOT NULL AND compared_currency IS NOT NULL
+         ORDER BY compared_minor, id LIMIT 1''',
+      [runId],
+    );
+    return r.isEmpty ? null : (r.first['compared_minor'] as int, r.first['compared_currency'] as String, r.first['offer_id'] as int);
+  }
+
+  /// What a drop is compared with: the best alertable price of [watchId]'s newest successful
+  /// run (ok or partial) before [runId] that had one. Null: no baseline yet.
+  (int, String, int)? previousAlertBest(int watchId, int runId) {
+    final r = db.select(
+      '''SELECT s.compared_minor, s.compared_currency, s.offer_id FROM samples s JOIN runs r ON r.id = s.run_id
+         WHERE s.watch_id = ? AND s.run_id < ? AND s.alertable = 1 AND s.compared_minor IS NOT NULL
+           AND s.compared_currency IS NOT NULL AND r.status IN ('ok', 'partial')
+         ORDER BY s.run_id DESC, s.compared_minor, s.id LIMIT 1''',
+      [watchId, runId],
+    );
+    return r.isEmpty ? null : (r.first['compared_minor'] as int, r.first['compared_currency'] as String, r.first['offer_id'] as int);
+  }
+
+  AlertEvent addAlert(AlertEvent e) {
+    db.execute(
+      '''INSERT INTO alert_events (watch_id, run_id, batch_id, at, kind, old_minor, new_minor, currency, offer_id, shop, url, rule, muted, notified, seen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)''',
+      [e.watchId, e.runId, e.batchId, stamp(e.at), e.kind, e.oldMinor, e.newMinor, e.currency, e.offerId, e.shop, e.url, e.rule, e.muted ? 1 : 0],
+    );
+    return alert(db.lastInsertRowId)!;
+  }
+
+  AlertEvent? alert(int id) {
+    final r = db.select('SELECT * FROM alert_events WHERE id = ?', [id]);
+    return r.isEmpty ? null : _alert(r.first);
+  }
+
+  /// Alert events, newest first: of one watch, of one batch, only the unread ones.
+  List<AlertEvent> alerts({int? watchId, int? batchId, bool unreadOnly = false, int limit = 200}) {
+    final where = [if (watchId != null) 'watch_id = ?', if (batchId != null) 'batch_id = ?', if (unreadOnly) 'seen = 0'];
+    return [
+      for (final r in db.select('SELECT * FROM alert_events ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'} ORDER BY id DESC LIMIT ?', [?watchId, ?batchId, limit]))
+        _alert(r),
+    ];
+  }
+
+  /// Unread drops per watch (watch id → count).
+  Map<int, int> unreadCounts() => {
+    for (final r in db.select('SELECT watch_id, COUNT(*) AS n FROM alert_events WHERE seen = 0 GROUP BY watch_id')) r['watch_id'] as int: r['n'] as int,
+  };
+
+  /// Marks the drops of [watchId] (null: all) as read; returns how many changed.
+  int markRead({int? watchId}) {
+    db.execute(watchId == null ? 'UPDATE alert_events SET seen = 1 WHERE seen = 0' : 'UPDATE alert_events SET seen = 1 WHERE seen = 0 AND watch_id = ?', [?watchId]);
+    return db.updatedRows;
+  }
+
+  void markNotified(Iterable<int> ids) => transaction(() {
+    for (final id in ids) {
+      db.execute('UPDATE alert_events SET notified = 1 WHERE id = ?', [id]);
+    }
+  });
+
+  static AlertEvent _alert(Row r) => AlertEvent(
+    id: r['id'] as int,
+    watchId: r['watch_id'] as int,
+    runId: r['run_id'] as int?,
+    batchId: r['batch_id'] as int?,
+    at: _date(r['at'])!,
+    kind: r['kind'] as String,
+    oldMinor: r['old_minor'] as int?,
+    newMinor: r['new_minor'] as int?,
+    currency: r['currency'] as String? ?? '',
+    offerId: r['offer_id'] as int?,
+    shop: r['shop'] as String,
+    url: r['url'] as String,
+    rule: r['rule'] as String,
+    muted: r['muted'] == 1,
+    notified: r['notified'] == 1,
+    seen: r['seen'] == 1,
+  );
+
+  /// Alerts of these watches muted until [until] (null: not snoozed); checks go on.
+  void setSnoozed(Iterable<int> ids, DateTime? until) => transaction(() {
+    for (final id in ids) {
+      db.execute('UPDATE watches SET snoozed_until = ? WHERE id = ?', [until == null ? null : stamp(until), id]);
+    }
+  });
+
+  /// Paused: no checks at all.
+  void setPaused(int id, bool paused) => db.execute('UPDATE watches SET paused = ? WHERE id = ?', [paused ? 1 : 0, id]);
+
+  /// Changes whenever another connection (the timer's run, the CLI) committed: the window
+  /// reloads then.
+  int get dataVersion => db.select('PRAGMA data_version').first.values.first as int;
 
   // --- helpers ----------------------------------------------------------------------------
 
@@ -782,5 +954,10 @@ final class PriceStore {
     }
   }
 
-  static DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v) : null;
+  /// Stored times: new ones in UTC (with a Z), step 1's in local time without an offset; read
+  /// back as local times, so a change of time zone never moves a stored moment.
+  static DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
+
+  /// A moment as stored: UTC, ISO 8601 with a Z.
+  static String stamp(DateTime t) => t.toUtc().toIso8601String();
 }
