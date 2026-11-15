@@ -374,6 +374,8 @@ class _WatchDialogState extends State<WatchDialog> {
           onChanged: (w) {
             setState(() {
               if (w.dropRule != draft.dropRule) dropValid = true;
+              if (w.areaId != draft.areaId && w.dropRule.kind == 'below' &&
+                  model.area(w.areaId)?.currency != model.area(draft.areaId)?.currency) dropValid = false;
               draft = w;
             });
             _identityChanged();
@@ -663,6 +665,14 @@ class _DropValueRowState extends State<DropValueRow> {
   @override
   void didUpdateWidget(DropValueRow old) {
     super.didUpdateWidget(old);
+    if (widget.currency != old.currency && widget.rule.kind == 'below') {
+      // The stored minor units belong to the old area's currency. Ask for a fresh
+      // amount instead of silently carrying the same number into the new area.
+      c.clear();
+      bad = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onValid?.call(false));
+      return;
+    }
     if (widget.rule != _sent || widget.generation != old.generation) {
       _sent = widget.rule;
       c.text = _text(widget.rule, widget.currency);

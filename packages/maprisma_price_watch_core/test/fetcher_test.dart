@@ -18,6 +18,7 @@ void main() {
       '0.0.0.0', '224.0.0.1', '255.255.255.255', '192.0.2.10', '198.18.0.1', '203.0.113.5',
       '::', '::1', 'fe80::1', 'fc00::1', 'fd12:3456::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1',
       '64:ff9b::a00:1', '2001:db8::1', '2002:7f00:1::', '2001:0:4136:e378::1',
+      '::ffff:0:127.0.0.1', '::ffff:0:10.0.0.1', '2001:20::1', '2001:2::1', '2001:10::1',
     ]) {
       expect(pub(a), isFalse, reason: a);
     }
@@ -34,6 +35,13 @@ void main() {
       ('https://shop.example:8080/', 'bad_port'),
       ('not a url', 'bad_url'),
       ('/relative', 'bad_url'),
+      ('https://localhost./a', 'bad_url'),
+      ('https://nas.local./a', 'bad_url'),
+      ('https://127.1/a', 'bad_url'),
+      ('https://0177.0.0.1/a', 'bad_url'),
+      ('https://0x7f.0.0.1/a', 'bad_url'),
+      ('https://@shop.example/a', 'bad_url'),
+      ('https://shop.example/a b', 'bad_url'),
     ]) {
       expect(() => checkUrl(u), throwsA(isA<FetchError>().having((e) => e.code, 'code', code)), reason: u);
     }
@@ -57,6 +65,14 @@ void main() {
     expect(r.text, 'ok');
     expect(t.requests.single.$2.address, '93.184.216.34');
     expect(t.requests.single.$3['user-agent'], 'MaprismaPriceWatch/0.1 (+desktop)');
+  });
+
+  test('a second verified public address is tried after a connection failure', () async {
+    final transport = _FallbackTransport();
+    final f = Fetcher(transport: transport, resolver: fakeResolver({'shop.example': ['8.8.8.8', '1.1.1.1']}), gap: Duration.zero);
+    final r = await f.fetch('https://shop.example/item', automated: false);
+    expect(r.text, 'ok');
+    expect(transport.addresses, ['8.8.8.8', '1.1.1.1']);
   });
 
   test('redirects: only to https public hosts, at most 5', () async {
@@ -113,6 +129,19 @@ void main() {
     expect(t2.urls, ['https://a.example/cart']);
   });
 
+  test('robots redirects and ordinary 4xx responses allow a check', () async {
+    final t = FakeTransport({
+      'https://a.example/robots.txt': Canned(301, headers: {'location': 'https://www.a.example/robots.txt'}),
+      'https://www.a.example/robots.txt': Canned(200, body: 'User-agent: *\nAllow: /\n'),
+      'https://a.example/item': Canned(200, body: 'a'),
+      'https://b.example/robots.txt': Canned(403),
+      'https://b.example/item': Canned(200, body: 'b'),
+    });
+    final f = fetcher(t);
+    expect((await f.fetch('https://a.example/item')).text, 'a');
+    expect((await f.fetch('https://b.example/item')).text, 'b');
+  });
+
   test('ETag and Last-Modified: a 304 answers from the cache', () async {
     final t = FakeTransport({
       'https://a.example/p': (Map<String, String> h) =>
@@ -141,4 +170,19 @@ void main() {
     expect(decodeBody(latin1.encode('<meta charset="windows-1252"><p>Grün</p>'), ''), contains('Grün'));
     expect(decodeBody(Uint8List.fromList(utf8.encode('Grün')), 'text/html'), 'Grün');
   });
+}
+
+final class _FallbackTransport implements HttpTransport {
+  final addresses = <String>[];
+
+  @override
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout, Future<void>? abort}) async {
+    addresses.add(address.address);
+    if (addresses.length == 1) throw SocketException('unreachable');
+    return TransportResponse(200, const {}, Uint8List.fromList(utf8.encode('ok')));
+  }
+
+  @override
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout, Future<void>? abort}) =>
+      throw UnimplementedError();
 }

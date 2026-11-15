@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'domains.dart';
+import 'fetcher.dart' show FetchError, checkUrl;
 import 'models.dart';
 import 'permissions.dart';
 import 'shop_search.dart' show cleanSearchTemplate;
@@ -989,10 +990,13 @@ final class PriceStore {
     if (w.title.trim().isEmpty) throw StoreError('invalid', 'a watch needs a title');
     if (area(w.areaId) == null) throw StoreError('invalid', 'no area ${w.areaId}');
     if (w.vendorListId != null && vendorList(w.vendorListId!) == null) throw StoreError('invalid', 'no vendor list ${w.vendorListId}');
-    if (w.periodFrom != null && w.periodTo != null && w.periodTo!.isBefore(w.periodFrom!)) throw StoreError('invalid', 'the period ends before it starts');
+    if (w.periodTo != null && w.periodTo!.isBefore(w.periodStart)) throw StoreError('invalid', 'the period ends before it starts');
     for (final u in w.seedUrls) {
-      final uri = Uri.tryParse(u);
-      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) throw StoreError('invalid', 'not an https URL: $u');
+      try {
+        checkUrl(u);
+      } on FetchError {
+        throw StoreError('invalid', 'not an https URL: $u');
+      }
     }
   }
 

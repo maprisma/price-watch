@@ -58,6 +58,19 @@ class PriceHomeState extends State<PriceHome> {
   /// Esc's side page: anything but the watches, or a prompt's results over them.
   bool get hasSidePage => section != Section.watches || model.quickResult != null || model.quickRunning;
 
+  /// A hidden window opens on Watches again, without carrying a prompt or Undo over.
+  void resetForClose() {
+    if (model.quickRunning) model.cancelQuick();
+    model.closeQuick();
+    model.lastCreated = null;
+    setState(() {
+      section = Section.watches;
+      listId = null;
+      shopId = null;
+      askSession = null;
+    });
+  }
+
   /// The field "What would you like to watch?" gets the keyboard (Ctrl+K, `/`, the sidebar's
   /// Ask AI, the bar's New watch… = `--focus-prompt`).
   void focusPrompt() {

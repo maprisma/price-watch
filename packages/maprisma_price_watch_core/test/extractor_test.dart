@@ -109,4 +109,10 @@ void main() {
     expect(x.products[1].offers.single.priceMinor, 1450);
     expect(x.product(gtin: '76543210')!.name, 'Strings high tension');
   });
+
+  test('ProductGroup inherits fields when a variant precedes its group in a graph', () {
+    final x = extractProducts('''<script type="application/ld+json">{"@graph":[{"@type":"Product","@id":"#v","name":"Variant","offers":{"@type":"Offer","price":"12","priceCurrency":"EUR"}},{"@type":"ProductGroup","name":"Family","brand":{"name":"Maker"},"hasVariant":{"@id":"#v"}}]}</script>''');
+    expect(x.products, hasLength(1));
+    expect(x.products.single.brand, 'Maker');
+  });
 }

@@ -4,7 +4,7 @@
 ///
 /// The holder writes its pid into the file (emptied again on release), so the bar icon can tell
 /// "a run is going on" without taking the lock itself: [RunnerLock.holder] reads that pid and
-/// finds its flock in /proc/locks (a stale pid without a lock there counts as nobody).
+/// checks the opened file's flock in /proc/<pid>/fdinfo (a stale pid counts as nobody).
 library;
 
 import 'dart:convert';
@@ -66,7 +66,7 @@ final class RunnerLock {
   }
 
   /// The pid of the process holding the lock at [path], without touching the lock (null:
-  /// nobody). [procLocks]: the text of /proc/locks (tests).
+  /// nobody). [procLocks]: synthetic /proc/locks text for the parser tests.
   static int? holder(String path, {String? procLocks}) {
     final int? who;
     try {
@@ -75,13 +75,25 @@ final class RunnerLock {
       return null;
     }
     if (who == null) return null;
-    String locks;
+    if (procLocks != null) return flockHeldBy(procLocks, who) ? who : null;
+    // /proc/locks reports btrfs subvolume device numbers differently from stat(2).
+    // The holder's fdinfo identifies both the flock and the actual opened file.
     try {
-      locks = procLocks ?? File('/proc/locks').readAsStringSync();
+      final target = File(path).resolveSymbolicLinksSync();
+      for (final fd in Directory('/proc/$who/fd').listSync(followLinks: false)) {
+        try {
+          if (File(fd.path).resolveSymbolicLinksSync() != target) continue;
+          final number = fd.uri.pathSegments.last;
+          final info = File('/proc/$who/fdinfo/$number').readAsStringSync();
+          if (RegExp('FLOCK\\s+ADVISORY\\s+WRITE\\s+$who\\b').hasMatch(info)) return who;
+        } on FileSystemException {
+          // A short-lived descriptor may disappear while the directory is read.
+        }
+      }
     } on FileSystemException {
       return null;
     }
-    return flockHeldBy(locks, who) ? who : null;
+    return null;
   }
 }
 

@@ -265,7 +265,8 @@ final class Watch {
     final last = lastCheckAt;
     var next = last == null ? now : last.add(Duration(minutes: intervalMinutes));
     if (next.isBefore(periodStart)) next = periodStart;
-    return next.isBefore(now) ? now : next;
+    final due = next.isBefore(now) ? now : next;
+    return due.isBefore(periodEnd) ? due : null;
   }
 
   Watch copyWith({

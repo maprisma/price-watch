@@ -29,6 +29,9 @@ void main() {
     final p = PricePaths.fromEnvironment({'HOME': '/home/u', 'XDG_STATE_HOME': 'relative'});
     expect(p.database, '/home/u/.local/state/maprisma-price-watch/watch.db');
     expect(PricePaths.fromEnvironment({'HOME': '/h', 'XDG_CONFIG_HOME': '/x'}).settingsFile, '/x/maprisma-price-watch/settings.json');
+    final empty = PricePaths.fromEnvironment({'HOME': '/tmp/pw-home', 'XDG_STATE_HOME': '', 'XDG_CONFIG_HOME': ''});
+    expect(empty.database, '/tmp/pw-home/.local/state/maprisma-price-watch/watch.db');
+    expect(empty.settingsFile, '/tmp/pw-home/.config/maprisma-price-watch/settings.json');
   });
 
   test('the runner lock is held by one at a time', () {
@@ -39,6 +42,13 @@ void main() {
     final b = RunnerLock.tryAcquire(path);
     expect(b, isNotNull);
     b!.release();
+  });
+
+  test('a lock on another file does not make a stale runner pid look active', () {
+    final active = RunnerLock.tryAcquire('${dir.path}/active.lock')!;
+    final stale = File('${dir.path}/stale.lock')..writeAsStringSync('$pid\n');
+    expect(RunnerLock.holder(stale.path), isNull);
+    active.release();
   });
 
   test('the runner lock is held across processes', () async {
