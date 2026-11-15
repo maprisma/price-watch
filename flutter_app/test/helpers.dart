@@ -122,14 +122,14 @@ final class GatedTransport implements HttpTransport {
   final FakeTransport inner;
   Completer<void>? gate;
   @override
-  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) async {
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout, Future<void>? abort}) async {
     final g = gate;
     if (g != null && !uri.path.endsWith('robots.txt') && uri.host != 'www.ecb.europa.eu' && (uri.host.endsWith('.example') && uri.path != '/')) await g.future;
     return inner.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout);
   }
 
   @override
-  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout}) =>
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout, Future<void>? abort}) =>
       inner.post(uri, address, headers, body, maxBytes: maxBytes, timeout: timeout);
 }
 

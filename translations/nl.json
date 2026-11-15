@@ -506,6 +506,7 @@
   "The timer checks nothing until you resume; Check now still works.": "De timer controleert niets tot je hervat; ‘Nu controleren’ werkt nog wel.",
   "The timer is not installed: run tools/install-local.": "De timer is niet geïnstalleerd: voer tools/install-local uit.",
   "The watch already has {0} shops (“Shops to check”).": "De bewaking heeft al {0} winkels („Te controleren winkels”).",
+  "The watch changed during the search: nothing was added. Search again.": "De bewaking is tijdens het zoeken gewijzigd: er is niets toegevoegd. Zoek opnieuw.",
   "The watch has as many shops as “Shops to check” allows.": "De bewaking heeft zoveel winkels als „Te controleren winkels” toestaat.",
   "The watch needs a name.": "De bewaking heeft een naam nodig.",
   "The window drew nothing.": "Het venster heeft niets getekend.",

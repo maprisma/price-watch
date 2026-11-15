@@ -768,3 +768,31 @@ domain with their template and its source, `--detect` looks on the home page and
   editor (Detect, countries, a foreign template refused) and Add the starter shops. Screenshots
   `shots/*-28…32-*.png`.
 - Smoke run on real shops (temporary XDG folders, 2026-11-15): see [plan.md](plan.md).
+
+### Codex review of Find shops ([codex-review-find-shops.md](research/codex-review-find-shops.md))
+
+All 6 findings held and are fixed; regression tests in `test/review_find_shops_test.dart` and
+`flutter_app/test/find_shops_window_test.dart` ("review 3"):
+
+1. **Redirects:** `readProductPage` takes an `allow` predicate (checked on the address, every
+   redirect and a cached final address). A shop's result may only lead within that shop's
+   registrable domain; an AI page with an "only" list only to its shops; anything else is
+   `blocked` (`redirect_refused`), never read.
+2. **One page per shop:** `pagesToAdd` adds the cheapest confirmed page per shop (registrable
+   domain, or a marketplace seller) and none for a shop or an address (also a final one) the watch
+   already has, before the seller limit; the watch dialog uses it too.
+3. **The dialog:** changing the name, EAN/GTIN, model, variant, condition, area or vendor list
+   (also through a parameter set) during Find shops cancels it, and its results (and those of a
+   finished search) are dropped; a stale answer is recognised by a generation number.
+4. **Stale results:** `searchKey` (title, GTIN, model, variant, condition, area, vendor list, its
+   mode and, in "only" mode, its shops) is compared, in the same transaction as the additions, with
+   the watch as it is then; a change means status `stale` and nothing is added ("The watch changed
+   during the search: nothing was added. Search again.").
+5. **The cap bounds everything:** a `FetchBudget` (deadline + Cancel) goes into every fetch of the
+   search — detection, search pages, products and their robots.txt: no request starts after it,
+   waiting in a host's queue or the politeness pause ends with it, a running request is ended
+   (`HttpTransport.get/post` take an `abort` future; the real transport closes its connection) with
+   FetchError `aborted`, which is never cached as an unreachable robots.txt. The helper is stopped at
+   the cap too, so the runner lock is released then.
+6. **CLI:** `vendors search-url <d> --set` without a value is a usage error (`--set ''` clears);
+   `--detect` with `--set` is refused.

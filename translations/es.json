@@ -506,6 +506,7 @@
   "The timer checks nothing until you resume; Check now still works.": "El temporizador no comprueba nada hasta que reanudes; «Comprobar ahora» sigue funcionando.",
   "The timer is not installed: run tools/install-local.": "El temporizador no está instalado: ejecuta tools/install-local.",
   "The watch already has {0} shops (“Shops to check”).": "La vigilancia ya tiene {0} tiendas («Tiendas a comprobar»).",
+  "The watch changed during the search: nothing was added. Search again.": "La vigilancia cambió durante la búsqueda: no se añadió nada. Busca de nuevo.",
   "The watch has as many shops as “Shops to check” allows.": "La vigilancia tiene tantas tiendas como permite «Tiendas a comprobar».",
   "The watch needs a name.": "El seguimiento necesita un nombre.",
   "The window drew nothing.": "La ventana no dibujó nada.",

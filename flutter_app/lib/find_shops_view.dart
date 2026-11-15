@@ -268,7 +268,9 @@ class FindResultSummary extends StatelessWidget {
     final searched = r.shops.where((s) => const {'found', 'maybe', 'no_match', 'no_results'}.contains(s.status)).length;
     final skipped = r.shops.where((s) => s.status == 'robots' || s.status == 'no_search_page' || s.status == 'error').length;
     String headline;
-    if (r.added > 0) {
+    if (r.status == 'stale') {
+      headline = tr('The watch changed during the search: nothing was added. Search again.');
+    } else if (r.added > 0) {
       headline = trf('{0} pages found and added', [r.added]);
     } else if (r.confirmed.isNotEmpty) {
       headline = tr('Found, but the watch already has as many shops as “Shops to check” allows.');

@@ -70,11 +70,11 @@ Map<String, Object> shops() => {
 };
 
 final class World {
-  World({Map<String, Object>? pages, bool web = false, this.answer}) {
+  World({Map<String, Object>? pages, bool web = false, this.answer, HttpTransport Function(FakeTransport fake)? wrap}) {
     dir = Directory.systemTemp.createTempSync('pw-find-');
     store = PriceStore.memory();
     transport = FakeTransport(pages ?? shops());
-    final fetcher = Fetcher(transport: transport, resolver: fakeResolver(), gap: Duration.zero, clock: () => now);
+    final fetcher = Fetcher(transport: wrap == null ? transport : wrap(transport), resolver: fakeResolver(), gap: Duration.zero, clock: () => now);
     core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => now);
     shared = '${dir.path}/config/maprisma-ai/settings.json';
     Directory('${dir.path}/config/maprisma-ai').createSync(recursive: true);

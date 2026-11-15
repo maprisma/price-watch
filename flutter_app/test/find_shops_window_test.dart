@@ -214,6 +214,38 @@ void main() {
     expect(w.store.watch(watch.id)!.seedUrls.length, 2);
   });
 
+  testWidgets('review 3: changing the product in the dialog during Find shops stops it; nothing is filled in', (tester) async {
+    final w = await openWindow(tester, size: const Size(1280, 1400));
+    final (watch, _) = await stringsWatch(w, tester);
+    await tester.tap(find.byKey(ValueKey('watch-params-${watch.id}')));
+    await settle(tester);
+    final gate = Completer<void>();
+    w.gated.gate = gate;
+    await tester.tap(find.byKey(const ValueKey('dialog-find-shops')));
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey('dialog-find-cancel')), findsOneWidget);
+    // another model while the shops are asked
+    await tester.enterText(find.byKey(const ValueKey('watch-model')), '510AJ');
+    await tester.pump();
+    w.gated.gate = null;
+    gate.complete();
+    await findDone(tester, w);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('watch-urls'))).controller!.text, isEmpty);
+    expect(find.byKey(const ValueKey('dialog-offered-https://s2.example/saiten/savarez-540j')), findsNothing);
+    expect(find.byKey(const ValueKey('dialog-find-shops')), findsOneWidget);
+    // results of a finished search go too when the product changes afterwards
+    await tester.enterText(find.byKey(const ValueKey('watch-model')), '540J');
+    await tester.tap(find.byKey(const ValueKey('dialog-find-shops')));
+    await findDone(tester, w);
+    expect(find.byKey(const ValueKey('dialog-offered-https://s2.example/saiten/savarez-540j')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('watch-variant')), 'Normal tension');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('dialog-offered-https://s2.example/saiten/savarez-540j')), findsNothing);
+  });
+
   testWidgets('a check of a watch without pages looks for shops first', (tester) async {
     final w = await openWindow(tester);
     final (watch, _) = await stringsWatch(w, tester);

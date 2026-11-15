@@ -506,6 +506,7 @@
   "The timer checks nothing until you resume; Check now still works.": "Timer nic nie sprawdza, dopóki nie wznowisz; „Sprawdź teraz” nadal działa.",
   "The timer is not installed: run tools/install-local.": "Timer nie jest zainstalowany: uruchom tools/install-local.",
   "The watch already has {0} shops (“Shops to check”).": "Obserwacja ma już {0} sklepów („Sklepy do sprawdzenia”).",
+  "The watch changed during the search: nothing was added. Search again.": "Obserwacja zmieniła się podczas wyszukiwania: nic nie dodano. Wyszukaj ponownie.",
   "The watch has as many shops as “Shops to check” allows.": "Obserwacja ma tyle sklepów, ile pozwala „Sklepy do sprawdzenia”.",
   "The watch needs a name.": "Obserwacja potrzebuje nazwy.",
   "The window drew nothing.": "Okno niczego nie narysowało.",

@@ -1,0 +1,21 @@
+Found six actionable issues. Paths below are relative to the repository.
+
+1. **High — Product redirects bypass shop restrictions.**  
+   `packages/maprisma_price_watch_core/lib/src/shop_finder.dart:582` calls `readProductPage`, whose redirect predicate at `service.dart:270` excludes only link-only hosts. **Scenario:** an allowed shop’s result `/product/c9` redirects to an unrelated public domain presenting matching product data. Find shops fetches it, confirms it, and adds the original URL—even with a vendor list in **only** mode. Subsequent checks can refuse that same redirect. **Fix:** pass a verification predicate through `readProductPage`; enforce the originating shop’s registrable domain for shop results and the selected list for AI results, including redirects and cached final URLs.
+
+2. **Medium — Multiple URLs for one shop consume multiple seller slots.**  
+   `shop_finder.dart:367` deduplicates AI proposals by URL; `store.dart:1009` likewise only checks exact seed URLs. **Scenario:** AI proposes two URL variants for one product, while the shop search finds a third. All can confirm and fill a three-shop limit with one seller, excluding other shops. Repeated manual searches can produce the same outcome. **Fix:** deduplicate confirmed additions against existing pages and each other using shop identity and canonical/final URLs before applying the seller limit.
+
+3. **Medium — Editing the dialog during discovery adds pages for the previous product.**  
+   `flutter_app/lib/watch_dialog.dart:126` snapshots the identity, then lines `135–139` insert results into the current URL field unconditionally. Product fields and parameters remain editable at lines `325–346`. **Scenario:** start searching for model A, change the model or variant to B while requests run, then receive automatically inserted A pages and save B. Those pages were never confirmed for B. **Fix:** invalidate/cancel discovery when relevant fields change, or compare an identity/constraints generation before applying results. Invalidate previously offered results too.
+
+4. **Medium — Stored watches can receive results verified against obsolete parameters.**  
+   `shop_finder.dart:633` reads the watch before the asynchronous search; line `645` adds its results after checking only that the watch still exists. **Scenario:** the UI or another process edits the watch’s model, variant, area, or vendor list during a CLI/timer discovery. Results confirmed against the old watch are appended to the edited watch, potentially violating its new **only** list. The runner lock does not protect ordinary watch edits. **Fix:** compare relevant watch fields or a revision before committing additions; discard or reverify stale results.
+
+5. **Medium — The overall time cap does not bound active operations.**  
+   `shop_finder.dart:397` awaits `_searchShop`; detection at lines `455` and `539–565` can perform several requests without checking the deadline. Verification at line `518` also awaits a fetch that can follow multiple redirects. **Scenario:** slow home/OpenSearch responses or redirect chains start just before the deadline and continue well beyond it. During `run --due`, `service.dart:334` retains the runner lock throughout, delaying other checks and manual actions. Cancel similarly waits for active network work. **Fix:** propagate the remaining deadline and cancellation into fetches, detection, and verification; stop active work when the budget expires. A timeout wrapper alone must not leave background fetches running.
+
+6. **Medium — Missing `--set` value silently clears saved templates.**  
+   `packages/maprisma_price_watch_core/lib/src/cli.dart:549` interprets the parser’s missing-value sentinel `'on'` as an empty template. **Scenario:** `vendors search-url shop.example --set` succeeds and clears templates for every matching vendor instead of reporting invalid syntax. **Fix:** distinguish a missing argument from an explicitly supplied empty string and reject missing values; also reject simultaneous `--detect` and `--set`.
+
+Read-only inspection only; no files changed. I found no concrete schema-6 migration failure, query-encoding injection, private-address fetch bypass, or missing search-page robots check in the inspected paths. Tests were not executed.

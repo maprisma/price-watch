@@ -106,6 +106,7 @@ described in [architecture.md](architecture.md).
       it was offered, not added; with the model "C9 Crossover" it was confirmed, added and checked
       (€999.00 delivered). MediaMarkt, Cyberport and Alternate don't carry it (their results named
       other products). About 12 s.
-- [ ] Codex review; install
+- [x] Codex review ([codex-review-find-shops.md](research/codex-review-find-shops.md), 6 findings fixed: redirects within the shop, one page per shop, the dialog's changes, stale results, the cap bounding every request, `--set` without a value)
+- [ ] install
 - [ ] later: more starter shops per area as they are checked; shops whose result pages are built
       by scripts find nothing here (the AI's web search or a pasted page then)

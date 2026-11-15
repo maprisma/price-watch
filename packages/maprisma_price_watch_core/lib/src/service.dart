@@ -253,7 +253,10 @@ final class PriceWatchCore {
   /// product found by the first of [identities] that the page confirms (GTIN, model, variant, as
   /// a watch's check does), its cheapest offer delivered to [area] in the area's currency. The
   /// offer's `watchId` is 0. [matched]: the index of the identity that matched, -1 for none.
-  Future<({Offer offer, int matched})> readProductPage(String url, {required List<Watch> identities, required Area area, required FxRates? fx, bool automated = true}) async {
+  ///
+  /// [allow] narrows which addresses may be read (also every redirect and a cached final
+  /// address; a refused one is `blocked`, `redirect_refused`); [budget] bounds the fetch.
+  Future<({Offer offer, int matched})> readProductPage(String url, {required List<Watch> identities, required Area area, required FxRates? fx, bool automated = true, bool Function(Uri uri)? allow, FetchBudget? budget}) async {
     final at = _clock();
     final all = store.vendorLists();
     Uri uri;
@@ -267,7 +270,8 @@ final class PriceWatchCore {
       return (offer: Offer(watchId: 0, url: url, domain: host, shopName: _shopName(host, null, all), status: 'link_only', linkOnly: true, lastCheckedAt: at), matched: -1);
     }
     try {
-      final page = await fetcher.fetch('$uri', automated: automated, allow: (u) => !linkOnlyHost(u.host.toLowerCase(), null, all));
+      if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+      final page = await fetcher.fetch('$uri', automated: automated, budget: budget, allow: (u) => !linkOnlyHost(u.host.toLowerCase(), null, all) && (allow == null || allow(u)));
       final finalHost = page.url.host.toLowerCase();
       var name = _shopName(finalHost, null, all);
       final x = extractProducts(page.text, base: page.url);

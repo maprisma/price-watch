@@ -40,11 +40,52 @@ final class TransportResponse {
 
 /// One HTTP GET without following redirects, connected to [address] (already checked) with
 /// TLS for [uri]'s host. Tests give a fake one.
+/// [abort]: completes when the caller gives up (a budget's cap or Cancel); the transport then
+/// ends the request (the real one closes its connection), so nothing keeps running behind it.
 abstract interface class HttpTransport {
-  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout});
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout, Future<void>? abort});
 
   /// One POST of [body] (an API such as Google Safe Browsing's Lookup), never redirected.
-  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout});
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout, Future<void>? abort});
+}
+
+/// A limit for a group of fetches (Find shops): a deadline and Cancel. Requests that would start
+/// after it don't; a request running when it ends is ended (FetchError `aborted`).
+final class FetchBudget {
+  FetchBudget(this.deadline, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    final left = deadline.difference(_clock());
+    if (left <= Duration.zero) {
+      _end();
+    } else {
+      _timer = Timer(left, _end);
+    }
+  }
+  final DateTime deadline;
+  final DateTime Function() _clock;
+  final _done = Completer<void>();
+  Timer? _timer;
+  bool cancelled = false;
+
+  /// Completes when the budget is over (the deadline passed or [cancel]).
+  Future<void> get over => _done.future;
+  bool get isOver => _done.isCompleted || !_clock().isBefore(deadline);
+  Duration get left {
+    final l = deadline.difference(_clock());
+    return l.isNegative ? Duration.zero : l;
+  }
+
+  void cancel() {
+    cancelled = true;
+    _end();
+  }
+
+  void _end() {
+    _timer?.cancel();
+    if (!_done.isCompleted) _done.complete();
+  }
+
+  /// Ends the timer (the work is done).
+  void close() => _timer?.cancel();
 }
 
 typedef Resolver = Future<List<InternetAddress>> Function(String host);
@@ -213,11 +254,12 @@ final class Fetcher {
     String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
     bool useCache = true,
     bool Function(Uri uri)? allow,
+    FetchBudget? budget,
   }) async {
     var uri = checkUrl(url);
     if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
     final original = uri.toString();
-    if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+    if (automated && !await _robotsAllow(uri, budget)) throw FetchError('robots_disallowed', uri.host);
     final cached = useCache ? cache.page(original) : null;
     for (var hop = 0; hop <= maxRedirects; hop++) {
       final headers = <String, String>{
@@ -227,7 +269,7 @@ final class Fetcher {
         if (hop == 0 && cached?.etag != null) 'if-none-match': cached!.etag!,
         if (hop == 0 && cached?.lastModified != null) 'if-modified-since': cached!.lastModified!,
       };
-      final response = await _get(uri, headers, maxBytes);
+      final response = await _get(uri, headers, maxBytes, budget: budget);
       final status = response.status;
       if (status >= 300 && status < 400 && status != 304) {
         final location = response.headers['location'];
@@ -237,7 +279,7 @@ final class Fetcher {
         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
         uri = checkUrl('$next');
         if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
-        if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+        if (automated && !await _robotsAllow(uri, budget)) throw FetchError('robots_disallowed', uri.host);
         continue;
       }
       if (status == 304 && cached != null) {
@@ -247,7 +289,7 @@ final class Fetcher {
         if (cachedFinal == null) throw FetchError('bad_url', cached.finalUrl);
         if (cachedFinal.host != uri.host) {
           if (allow != null && !allow(cachedFinal)) throw FetchError('redirect_refused', cachedFinal.host);
-          if (automated && !await _robotsAllow(cachedFinal)) throw FetchError('robots_disallowed', cachedFinal.host);
+          if (automated && !await _robotsAllow(cachedFinal, budget)) throw FetchError('robots_disallowed', cachedFinal.host);
         }
         return FetchResult(url: Uri.parse(cached.finalUrl), status: 200, body: cached.body, contentType: cached.contentType, fromCache: true);
       }
@@ -273,26 +315,52 @@ final class Fetcher {
   }
 
   /// One request through the host's queue: resolved, checked, and spaced [gap] from the last.
-  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body}) {
+  /// With a [budget]: no request starts after it is over, waiting (the queue, the pause) ends
+  /// with it, and a running request is ended (`aborted`).
+  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body, FetchBudget? budget}) {
     final host = uri.host.toLowerCase();
     final before = _hostQueue[host] ?? Future.value();
     final done = Completer<void>();
     _hostQueue[host] = done.future;
+    void check() {
+      if (budget != null && budget.isOver) throw FetchError('aborted', budget.cancelled ? 'cancelled' : 'time');
+    }
+
+    Future<void> wait(Future<void> f) => budget == null ? f : Future.any([f, budget.over]);
     return () async {
-      await before;
       try {
+        await wait(before);
+        check();
         final last = _hostDone[host];
         if (last != null) {
-          final wait = gap - _clock().difference(last);
-          if (wait > Duration.zero) await _sleep(wait);
+          final pause = gap - _clock().difference(last);
+          if (pause > Duration.zero) {
+            if (budget != null && pause >= budget.left) {
+              await wait(budget.over);
+              check();
+            }
+            await wait(_sleep(pause));
+            check();
+          }
         }
         final address = await _publicAddress(host);
+        check();
+        final t = budget == null || budget.left > timeout ? timeout : budget.left;
         try {
           final sent = body == null
-              ? transport.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout)
-              : transport.post(uri, address, headers, body, maxBytes: maxBytes, timeout: timeout);
-          return await sent.timeout(timeout + const Duration(seconds: 2));
+              ? transport.get(uri, address, headers, maxBytes: maxBytes, timeout: t, abort: budget?.over)
+              : transport.post(uri, address, headers, body, maxBytes: maxBytes, timeout: t, abort: budget?.over);
+          final bounded = sent.timeout(t + const Duration(seconds: 2));
+          if (budget == null) return await bounded;
+          // the budget ends a request the transport hasn't ended itself
+          final r = await Future.any<TransportResponse?>([bounded, budget.over.then((_) => null)]);
+          if (r == null) {
+            unawaited(bounded.then((_) {}, onError: (_) {}));
+            check();
+          }
+          return r!;
         } on TimeoutException {
+          check();
           throw FetchError('timeout', host);
         } on FetchError {
           rethrow;
@@ -300,8 +368,10 @@ final class Fetcher {
           // its own code: a certificate that isn't valid is evidence about a shop (trust.dart)
           throw FetchError('tls', 'TLS: ${e.message}');
         } on SocketException catch (e) {
+          check();
           throw FetchError('network', e.message);
         } on HttpException catch (e) {
+          check();
           throw FetchError('network', e.message);
         }
       } finally {
@@ -332,18 +402,18 @@ final class Fetcher {
   }
 
   /// robots.txt of [uri]'s host (cached 24 h; an unreachable one 1 h) allows its path.
-  Future<bool> _robotsAllow(Uri uri) async {
-    final rules = await robotsFor(uri.host.toLowerCase());
+  Future<bool> _robotsAllow(Uri uri, [FetchBudget? budget]) async {
+    final rules = await robotsFor(uri.host.toLowerCase(), budget: budget);
     final path = '${uri.path.isEmpty ? '/' : uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
     return rules.allows(path);
   }
 
-  Future<RobotsRules> robotsFor(String host) async {
+  Future<RobotsRules> robotsFor(String host, {FetchBudget? budget}) async {
     final now = _clock();
     var entry = cache.robots(host);
     final fresh = entry != null && now.difference(entry.fetchedAt) < (entry.status >= 500 || entry.status == 0 ? const Duration(hours: 1) : robotsTtl);
     if (!fresh) {
-      entry = await _fetchRobots(host);
+      entry = await _fetchRobots(host, budget);
       cache.putRobots(host, entry);
     }
     if (entry.status >= 200 && entry.status < 300) return RobotsRules.parse(entry.body);
@@ -351,15 +421,16 @@ final class Fetcher {
     return RobotsRules.disallowEverything();
   }
 
-  Future<CachedRobots> _fetchRobots(String host) async {
+  Future<CachedRobots> _fetchRobots(String host, [FetchBudget? budget]) async {
     try {
-      final r = await fetch('https://$host/robots.txt', automated: false, maxBytes: maxRobotsBytes, accept: 'text/plain,*/*;q=0.5', useCache: false);
+      final r = await fetch('https://$host/robots.txt', automated: false, maxBytes: maxRobotsBytes, accept: 'text/plain,*/*;q=0.5', useCache: false, budget: budget);
       return CachedRobots(status: r.status, body: r.text, fetchedAt: _clock());
     } on FetchError catch (e) {
       final status = e.status;
       if (status != null && status >= 400 && status < 500) return CachedRobots(status: status, body: '', fetchedAt: _clock());
       // a certificate that isn't valid is not "robots.txt unreachable": the caller sees it
-      if (e.code == 'private_address' || e.code == 'not_https' || e.code == 'bad_url' || e.code == 'tls') rethrow;
+      // nor is a budget that ended (it says nothing about the shop): never cached
+      if (e.code == 'private_address' || e.code == 'not_https' || e.code == 'bad_url' || e.code == 'tls' || e.code == 'aborted') rethrow;
       return CachedRobots(status: status ?? 0, body: '', fetchedAt: _clock());
     }
   }
@@ -369,14 +440,14 @@ final class Fetcher {
 /// address with TLS (and certificate check) for the URL's host name.
 final class IoTransport implements HttpTransport {
   @override
-  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) =>
-      _send('GET', uri, address, headers, null, maxBytes: maxBytes, timeout: timeout);
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout, Future<void>? abort}) =>
+      _send('GET', uri, address, headers, null, maxBytes: maxBytes, timeout: timeout, abort: abort);
 
   @override
-  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout}) =>
-      _send('POST', uri, address, headers, body, maxBytes: maxBytes, timeout: timeout);
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout, Future<void>? abort}) =>
+      _send('POST', uri, address, headers, body, maxBytes: maxBytes, timeout: timeout, abort: abort);
 
-  Future<TransportResponse> _send(String method, Uri uri, InternetAddress address, Map<String, String> headers, List<int>? body, {required int maxBytes, required Duration timeout}) async {
+  Future<TransportResponse> _send(String method, Uri uri, InternetAddress address, Map<String, String> headers, List<int>? body, {required int maxBytes, required Duration timeout, Future<void>? abort}) async {
     final client = HttpClient()
       ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = timeout
@@ -388,6 +459,8 @@ final class IoTransport implements HttpTransport {
         final secure = task.socket.then((s) => SecureSocket.secure(s, host: url.host));
         return ConnectionTask.fromSocket(secure, task.cancel);
       };
+    // the caller gave up: the connection is closed at once (no request left running)
+    unawaited(abort?.then((_) => client.close(force: true)));
     try {
       final request = await client.openUrl(method, uri).timeout(timeout);
       request.followRedirects = false;

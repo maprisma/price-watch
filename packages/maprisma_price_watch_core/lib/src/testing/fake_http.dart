@@ -22,7 +22,7 @@ final class FakeTransport implements HttpTransport {
   final requests = <(Uri, InternetAddress, Map<String, String>)>[];
 
   @override
-  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) async {
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout, Future<void>? abort}) async {
     requests.add((uri, address, headers));
     var a = answers['$uri'] ?? (uri.path == '/robots.txt' ? Canned(404) : Canned(404));
     if (a is Canned Function(Map<String, String>)) a = a(headers);
@@ -35,7 +35,7 @@ final class FakeTransport implements HttpTransport {
   final posts = <(Uri, String)>[];
 
   @override
-  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout}) async {
+  Future<TransportResponse> post(Uri uri, InternetAddress address, Map<String, String> headers, List<int> body, {required int maxBytes, required Duration timeout, Future<void>? abort}) async {
     requests.add((uri, address, headers));
     posts.add((uri, utf8.decode(body)));
     var a = answers['POST $uri'] ?? Canned(404);

@@ -95,12 +95,33 @@ class _WatchDialogState extends State<WatchDialog> {
   ShopFindResult? found;
   bool finding = false;
 
+  /// What the running or last Find shops searched for ([_findKey]); a change of the product,
+  /// area or vendor list stops it and drops its results ([_findGen] tells a stale answer).
+  String? _searchedKey;
+  int _findGen = 0;
+
+  String _findKey() => [title.text.trim(), gtin.text.trim(), modelName.text.trim(), variant.text.trim(), draft.condition, draft.areaId, draft.vendorListId].join('\u0000');
+
+  void _identityChanged() {
+    if (_searchedKey == null || _searchedKey == _findKey()) return;
+    _searchedKey = null;
+    _findGen++;
+    if (finding) model.services.finder?.cancel();
+    setState(() {
+      found = null;
+      finding = false;
+    });
+  }
+
   PriceModel get model => widget.model;
   bool get isNew => widget.watch == null;
 
   @override
   void initState() {
     super.initState();
+    for (final c in [title, gtin, modelName, variant]) {
+      c.addListener(_identityChanged);
+    }
     if (widget.watch != null) {
       draft = widget.watch!;
     } else if (widget.initial != null) {
@@ -124,6 +145,8 @@ class _WatchDialogState extends State<WatchDialog> {
     }
     final g = gtin.text.replaceAll(RegExp(r'[\s-]'), '');
     final w = draft.copyWith(id: widget.watch?.id ?? 0, title: title.text.trim(), seedUrls: _urls, gtin: RegExp(r'^\d{8,14}$').hasMatch(g) ? g : '', model: modelName.text.trim(), variant: variant.text.trim());
+    final gen = ++_findGen;
+    _searchedKey = _findKey();
     setState(() {
       finding = true;
       error = null;
@@ -131,17 +154,20 @@ class _WatchDialogState extends State<WatchDialog> {
     });
     try {
       final r = await f.find(w);
-      if (!mounted) return;
+      // the product, area or vendor list changed meanwhile: these pages are not for it
+      if (!mounted || gen != _findGen || _searchedKey != _findKey()) return;
       setState(() {
         found = r;
+        // one page per shop, none for a shop already in the field
+        final add = pagesToAdd(r.confirmed, existing: _urls);
         for (final p in r.confirmed) {
-          if (_addUrl(p.url)) p.added = true;
+          if (add.contains(p.url) && _addUrl(p.url)) p.added = true;
         }
       });
     } on StateError {
       // another Find shops runs
     } finally {
-      if (mounted) setState(() => finding = false);
+      if (mounted && gen == _findGen) setState(() => finding = false);
     }
   }
 
@@ -255,6 +281,7 @@ class _WatchDialogState extends State<WatchDialog> {
                   draft = set.applyTo(draft);
                   generation++;
                 });
+                _identityChanged();
               },
             ),
           ],
@@ -331,7 +358,10 @@ class _WatchDialogState extends State<WatchDialog> {
               title: tr('Condition'),
               value: draft.condition,
               choices: [for (final c in conditionIds) (c, conditionName(c))],
-              onChanged: (v) => setState(() => draft = draft.copyWith(condition: v)),
+              onChanged: (v) {
+                setState(() => draft = draft.copyWith(condition: v));
+                _identityChanged();
+              },
             ),
           ],
         ),
@@ -341,10 +371,13 @@ class _WatchDialogState extends State<WatchDialog> {
           dates: true,
           generation: generation,
           onValid: (ok) => setState(() => dropValid = ok),
-          onChanged: (w) => setState(() {
-            if (w.dropRule != draft.dropRule) dropValid = true;
-            draft = w;
-          }),
+          onChanged: (w) {
+            setState(() {
+              if (w.dropRule != draft.dropRule) dropValid = true;
+              draft = w;
+            });
+            _identityChanged();
+          },
         ),
       ],
     );

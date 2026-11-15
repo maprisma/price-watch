@@ -543,8 +543,11 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
               for (final v in store.vendorsForDomain(domain)) {'id': v.id, 'list_id': v.listId, 'name': v.name, 'search_url': v.searchUrl, 'search_source': v.searchSource, 'search_checked_at': v.searchCheckedAt?.toUtc().toIso8601String()},
             ],
           };
+          if (a.has('set') && a.has('detect')) throw UsageError('vendors search-url: --detect or --set, not both');
           if (a.has('set')) {
-            final t = a.one('set') == 'on' ? '' : a.one('set')!.trim();
+            // a missing value is no template ('' clears one explicitly)
+            if (a.one('set') == 'on') throw UsageError("vendors search-url <domain> --set <template>|''");
+            final t = a.one('set')!.trim();
             if (t.isNotEmpty && cleanSearchTemplate(t, domain: domain) == null) throw StoreError('invalid', 'not a search address for $domain (https, {q} once): $t');
             if (vendors.isEmpty) throw StoreError('not_found', 'no vendor list has $domain');
             for (final v in vendors) {
