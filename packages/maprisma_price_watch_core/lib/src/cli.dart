@@ -1,0 +1,291 @@
+/// `maprisma-price-watch-core`: the core from the command line, JSON on stdout.
+///
+/// ```text
+///   watches list | add [flags] | edit <id> [flags] | remove <id>
+///   preview <url>
+///   check <watch-id>
+///   areas list | add --name N --countries DE,AT --currency EUR | edit <id> [same] | remove <id>
+///   vendors list | add-list --name N [--mode prefer|only] | edit-list <id> [--name] [--mode]
+///           | remove-list <id> | add <list-id> --name N --domain d [--domain d2] [--note T] [--link-only]
+///           | edit <vendor-id> [same] | remove <vendor-id> | move <vendor-id> <position>
+///   params list | add --name N [watch parameter flags] [--default] | edit <id> [...] | remove <id> | default <id>
+///
+/// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
+/// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
+/// --max-delivery N|any, --payment <id> (repeatable), --unknown flag|exclude|accept, --sellers N,
+/// --vendor-list <id>|none, --drop any|below:<amount>|percent:<N>, --notify on|off, --paused on|off,
+/// --params <set-id> (start from a parameter set), --json '<object>'.
+/// ```
+///
+/// Success: {"ok": true, ...}, exit 0. Failure: {"ok": false, "error": code, "message": …}, exit 1
+/// (2 for a usage error).
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'fetcher.dart';
+import 'money.dart';
+import 'models.dart';
+import 'paths.dart';
+import 'service.dart';
+import 'settings.dart';
+import 'store.dart';
+
+final class UsageError implements Exception {
+  UsageError(this.message);
+  final String message;
+}
+
+/// Flags: `--name value` (repeatable ones collected), `--flag` alone = 'on'.
+final class Args {
+  Args(List<String> argv) {
+    for (var i = 0; i < argv.length; i++) {
+      final a = argv[i];
+      if (a.startsWith('--')) {
+        final eq = a.indexOf('=');
+        String key, value;
+        if (eq > 0) {
+          key = a.substring(2, eq);
+          value = a.substring(eq + 1);
+        } else {
+          key = a.substring(2);
+          final takesNone = const {'link-only', 'default'}.contains(key);
+          if (!takesNone && i + 1 < argv.length && !argv[i + 1].startsWith('--')) {
+            value = argv[++i];
+          } else {
+            value = 'on';
+          }
+        }
+        (flags[key] ??= []).add(value);
+      } else {
+        words.add(a);
+      }
+    }
+  }
+  final words = <String>[];
+  final flags = <String, List<String>>{};
+  String? one(String k) => flags[k]?.last;
+  List<String> all(String k) => flags[k] ?? const [];
+  bool has(String k) => flags.containsKey(k);
+}
+
+int intArg(String? v, String name) {
+  final n = int.tryParse(v ?? '');
+  if (n == null) throw UsageError('$name must be a number');
+  return n;
+}
+
+bool onOff(String v, String name) => switch (v) {
+  'on' || 'true' || 'yes' => true,
+  'off' || 'false' || 'no' => false,
+  _ => throw UsageError('$name is on or off'),
+};
+
+/// "1h", "6h", "1d", "7d" or minutes.
+int parseInterval(String v) {
+  final m = RegExp(r'^(\d+)\s*([mhdw]?)$').firstMatch(v.trim().toLowerCase());
+  if (m == null) throw UsageError('interval: 1h, 6h, 1d, … or minutes');
+  final n = int.parse(m[1]!);
+  return switch (m[2]) { 'h' => n * 60, 'd' => n * 1440, 'w' => n * 10080, _ => n };
+}
+
+/// The watch JSON keys the flags set ([currency]: the area's, for `--drop below:<amount>`).
+Map<String, Object?> watchFlags(Args a, {required String currency}) {
+  final j = <String, Object?>{};
+  if (a.has('json')) {
+    final v = jsonDecode(a.one('json')!);
+    if (v is! Map) throw UsageError('--json takes an object');
+    j.addAll(Map<String, Object?>.from(v));
+  }
+  if (a.has('title')) j['title'] = a.one('title');
+  if (a.has('url')) j['seed_urls'] = a.all('url');
+  for (final k in ['gtin', 'model', 'variant', 'condition']) {
+    if (a.has(k)) j[k] = a.one(k);
+  }
+  if (a.has('area')) j['area_id'] = intArg(a.one('area'), '--area');
+  if (a.has('days')) {
+    j['period_days'] = intArg(a.one('days'), '--days');
+    j['period_to'] = null;
+  }
+  if (a.has('from')) j['period_from'] = a.one('from');
+  if (a.has('to')) j['period_to'] = a.one('to');
+  if (a.has('interval')) j['interval_minutes'] = parseInterval(a.one('interval')!);
+  if (a.has('max-delivery')) j['max_delivery_days'] = a.one('max-delivery') == 'any' ? null : intArg(a.one('max-delivery'), '--max-delivery');
+  if (a.has('payment')) j['payment_methods'] = [for (final p in a.all('payment')) ...p.split(',')].where((p) => p.isNotEmpty && p != 'any').toList();
+  if (a.has('unknown')) j['unknown_handling'] = a.one('unknown');
+  if (a.has('sellers')) j['seller_limit'] = intArg(a.one('sellers'), '--sellers');
+  if (a.has('vendor-list')) j['vendor_list_id'] = a.one('vendor-list') == 'none' ? null : intArg(a.one('vendor-list'), '--vendor-list');
+  if (a.has('drop')) j['drop_rule'] = parseDrop(a.one('drop')!, currency);
+  if (a.has('notify')) j['notify'] = onOff(a.one('notify')!, '--notify');
+  if (a.has('paused')) j['paused'] = onOff(a.one('paused')!, '--paused');
+  return j;
+}
+
+Map<String, Object?> parseDrop(String v, String currency) {
+  if (v == 'any') return const {'kind': 'any'};
+  final below = RegExp(r'^below:(.+)$').firstMatch(v);
+  if (below != null) {
+    final minor = parseAmount(below[1], currencyExponent(currency), strict: false);
+    if (minor == null || minor <= 0) throw UsageError('--drop below:<amount>');
+    return {'kind': 'below', 'value': minor};
+  }
+  final pct = RegExp(r'^percent:(\d+)$').firstMatch(v);
+  if (pct != null) return {'kind': 'percent', 'value': int.parse(pct[1]!)};
+  throw UsageError('--drop any | below:<amount> | percent:<N>');
+}
+
+Map<String, Object?> _watchOut(PriceStore store, Watch w) => {
+  ...w.toJson(),
+  'next_check': w.nextCheck(DateTime.now())?.toIso8601String(),
+  'period_used': w.periodUsed(DateTime.now()),
+  'best': switch (store.bestPrice(w.id)) {
+    null => null,
+    final b => {'minor': b.minor, 'currency': b.currency, 'previous_minor': b.previousMinor},
+  },
+};
+
+/// Runs one command; returns the exit code. [out] gets one JSON document.
+Future<int> runCli(List<String> argv, {PricePaths? paths, Fetcher? fetcher, IOSink? out}) async {
+  final sink = out ?? stdout;
+  void write(Map<String, Object?> j) => sink.writeln(const JsonEncoder.withIndent('  ').convert(j));
+  final a = Args(argv);
+  if (a.words.isEmpty || a.has('help')) {
+    write({'ok': true, 'usage': 'watches|preview|check|areas|vendors|params; see docs/architecture.md'});
+    return a.words.isEmpty && !a.has('help') ? 2 : 0;
+  }
+  final where = paths ?? PricePaths.fromEnvironment();
+  where.ensure();
+  final store = PriceStore.open(where.database);
+  try {
+    final settings = SettingsStore(where.settingsFile).read();
+    final f = fetcher ?? Fetcher(cache: StoreFetchCache(store), gap: Duration(seconds: settings['politeness_seconds'] as int));
+    final core = PriceWatchCore(store: store, fetcher: f, lockPath: where.runnerLock);
+    final result = await _command(a, store, core);
+    write({'ok': true, ...result});
+    return 0;
+  } on UsageError catch (e) {
+    write({'ok': false, 'error': 'usage', 'message': e.message});
+    return 2;
+  } on StoreError catch (e) {
+    write({'ok': false, 'error': e.code, 'message': e.message});
+    return 1;
+  } on FormatException catch (e) {
+    write({'ok': false, 'error': 'invalid', 'message': e.message});
+    return 1;
+  } on FetchError catch (e) {
+    write({'ok': false, 'error': e.code, 'message': e.message});
+    return 1;
+  } finally {
+    store.close();
+  }
+}
+
+Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore core) async {
+  final w = a.words;
+  String sub() => w.length > 1 ? w[1] : 'list';
+  int id(int at, String what) => w.length > at ? intArg(w[at], what) : throw UsageError('missing $what');
+  switch (w.first) {
+    case 'watches':
+      switch (sub()) {
+        case 'list':
+          return {'watches': [for (final x in store.watches()) _watchOut(store, x)]};
+        case 'add':
+          final set = a.has('params') ? store.paramSet(intArg(a.one('params'), '--params')) : store.defaultParamSet();
+          if (set == null) throw StoreError('not_found', 'parameter set');
+          var base = set.applyTo(Watch(title: '', areaId: set.areaId));
+          final area = store.area(a.has('area') ? intArg(a.one('area'), '--area') : base.areaId);
+          final watch = Watch.fromJson(watchFlags(a, currency: area?.currency ?? 'EUR'), base: base);
+          return {'watch': _watchOut(store, store.addWatch(watch))};
+        case 'edit':
+          final old = store.watch(id(2, 'watch id'));
+          if (old == null) throw StoreError('not_found', 'watch');
+          var base = old;
+          if (a.has('params')) {
+            final set = store.paramSet(intArg(a.one('params'), '--params'));
+            if (set == null) throw StoreError('not_found', 'parameter set');
+            base = set.applyTo(old);
+          }
+          final area = store.area(a.has('area') ? intArg(a.one('area'), '--area') : base.areaId);
+          return {'watch': _watchOut(store, store.updateWatch(Watch.fromJson(watchFlags(a, currency: area?.currency ?? 'EUR'), base: base)))};
+        case 'remove':
+          store.removeWatch(id(2, 'watch id'));
+          return {};
+      }
+    case 'preview':
+      if (w.length < 2) throw UsageError('preview <url>');
+      final p = await core.preview(w[1]);
+      return {'preview': p.toJson()};
+    case 'check':
+      final r = await core.check(id(1, 'watch id'));
+      if (r.status == 'not_found') throw StoreError('not_found', 'watch');
+      if (r.status == 'busy') throw StoreError('busy', 'another check is running');
+      return {'check': r.toJson()};
+    case 'areas':
+      List<String> countries() => [for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+'))) if (c.isNotEmpty) c.toUpperCase()];
+      switch (sub()) {
+        case 'list':
+          return {'areas': [for (final x in store.areas()) x.toJson()]};
+        case 'add':
+          return {'area': store.addArea(Area(name: a.one('name') ?? '', countries: countries(), currency: (a.one('currency') ?? '').toUpperCase())).toJson()};
+        case 'edit':
+          final old = store.area(id(2, 'area id'));
+          if (old == null) throw StoreError('not_found', 'area');
+          return {
+            'area': store.updateArea(old.copyWith(name: a.one('name'), countries: a.has('countries') ? countries() : null, currency: a.one('currency')?.toUpperCase())).toJson(),
+          };
+        case 'remove':
+          store.removeArea(id(2, 'area id'));
+          return {};
+      }
+    case 'vendors':
+      switch (sub()) {
+        case 'list':
+          return {'vendor_lists': [for (final l in store.vendorLists()) l.toJson()]};
+        case 'add-list':
+          return {'vendor_list': store.addVendorList(a.one('name') ?? '', mode: a.one('mode') ?? 'prefer').toJson()};
+        case 'edit-list':
+          return {'vendor_list': store.updateVendorList(id(2, 'list id'), name: a.one('name'), mode: a.one('mode')).toJson()};
+        case 'remove-list':
+          store.removeVendorList(id(2, 'list id'));
+          return {};
+        case 'add':
+          return {
+            'vendor': store.addVendor(id(2, 'list id'), Vendor(name: a.one('name') ?? '', domains: a.all('domain'), note: a.one('note') ?? '', linkOnly: a.has('link-only'))).toJson(),
+          };
+        case 'edit':
+          final vid = id(2, 'vendor id');
+          final old = store.vendorLists().expand((l) => l.vendors).where((v) => v.id == vid).firstOrNull;
+          if (old == null) throw StoreError('not_found', 'vendor');
+          return {
+            'vendor': store.updateVendor(old.copyWith(name: a.one('name'), domains: a.has('domain') ? a.all('domain') : null, note: a.one('note'), linkOnly: a.has('link-only') ? true : (a.has('no-link-only') ? false : null))).toJson(),
+          };
+        case 'remove':
+          store.removeVendor(id(2, 'vendor id'));
+          return {};
+        case 'move':
+          store.moveVendor(id(2, 'vendor id'), id(3, 'position'));
+          return {};
+      }
+    case 'params':
+      switch (sub()) {
+        case 'list':
+          return {'param_sets': [for (final s in store.paramSets()) s.toJson()]};
+        case 'add' || 'edit':
+          final editing = sub() == 'edit';
+          final old = editing ? store.paramSet(id(2, 'set id')) : store.defaultParamSet();
+          if (old == null) throw StoreError('not_found', 'parameter set');
+          final area = store.area(a.has('area') ? intArg(a.one('area'), '--area') : old.areaId);
+          final w = Watch.fromJson(watchFlags(a, currency: area?.currency ?? 'EUR'), base: old.applyTo(Watch(title: old.name, areaId: old.areaId)));
+          final set = ParamSet.fromWatch(w, id: editing ? old.id : 0, name: a.one('name') ?? (editing ? old.name : ''), isDefault: a.has('default') || (editing && old.isDefault));
+          return {'param_set': (editing ? store.updateParamSet(set) : store.addParamSet(set)).toJson()};
+        case 'remove':
+          store.removeParamSet(id(2, 'set id'));
+          return {};
+        case 'default':
+          store.setDefaultParamSet(id(2, 'set id'));
+          return {};
+      }
+  }
+  throw UsageError('unknown command: ${w.join(' ')}');
+}

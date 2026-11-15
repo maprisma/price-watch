@@ -1,0 +1,76 @@
+/// Maprisma Price Watch's own settings (`~/.config/maprisma-price-watch/settings.json`): written
+/// atomically, unknown keys kept, broken values fall back to their defaults. The watch defaults are
+/// named parameter sets in the database (Default parameters), not settings.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// The intervals a watch can have, in minutes (1 h, 3 h, 6 h, 12 h, daily, weekly).
+const intervalChoices = <int>[60, 180, 360, 720, 1440, 10080];
+
+/// The width the watch column may have (dragging the divider).
+const minWatchColumn = 260, maxWatchColumn = 900, defaultWatchColumn = 380;
+
+const settingDefaults = <String, Object?>{
+  'language': 'auto',
+  'corners': 'desktop',
+  'screenshot_key': true,
+  'sidebar_collapsed': false,
+  'watch_column_width': defaultWatchColumn,
+  'politeness_seconds': 5,
+  'background_checks': false,
+};
+
+final class SettingsStore {
+  SettingsStore(this.file);
+  final String file;
+
+  /// All settings, defaults filled in for missing or broken values.
+  Map<String, dynamic> read() {
+    final raw = _raw();
+    final out = <String, dynamic>{...raw};
+    settingDefaults.forEach((key, fallback) {
+      final v = raw[key];
+      out[key] = valid(key, v) ? v : fallback;
+    });
+    if (out['corners'] == 'windows') out['corners'] = 'desktop';
+    return out;
+  }
+
+  static bool valid(String key, Object? v) => switch (key) {
+    'language' => v is String && const {'auto', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'}.contains(v),
+    'corners' => v is String && const {'desktop', 'windows', 'slight', 'rounded', 'square'}.contains(v),
+    'screenshot_key' || 'sidebar_collapsed' || 'background_checks' => v is bool,
+    'watch_column_width' => v is int && v >= minWatchColumn && v <= maxWatchColumn,
+    'politeness_seconds' => v is int && v >= 2 && v <= 60,
+    'window_size' => v is List && v.length == 2 && v.every((x) => x is int && x > 0 && x <= 20000),
+    // Hyprland: the window's place [x, y] (layout pixels, may be negative), saved when it moved.
+    'window_position' => v is List && v.length == 2 && v.every((x) => x is int && x.abs() <= 100000),
+    _ => true,
+  };
+
+  Map<String, dynamic> _raw() {
+    try {
+      final f = File(file);
+      if (!f.existsSync() || f.lengthSync() > 256 * 1024) return {};
+      final v = jsonDecode(f.readAsStringSync());
+      return v is Map ? Map<String, dynamic>.from(v) : {};
+    } on Object {
+      return {};
+    }
+  }
+
+  /// Sets [key] (refusing a value that is not valid for it) and writes the file.
+  void set(String key, Object? value) {
+    if (!valid(key, value)) throw ArgumentError.value(value, key);
+    final next = {..._raw(), key: value};
+    final dir = Directory(p.dirname(file));
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final tmp = File('$file.tmp.$pid');
+    tmp.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(next)}\n', flush: true);
+    tmp.renameSync(file);
+  }
+}

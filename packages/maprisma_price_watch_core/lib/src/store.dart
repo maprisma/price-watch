@@ -1,0 +1,751 @@
+/// The SQLite store (`~/.local/state/maprisma-price-watch/watch.db`, system libsqlite3 through
+/// FFI): schema migrations by `PRAGMA user_version`, WAL, a busy timeout so the window and a
+/// background run (step 2) can share the file, and every multi-row write in one transaction.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
+
+import 'models.dart';
+
+/// Each step brings the schema from version i to i + 1; never edit a released one.
+const _migrations = <String>[
+  // 1: everything of step 1; runs/alert_events are filled from step 2 on.
+  '''
+  CREATE TABLE areas (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    countries TEXT NOT NULL DEFAULT '[]',
+    currency TEXT NOT NULL,
+    builtin INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE vendor_lists (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'prefer' CHECK (mode IN ('prefer', 'only')),
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE vendors (
+    id INTEGER PRIMARY KEY,
+    list_id INTEGER NOT NULL REFERENCES vendor_lists(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    domains TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    link_only INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX vendors_list ON vendors(list_id, position);
+  CREATE TABLE watches (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    gtin TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',
+    condition TEXT NOT NULL DEFAULT 'new',
+    seed_urls TEXT NOT NULL DEFAULT '[]',
+    area_id INTEGER NOT NULL REFERENCES areas(id),
+    period_from TEXT,
+    period_to TEXT,
+    period_days INTEGER NOT NULL DEFAULT 30,
+    interval_minutes INTEGER NOT NULL DEFAULT 1440,
+    max_delivery_days INTEGER,
+    payment_methods TEXT NOT NULL DEFAULT '[]',
+    unknown_handling TEXT NOT NULL DEFAULT 'flag',
+    seller_limit INTEGER NOT NULL DEFAULT 10,
+    vendor_list_id INTEGER REFERENCES vendor_lists(id) ON DELETE SET NULL,
+    drop_rule TEXT NOT NULL DEFAULT '{"kind":"any"}',
+    notify INTEGER NOT NULL DEFAULT 1,
+    paused INTEGER NOT NULL DEFAULT 0,
+    snoozed_until TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_check_at TEXT,
+    last_check_status TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE offers (
+    id INTEGER PRIMARY KEY,
+    watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    shop_name TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    image TEXT NOT NULL DEFAULT '',
+    price_minor INTEGER,
+    currency TEXT,
+    shipping_minor INTEGER,
+    delivery_min_days INTEGER,
+    delivery_max_days INTEGER,
+    availability TEXT,
+    payment_methods TEXT,
+    seller TEXT NOT NULL DEFAULT '',
+    gtin TEXT NOT NULL DEFAULT '',
+    mpn TEXT NOT NULL DEFAULT '',
+    sku TEXT NOT NULL DEFAULT '',
+    brand TEXT NOT NULL DEFAULT '',
+    aggregate INTEGER NOT NULL DEFAULT 0,
+    compared_minor INTEGER,
+    compared_currency TEXT,
+    fx_date TEXT,
+    last_checked_at TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    error TEXT NOT NULL DEFAULT '',
+    link_only INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (watch_id, url)
+  );
+  CREATE TABLE runs (
+    id INTEGER PRIMARY KEY,
+    watch_id INTEGER REFERENCES watches(id) ON DELETE CASCADE,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL DEFAULT 'running',
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE samples (
+    id INTEGER PRIMARY KEY,
+    offer_id INTEGER NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
+    watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+    run_id INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+    at TEXT NOT NULL,
+    price_minor INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    shipping_minor INTEGER,
+    compared_minor INTEGER,
+    compared_currency TEXT,
+    fx_rate REAL,
+    fx_date TEXT,
+    availability TEXT,
+    eligible INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE INDEX samples_watch ON samples(watch_id, at);
+  CREATE INDEX samples_offer ON samples(offer_id, at);
+  CREATE TABLE alert_events (
+    id INTEGER PRIMARY KEY,
+    watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+    run_id INTEGER REFERENCES runs(id) ON DELETE SET NULL,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    old_minor INTEGER,
+    new_minor INTEGER,
+    currency TEXT,
+    seen INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE fx_rates (
+    date TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    rate REAL NOT NULL,
+    PRIMARY KEY (date, currency)
+  );
+  CREATE TABLE http_cache (
+    url TEXT PRIMARY KEY,
+    etag TEXT,
+    last_modified TEXT,
+    content_type TEXT,
+    final_url TEXT,
+    body BLOB NOT NULL,
+    fetched_at TEXT NOT NULL
+  );
+  CREATE TABLE robots (
+    host TEXT PRIMARY KEY,
+    fetched_at TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    body TEXT NOT NULL DEFAULT ''
+  );
+  CREATE TABLE param_sets (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    params TEXT NOT NULL DEFAULT '{}',
+    position INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  ''',
+];
+
+/// The newest schema this build knows.
+int get schemaVersion => _migrations.length;
+
+/// A store problem the CLI and the window can name: not_found, newer_schema, invalid.
+final class StoreError implements Exception {
+  StoreError(this.code, [this.message = '']);
+  final String code, message;
+  @override
+  String toString() => 'StoreError($code${message.isEmpty ? '' : ': $message'})';
+}
+
+final class PriceStore {
+  PriceStore._(this.db);
+
+  final Database db;
+
+  /// Opens (or creates, 0600 in a 0700 folder) the database at [path] and migrates it.
+  static PriceStore open(String path) {
+    final dir = Directory(p.dirname(path));
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+      Process.runSync('chmod', ['700', dir.path]);
+    }
+    final fresh = !File(path).existsSync();
+    final db = sqlite3.open(path);
+    if (fresh) Process.runSync('chmod', ['600', path]);
+    return PriceStore._(db).._prepare(wal: true);
+  }
+
+  /// An in-memory store (tests).
+  static PriceStore memory() => PriceStore._(sqlite3.openInMemory()).._prepare(wal: false);
+
+  void _prepare({required bool wal}) {
+    db.execute('PRAGMA busy_timeout = 5000');
+    db.execute('PRAGMA foreign_keys = ON');
+    if (wal) db.execute('PRAGMA journal_mode = WAL');
+    migrate();
+  }
+
+  /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
+  /// database made by a newer build (it would not know its tables).
+  void migrate() {
+    final current = db.userVersion;
+    if (current > _migrations.length) throw StoreError('newer_schema', 'database version $current, this build knows ${_migrations.length}');
+    for (var v = current; v < _migrations.length; v++) {
+      transaction(() {
+        db.execute(_migrations[v]);
+        if (v == 0) _seed();
+        db.userVersion = v + 1;
+      });
+    }
+  }
+
+  void _seed() {
+    for (var i = 0; i < defaultAreas.length; i++) {
+      final a = defaultAreas[i];
+      db.execute('INSERT INTO areas (name, countries, currency, builtin, position) VALUES (?, ?, ?, 1, ?)', [a.name, jsonEncode(a.countries), a.currency, i]);
+    }
+    db.execute('INSERT INTO param_sets (name, is_default, params, position) VALUES (?, 1, ?, 0)', ['Standard', jsonEncode(ParamSet.standard.toJson()['params'])]);
+  }
+
+  /// Runs [body] in one IMMEDIATE transaction (rolled back when it throws). Nested calls join
+  /// the outer one.
+  T transaction<T>(T Function() body) {
+    if (!db.autocommit) return body();
+    db.execute('BEGIN IMMEDIATE');
+    try {
+      final result = body();
+      db.execute('COMMIT');
+      return result;
+    } on Object {
+      if (!db.autocommit) db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  void close() => db.dispose();
+
+  // --- meta -------------------------------------------------------------------------------
+
+  String? meta(String key) {
+    final r = db.select('SELECT value FROM meta WHERE key = ?', [key]);
+    return r.isEmpty ? null : r.first['value'] as String;
+  }
+
+  void setMeta(String key, String value) => db.execute('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
+
+  // --- areas ------------------------------------------------------------------------------
+
+  List<Area> areas() => [for (final r in db.select('SELECT * FROM areas ORDER BY position, id')) _area(r)];
+
+  Area? area(int id) {
+    final r = db.select('SELECT * FROM areas WHERE id = ?', [id]);
+    return r.isEmpty ? null : _area(r.first);
+  }
+
+  static Area _area(Row r) => Area(
+    id: r['id'] as int,
+    name: r['name'] as String,
+    countries: _strings(r['countries']),
+    currency: r['currency'] as String,
+    builtin: r['builtin'] == 1,
+    position: r['position'] as int,
+  );
+
+  static void _checkArea(Area a) {
+    if (a.name.trim().isEmpty) throw StoreError('invalid', 'an area needs a name');
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(a.currency)) throw StoreError('invalid', 'currency must be an ISO 4217 code');
+    if (a.countries.isEmpty || a.countries.any((c) => !RegExp(r'^[A-Z]{2}$').hasMatch(c))) {
+      throw StoreError('invalid', 'countries must be ISO 3166 alpha-2 codes');
+    }
+  }
+
+  Area addArea(Area a) {
+    _checkArea(a);
+    final next = (db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM areas').first['n'] as int);
+    db.execute('INSERT INTO areas (name, countries, currency, builtin, position) VALUES (?, ?, ?, 0, ?)', [a.name.trim(), jsonEncode(a.countries), a.currency, next]);
+    return area(db.lastInsertRowId)!;
+  }
+
+  Area updateArea(Area a) {
+    _checkArea(a);
+    db.execute('UPDATE areas SET name = ?, countries = ?, currency = ? WHERE id = ?', [a.name.trim(), jsonEncode(a.countries), a.currency, a.id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'area ${a.id}');
+    return area(a.id)!;
+  }
+
+  /// Removes an area no watch uses (in_use otherwise); at least one stays.
+  void removeArea(int id) {
+    transaction(() {
+      if (area(id) == null) throw StoreError('not_found', 'area $id');
+      if ((db.select('SELECT COUNT(*) AS n FROM watches WHERE area_id = ?', [id]).first['n'] as int) > 0) throw StoreError('in_use', 'watches use this area');
+      if ((db.select('SELECT COUNT(*) AS n FROM areas').first['n'] as int) <= 1) throw StoreError('in_use', 'the last area stays');
+      db.execute('DELETE FROM areas WHERE id = ?', [id]);
+    });
+  }
+
+  // --- vendor lists -----------------------------------------------------------------------
+
+  List<VendorList> vendorLists() {
+    final vendors = <int, List<Vendor>>{};
+    for (final r in db.select('SELECT * FROM vendors ORDER BY position, id')) {
+      final v = _vendor(r);
+      (vendors[v.listId] ??= []).add(v);
+    }
+    return [
+      for (final r in db.select('SELECT * FROM vendor_lists ORDER BY position, id'))
+        VendorList(id: r['id'] as int, name: r['name'] as String, mode: r['mode'] as String, position: r['position'] as int, vendors: vendors[r['id']] ?? const []),
+    ];
+  }
+
+  VendorList? vendorList(int id) {
+    for (final l in vendorLists()) {
+      if (l.id == id) return l;
+    }
+    return null;
+  }
+
+  static Vendor _vendor(Row r) => Vendor(
+    id: r['id'] as int,
+    listId: r['list_id'] as int,
+    name: r['name'] as String,
+    domains: _strings(r['domains']),
+    note: r['note'] as String,
+    linkOnly: r['link_only'] == 1,
+    position: r['position'] as int,
+  );
+
+  VendorList addVendorList(String name, {String mode = 'prefer'}) {
+    if (name.trim().isEmpty) throw StoreError('invalid', 'a list needs a name');
+    if (mode != 'prefer' && mode != 'only') throw StoreError('invalid', 'mode is prefer or only');
+    final next = db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM vendor_lists').first['n'] as int;
+    db.execute('INSERT INTO vendor_lists (name, mode, position) VALUES (?, ?, ?)', [name.trim(), mode, next]);
+    return vendorList(db.lastInsertRowId)!;
+  }
+
+  VendorList updateVendorList(int id, {String? name, String? mode}) {
+    if (name != null && name.trim().isEmpty) throw StoreError('invalid', 'a list needs a name');
+    if (mode != null && mode != 'prefer' && mode != 'only') throw StoreError('invalid', 'mode is prefer or only');
+    final old = vendorList(id);
+    if (old == null) throw StoreError('not_found', 'vendor list $id');
+    db.execute('UPDATE vendor_lists SET name = ?, mode = ? WHERE id = ?', [name?.trim() ?? old.name, mode ?? old.mode, id]);
+    return vendorList(id)!;
+  }
+
+  /// Removes a list and its vendors; watches that named it keep going without one.
+  void removeVendorList(int id) {
+    db.execute('DELETE FROM vendor_lists WHERE id = ?', [id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'vendor list $id');
+  }
+
+  static List<String> cleanDomains(List<String> domains) {
+    final out = <String>[];
+    for (var d in domains) {
+      d = d.trim().toLowerCase();
+      d = d.replaceFirst(RegExp(r'^[a-z]+://'), '').split('/').first.replaceFirst(RegExp(r'^www\.'), '');
+      if (d.isEmpty) continue;
+      if (!RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$').hasMatch(d)) throw StoreError('invalid', 'not a domain: $d');
+      if (!out.contains(d)) out.add(d);
+    }
+    return out;
+  }
+
+  Vendor addVendor(int listId, Vendor v) {
+    if (v.name.trim().isEmpty) throw StoreError('invalid', 'a vendor needs a name');
+    final domains = cleanDomains(v.domains);
+    if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
+    return transaction(() {
+      if (vendorList(listId) == null) throw StoreError('not_found', 'vendor list $listId');
+      final next = db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM vendors WHERE list_id = ?', [listId]).first['n'] as int;
+      db.execute('INSERT INTO vendors (list_id, position, name, domains, note, link_only) VALUES (?, ?, ?, ?, ?, ?)', [listId, next, v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0]);
+      return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [db.lastInsertRowId]).first);
+    });
+  }
+
+  Vendor updateVendor(Vendor v) {
+    if (v.name.trim().isEmpty) throw StoreError('invalid', 'a vendor needs a name');
+    final domains = cleanDomains(v.domains);
+    if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
+    db.execute('UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ? WHERE id = ?', [v.name.trim(), jsonEncode(domains), v.note.trim(), v.linkOnly ? 1 : 0, v.id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'vendor ${v.id}');
+    return _vendor(db.select('SELECT * FROM vendors WHERE id = ?', [v.id]).first);
+  }
+
+  void removeVendor(int id) {
+    db.execute('DELETE FROM vendors WHERE id = ?', [id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'vendor $id');
+  }
+
+  /// Puts vendor [id] at [position] (0 = first) in its list; the others keep their order.
+  void moveVendor(int id, int position) {
+    transaction(() {
+      final r = db.select('SELECT list_id FROM vendors WHERE id = ?', [id]);
+      if (r.isEmpty) throw StoreError('not_found', 'vendor $id');
+      final listId = r.first['list_id'] as int;
+      final ids = [for (final row in db.select('SELECT id FROM vendors WHERE list_id = ? ORDER BY position, id', [listId])) row['id'] as int]..remove(id);
+      ids.insert(position.clamp(0, ids.length), id);
+      for (var i = 0; i < ids.length; i++) {
+        db.execute('UPDATE vendors SET position = ? WHERE id = ?', [i, ids[i]]);
+      }
+    });
+  }
+
+  // --- parameter sets (named defaults for new watches) -------------------------------------
+
+  List<ParamSet> paramSets() => [
+    for (final r in db.select('SELECT * FROM param_sets ORDER BY position, id'))
+      ParamSet.fromParams(id: r['id'] as int, name: r['name'] as String, isDefault: r['is_default'] == 1, params: _json(r['params']), position: r['position'] as int),
+  ];
+
+  ParamSet? paramSet(int id) {
+    for (final s in paramSets()) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  /// The set new watches start from (the first one when none is marked).
+  ParamSet defaultParamSet() {
+    final all = paramSets();
+    if (all.isEmpty) return ParamSet.standard;
+    return all.firstWhere((s) => s.isDefault, orElse: () => all.first);
+  }
+
+  void _checkParamSet(ParamSet s) {
+    if (s.name.trim().isEmpty) throw StoreError('invalid', 'a set needs a name');
+    if (area(s.areaId) == null) throw StoreError('invalid', 'no area ${s.areaId}');
+    if (s.vendorListId != null && vendorList(s.vendorListId!) == null) throw StoreError('invalid', 'no vendor list ${s.vendorListId}');
+  }
+
+  ParamSet addParamSet(ParamSet s) {
+    _checkParamSet(s);
+    return transaction(() {
+      final next = db.select('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM param_sets').first['n'] as int;
+      if (s.isDefault) db.execute('UPDATE param_sets SET is_default = 0');
+      db.execute('INSERT INTO param_sets (name, is_default, params, position) VALUES (?, ?, ?, ?)', [s.name.trim(), s.isDefault ? 1 : 0, jsonEncode(s.toJson()['params']), next]);
+      return paramSet(db.lastInsertRowId)!;
+    });
+  }
+
+  ParamSet updateParamSet(ParamSet s) {
+    _checkParamSet(s);
+    return transaction(() {
+      if (s.isDefault) db.execute('UPDATE param_sets SET is_default = 0 WHERE id != ?', [s.id]);
+      db.execute('UPDATE param_sets SET name = ?, is_default = ?, params = ? WHERE id = ?', [s.name.trim(), s.isDefault ? 1 : 0, jsonEncode(s.toJson()['params']), s.id]);
+      if (db.updatedRows == 0) throw StoreError('not_found', 'parameter set ${s.id}');
+      return paramSet(s.id)!;
+    });
+  }
+
+  void setDefaultParamSet(int id) => transaction(() {
+    if (paramSet(id) == null) throw StoreError('not_found', 'parameter set $id');
+    db.execute('UPDATE param_sets SET is_default = (id = ?)', [id]);
+  });
+
+  /// Removes a set; the last one stays, and when the default goes the first left becomes it.
+  void removeParamSet(int id) => transaction(() {
+    if (paramSet(id) == null) throw StoreError('not_found', 'parameter set $id');
+    if (paramSets().length <= 1) throw StoreError('in_use', 'the last set stays');
+    db.execute('DELETE FROM param_sets WHERE id = ?', [id]);
+    if (!paramSets().any((s) => s.isDefault)) db.execute('UPDATE param_sets SET is_default = 1 WHERE id = (SELECT id FROM param_sets ORDER BY position, id LIMIT 1)');
+  });
+
+  // --- watches ----------------------------------------------------------------------------
+
+  List<Watch> watches() => [for (final r in db.select('SELECT * FROM watches ORDER BY id')) _watch(r)];
+
+  Watch? watch(int id) {
+    final r = db.select('SELECT * FROM watches WHERE id = ?', [id]);
+    return r.isEmpty ? null : _watch(r.first);
+  }
+
+  static Watch _watch(Row r) => Watch(
+    id: r['id'] as int,
+    title: r['title'] as String,
+    gtin: r['gtin'] as String,
+    model: r['model'] as String,
+    variant: r['variant'] as String,
+    condition: r['condition'] as String,
+    seedUrls: _strings(r['seed_urls']),
+    areaId: r['area_id'] as int,
+    periodFrom: _date(r['period_from']),
+    periodTo: _date(r['period_to']),
+    periodDays: r['period_days'] as int,
+    intervalMinutes: r['interval_minutes'] as int,
+    maxDeliveryDays: r['max_delivery_days'] as int?,
+    paymentMethods: _strings(r['payment_methods']),
+    unknownHandling: r['unknown_handling'] as String,
+    sellerLimit: r['seller_limit'] as int,
+    vendorListId: r['vendor_list_id'] as int?,
+    dropRule: DropRule.fromJson(_json(r['drop_rule'])),
+    notify: r['notify'] == 1,
+    paused: r['paused'] == 1,
+    snoozedUntil: _date(r['snoozed_until']),
+    createdAt: _date(r['created_at']) ?? DateTime.now(),
+    updatedAt: _date(r['updated_at']) ?? DateTime.now(),
+    lastCheckAt: _date(r['last_check_at']),
+    lastCheckStatus: r['last_check_status'] as String,
+  );
+
+  void _checkWatch(Watch w) {
+    if (w.title.trim().isEmpty) throw StoreError('invalid', 'a watch needs a title');
+    if (area(w.areaId) == null) throw StoreError('invalid', 'no area ${w.areaId}');
+    if (w.vendorListId != null && vendorList(w.vendorListId!) == null) throw StoreError('invalid', 'no vendor list ${w.vendorListId}');
+    if (w.periodFrom != null && w.periodTo != null && w.periodTo!.isBefore(w.periodFrom!)) throw StoreError('invalid', 'the period ends before it starts');
+    for (final u in w.seedUrls) {
+      final uri = Uri.tryParse(u);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) throw StoreError('invalid', 'not an https URL: $u');
+    }
+  }
+
+  List<Object?> _watchValues(Watch w) => [
+    w.title.trim(),
+    w.gtin,
+    w.model,
+    w.variant,
+    w.condition,
+    jsonEncode(w.seedUrls),
+    w.areaId,
+    w.toJson()['period_from'],
+    w.toJson()['period_to'],
+    w.periodDays,
+    w.intervalMinutes,
+    w.maxDeliveryDays,
+    jsonEncode(w.paymentMethods),
+    w.unknownHandling,
+    w.sellerLimit,
+    w.vendorListId,
+    jsonEncode(w.dropRule.toJson()),
+    w.notify ? 1 : 0,
+    w.paused ? 1 : 0,
+    w.snoozedUntil?.toIso8601String(),
+  ];
+
+  static const _watchColumns = 'title, gtin, model, variant, condition, seed_urls, area_id, period_from, period_to, period_days, '
+      'interval_minutes, max_delivery_days, payment_methods, unknown_handling, seller_limit, vendor_list_id, drop_rule, '
+      'notify, paused, snoozed_until';
+
+  Watch addWatch(Watch w, {DateTime? now}) {
+    _checkWatch(w);
+    final at = (now ?? DateTime.now()).toIso8601String();
+    db.execute('INSERT INTO watches ($_watchColumns, created_at, updated_at) VALUES (${List.filled(22, '?').join(', ')})', [..._watchValues(w), at, at]);
+    return watch(db.lastInsertRowId)!;
+  }
+
+  Watch updateWatch(Watch w, {DateTime? now}) {
+    _checkWatch(w);
+    final sets = _watchColumns.split(', ').map((c) => '$c = ?').join(', ');
+    db.execute('UPDATE watches SET $sets, updated_at = ? WHERE id = ?', [..._watchValues(w), (now ?? DateTime.now()).toIso8601String(), w.id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'watch ${w.id}');
+    return watch(w.id)!;
+  }
+
+  /// Removes a watch with its offers, samples, runs and events.
+  void removeWatch(int id) {
+    db.execute('DELETE FROM watches WHERE id = ?', [id]);
+    if (db.updatedRows == 0) throw StoreError('not_found', 'watch $id');
+  }
+
+  void setLastCheck(int watchId, DateTime at, String status) =>
+      db.execute('UPDATE watches SET last_check_at = ?, last_check_status = ? WHERE id = ?', [at.toIso8601String(), status, watchId]);
+
+  // --- offers and samples -----------------------------------------------------------------
+
+  List<Offer> offers(int watchId) => [for (final r in db.select('SELECT * FROM offers WHERE watch_id = ? ORDER BY id', [watchId])) _offer(r)];
+
+  static Offer _offer(Row r) => Offer(
+    id: r['id'] as int,
+    watchId: r['watch_id'] as int,
+    url: r['url'] as String,
+    domain: r['domain'] as String,
+    shopName: r['shop_name'] as String,
+    title: r['title'] as String,
+    image: r['image'] as String,
+    priceMinor: r['price_minor'] as int?,
+    currency: r['currency'] as String?,
+    shippingMinor: r['shipping_minor'] as int?,
+    deliveryMinDays: r['delivery_min_days'] as int?,
+    deliveryMaxDays: r['delivery_max_days'] as int?,
+    availability: r['availability'] as String?,
+    paymentMethods: r['payment_methods'] == null ? null : _strings(r['payment_methods']),
+    seller: r['seller'] as String,
+    gtin: r['gtin'] as String,
+    mpn: r['mpn'] as String,
+    sku: r['sku'] as String,
+    brand: r['brand'] as String,
+    aggregate: r['aggregate'] == 1,
+    comparedMinor: r['compared_minor'] as int?,
+    comparedCurrency: r['compared_currency'] as String?,
+    fxDate: r['fx_date'] as String?,
+    lastCheckedAt: _date(r['last_checked_at']),
+    status: r['status'] as String,
+    error: r['error'] as String,
+    linkOnly: r['link_only'] == 1,
+  );
+
+  /// Writes the offer for (watch, url), new or replacing the last state; returns its id.
+  int upsertOffer(Offer o) {
+    db.execute(
+      '''INSERT INTO offers (watch_id, url, domain, shop_name, title, image, price_minor, currency, shipping_minor,
+           delivery_min_days, delivery_max_days, availability, payment_methods, seller, gtin, mpn, sku, brand, aggregate,
+           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(watch_id, url) DO UPDATE SET domain = excluded.domain, shop_name = excluded.shop_name,
+           title = excluded.title, image = excluded.image, price_minor = excluded.price_minor, currency = excluded.currency,
+           shipping_minor = excluded.shipping_minor, delivery_min_days = excluded.delivery_min_days,
+           delivery_max_days = excluded.delivery_max_days, availability = excluded.availability,
+           payment_methods = excluded.payment_methods, seller = excluded.seller, gtin = excluded.gtin, mpn = excluded.mpn,
+           sku = excluded.sku, brand = excluded.brand, aggregate = excluded.aggregate, compared_minor = excluded.compared_minor,
+           compared_currency = excluded.compared_currency, fx_date = excluded.fx_date,
+           last_checked_at = excluded.last_checked_at, status = excluded.status, error = excluded.error,
+           link_only = excluded.link_only''',
+      [
+        o.watchId, o.url, o.domain, o.shopName, o.title, o.image, o.priceMinor, o.currency, o.shippingMinor,
+        o.deliveryMinDays, o.deliveryMaxDays, o.availability, o.paymentMethods == null ? null : jsonEncode(o.paymentMethods),
+        o.seller, o.gtin, o.mpn, o.sku, o.brand, o.aggregate ? 1 : 0, o.comparedMinor, o.comparedCurrency, o.fxDate,
+        o.lastCheckedAt?.toIso8601String(), o.status, o.error, o.linkOnly ? 1 : 0,
+      ],
+    );
+    return db.select('SELECT id FROM offers WHERE watch_id = ? AND url = ?', [o.watchId, o.url]).first['id'] as int;
+  }
+
+  /// Drops offers of [watchId] whose URL is no longer among its seed URLs.
+  void pruneOffers(int watchId, List<String> keep) {
+    final placeholders = List.filled(keep.length, '?').join(', ');
+    db.execute(keep.isEmpty ? 'DELETE FROM offers WHERE watch_id = ?' : 'DELETE FROM offers WHERE watch_id = ? AND url NOT IN ($placeholders)', [watchId, ...keep]);
+  }
+
+  int addSample(PriceSample s) {
+    db.execute(
+      'INSERT INTO samples (offer_id, watch_id, run_id, at, price_minor, currency, shipping_minor, compared_minor, compared_currency, fx_rate, fx_date, availability, eligible) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [s.offerId, s.watchId, s.runId, s.at.toIso8601String(), s.priceMinor, s.currency, s.shippingMinor, s.comparedMinor, s.comparedCurrency, s.fxRate, s.fxDate, s.availability, s.eligible ? 1 : 0],
+    );
+    return db.lastInsertRowId;
+  }
+
+  List<PriceSample> samples(int watchId, {int limit = 500}) => [
+    for (final r in db.select('SELECT * FROM samples WHERE watch_id = ? ORDER BY at DESC, id DESC LIMIT ?', [watchId, limit]))
+      PriceSample(
+        id: r['id'] as int,
+        offerId: r['offer_id'] as int,
+        watchId: r['watch_id'] as int,
+        runId: r['run_id'] as int?,
+        at: _date(r['at'])!,
+        priceMinor: r['price_minor'] as int,
+        currency: r['currency'] as String,
+        shippingMinor: r['shipping_minor'] as int?,
+        comparedMinor: r['compared_minor'] as int?,
+        comparedCurrency: r['compared_currency'] as String?,
+        fxRate: (r['fx_rate'] as num?)?.toDouble(),
+        fxDate: r['fx_date'] as String?,
+        availability: r['availability'] as String?,
+        eligible: r['eligible'] == 1,
+      ),
+  ];
+
+  /// The lowest eligible compared price of the last two runs that found one (for best price + change).
+  BestPrice? bestPrice(int watchId) {
+    final rows = db.select(
+      '''SELECT run_id, MIN(compared_minor) AS best, compared_currency AS cur, offer_id
+         FROM samples WHERE watch_id = ? AND compared_minor IS NOT NULL AND run_id IS NOT NULL AND eligible = 1
+         GROUP BY run_id ORDER BY run_id DESC LIMIT 2''',
+      [watchId],
+    );
+    if (rows.isEmpty) return null;
+    final now = rows.first;
+    final before = rows.length > 1 && rows[1]['cur'] == now['cur'] ? rows[1]['best'] as int : null;
+    return BestPrice(minor: now['best'] as int, currency: now['cur'] as String, previousMinor: before, offerId: now['offer_id'] as int?);
+  }
+
+  // --- exchange rates, page cache, robots.txt --------------------------------------------
+
+  void putRates(String date, Map<String, double> rates) => transaction(() {
+    for (final e in rates.entries) {
+      db.execute('INSERT OR REPLACE INTO fx_rates (date, currency, rate) VALUES (?, ?, ?)', [date, e.key, e.value]);
+    }
+  });
+
+  /// The newest stored day's rates: (date, rates), or null.
+  (String, Map<String, double>)? latestRates() {
+    final d = db.select('SELECT MAX(date) AS d FROM fx_rates').first['d'] as String?;
+    if (d == null) return null;
+    return (d, {for (final r in db.select('SELECT currency, rate FROM fx_rates WHERE date = ?', [d])) r['currency'] as String: (r['rate'] as num).toDouble()});
+  }
+
+  Row? cachedPageRow(String url) {
+    final r = db.select('SELECT * FROM http_cache WHERE url = ?', [url]);
+    return r.isEmpty ? null : r.first;
+  }
+
+  void putCachedPage(String url, {String? etag, String? lastModified, required String contentType, required String finalUrl, required List<int> body, required DateTime at}) => db.execute(
+    'INSERT OR REPLACE INTO http_cache (url, etag, last_modified, content_type, final_url, body, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [url, etag, lastModified, contentType, finalUrl, body, at.toIso8601String()],
+  );
+
+  Row? robotsRow(String host) {
+    final r = db.select('SELECT * FROM robots WHERE host = ?', [host]);
+    return r.isEmpty ? null : r.first;
+  }
+
+  void putRobots(String host, int status, String body, DateTime at) =>
+      db.execute('INSERT OR REPLACE INTO robots (host, fetched_at, status, body) VALUES (?, ?, ?, ?)', [host, at.toIso8601String(), status, body]);
+
+  // --- runs -------------------------------------------------------------------------------
+
+  int startRun(int? watchId, {String trigger = 'manual', DateTime? at}) {
+    db.execute('INSERT INTO runs (watch_id, started_at, trigger) VALUES (?, ?, ?)', [watchId, (at ?? DateTime.now()).toIso8601String(), trigger]);
+    return db.lastInsertRowId;
+  }
+
+  void finishRun(int id, String status, {String note = '', DateTime? at}) =>
+      db.execute('UPDATE runs SET finished_at = ?, status = ?, note = ? WHERE id = ?', [(at ?? DateTime.now()).toIso8601String(), status, note, id]);
+
+  List<Map<String, Object?>> runs({int? watchId, int limit = 50}) => [
+    for (final r in db.select(
+      watchId == null ? 'SELECT * FROM runs ORDER BY id DESC LIMIT ?' : 'SELECT * FROM runs WHERE watch_id = ? ORDER BY id DESC LIMIT ?',
+      [?watchId, limit],
+    ))
+      {for (final c in r.keys) c: r[c]},
+  ];
+
+  // --- helpers ----------------------------------------------------------------------------
+
+  static List<String> _strings(Object? v) {
+    final j = _json(v);
+    return j is List ? [for (final e in j) if (e is String) e] : const [];
+  }
+
+  static Object? _json(Object? v) {
+    if (v is! String) return null;
+    try {
+      return jsonDecode(v);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v) : null;
+}

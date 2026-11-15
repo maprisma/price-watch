@@ -1,0 +1,371 @@
+/// Fetching shop pages politely and safely: HTTPS only, public addresses only (every resolved
+/// address is checked and the connection goes to a checked one, so DNS can't swap in a private
+/// address afterwards), at most 5 redirects and each to an HTTPS public host, a size cap, timeouts,
+/// an honest User-Agent, robots.txt for automated checks (cached 24 h), one request per host at a
+/// time with a pause between them, and ETag / Last-Modified revalidation.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'robots.dart';
+
+const userAgent = 'MaprismaPriceWatch/0.1 (+desktop)';
+const maxPageBytes = 3 * 1024 * 1024;
+const maxRobotsBytes = 512 * 1024;
+const maxRedirects = 5;
+const robotsTtl = Duration(hours: 24);
+
+/// Why a fetch failed; [code] is stable (the CLI prints it, the window translates it):
+/// bad_url, not_https, bad_port, private_address, dns_failed, too_many_redirects,
+/// redirect_not_https, http_status, robots_disallowed, timeout, network, too_large.
+final class FetchError implements Exception {
+  FetchError(this.code, [this.message = '', this.status]);
+  final String code, message;
+  final int? status;
+  @override
+  String toString() => 'FetchError($code${message.isEmpty ? '' : ': $message'})';
+}
+
+/// What the transport got back: lower-case header names, the body up to the cap.
+final class TransportResponse {
+  TransportResponse(this.status, this.headers, this.body, {this.truncated = false});
+  final int status;
+  final Map<String, String> headers;
+  final Uint8List body;
+  final bool truncated;
+}
+
+/// One HTTP GET without following redirects, connected to [address] (already checked) with
+/// TLS for [uri]'s host. Tests give a fake one.
+abstract interface class HttpTransport {
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout});
+}
+
+typedef Resolver = Future<List<InternetAddress>> Function(String host);
+
+Future<List<InternetAddress>> systemResolver(String host) => InternetAddress.lookup(host);
+
+/// A page as fetched.
+final class FetchResult {
+  FetchResult({required this.url, required this.status, required this.body, this.contentType = '', this.fromCache = false, this.truncated = false});
+
+  /// Where it ended after redirects.
+  final Uri url;
+  final int status;
+  final Uint8List body;
+  final String contentType;
+  final bool fromCache, truncated;
+
+  /// The body as text: the Content-Type's charset, else a `<meta charset>`, else UTF-8.
+  String get text => decodeBody(body, contentType);
+}
+
+String decodeBody(Uint8List body, String contentType) {
+  String? charset = RegExp(r'charset=\s*"?([\w-]+)', caseSensitive: false).firstMatch(contentType)?[1];
+  if (charset == null) {
+    final head = latin1.decode(body.length > 4096 ? body.sublist(0, 4096) : body, allowInvalid: true);
+    charset = RegExp(r'''<meta[^>]+charset\s*=\s*["']?([\w-]+)''', caseSensitive: false).firstMatch(head)?[1];
+  }
+  switch (charset?.toLowerCase()) {
+    case 'iso-8859-1' || 'latin1' || 'windows-1252' || 'cp1252' || 'iso-8859-15':
+      return latin1.decode(body, allowInvalid: true);
+    default:
+      return utf8.decode(body, allowMalformed: true);
+  }
+}
+
+/// Whether [a] is a public unicast address (not loopback, private, link-local, CGNAT, multicast,
+/// documentation, benchmarking, reserved, or IPv6 forms that embed one of those).
+bool isPublicAddress(InternetAddress a) {
+  final b = a.rawAddress;
+  if (b.length == 4) return _publicV4(b);
+  if (b.length != 16) return false;
+  bool zero(int from, int to) {
+    for (var i = from; i < to; i++) {
+      if (b[i] != 0) return false;
+    }
+    return true;
+  }
+
+  if (zero(0, 16)) return false; // ::
+  if (zero(0, 15) && b[15] == 1) return false; // ::1
+  // ::ffff:a.b.c.d (mapped) and ::a.b.c.d (compatible)
+  if (zero(0, 10) && b[10] == 0xff && b[11] == 0xff) return _publicV4(b.sublist(12));
+  if (zero(0, 12)) return false;
+  // 64:ff9b::/96 NAT64 embeds an IPv4 address
+  if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && zero(4, 12)) return _publicV4(b.sublist(12));
+  if ((b[0] & 0xfe) == 0xfc) return false; // fc00::/7 unique local
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return false; // fe80::/10 link-local
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0xc0) return false; // fec0::/10 site-local (old)
+  if (b[0] == 0xff) return false; // multicast
+  if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) return false; // 2001:db8::/32 documentation
+  if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0) return false; // 2001::/32 Teredo
+  if (b[0] == 0x20 && b[1] == 0x02) return _publicV4(b.sublist(2, 6)); // 2002::/16 6to4
+  if (b[0] == 0x01 && zero(1, 8)) return false; // 100::/64 discard
+  return (b[0] & 0xe0) == 0x20; // only global unicast 2000::/3
+}
+
+bool _publicV4(List<int> b) {
+  final x = b[0], y = b[1];
+  if (x == 0 || x == 10 || x == 127) return false;
+  if (x == 100 && (y & 0xc0) == 64) return false; // 100.64/10 CGNAT
+  if (x == 169 && y == 254) return false;
+  if (x == 172 && (y & 0xf0) == 16) return false;
+  if (x == 192 && y == 168) return false;
+  if (x == 192 && y == 0 && (b[2] == 0 || b[2] == 2)) return false; // 192.0.0/24, 192.0.2/24
+  if (x == 192 && y == 88 && b[2] == 99) return false; // 6to4 relay
+  if (x == 198 && (y & 0xfe) == 18) return false; // 198.18/15 benchmarking
+  if (x == 198 && y == 51 && b[2] == 100) return false;
+  if (x == 203 && y == 0 && b[2] == 113) return false;
+  if (x >= 224) return false; // multicast, reserved, broadcast
+  return true;
+}
+
+/// [text] as a URL we may fetch: https, a host, no user info, port 443; throws [FetchError].
+Uri checkUrl(String text) {
+  final uri = Uri.tryParse(text.trim());
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) throw FetchError('bad_url', text);
+  if (uri.scheme.toLowerCase() != 'https') throw FetchError('not_https', text);
+  if (uri.userInfo.isNotEmpty) throw FetchError('bad_url', 'user info in the URL');
+  if (uri.hasPort && uri.port != 443) throw FetchError('bad_port', '${uri.port}');
+  return uri.replace(fragment: '').removeFragment();
+}
+
+/// Cached pages (ETag/Last-Modified) and robots.txt answers. The store keeps them in SQLite;
+/// tests use [MemoryFetchCache].
+abstract interface class FetchCache {
+  CachedPage? page(String url);
+  void putPage(String url, CachedPage page);
+  CachedRobots? robots(String host);
+  void putRobots(String host, CachedRobots robots);
+}
+
+final class CachedPage {
+  CachedPage({this.etag, this.lastModified, required this.contentType, required this.finalUrl, required this.body, required this.fetchedAt});
+  final String? etag, lastModified;
+  final String contentType, finalUrl;
+  final Uint8List body;
+  final DateTime fetchedAt;
+}
+
+final class CachedRobots {
+  CachedRobots({required this.status, required this.body, required this.fetchedAt});
+  final int status;
+  final String body;
+  final DateTime fetchedAt;
+}
+
+final class MemoryFetchCache implements FetchCache {
+  final pages = <String, CachedPage>{};
+  final robotsByHost = <String, CachedRobots>{};
+  @override
+  CachedPage? page(String url) => pages[url];
+  @override
+  void putPage(String url, CachedPage page) => pages[url] = page;
+  @override
+  CachedRobots? robots(String host) => robotsByHost[host];
+  @override
+  void putRobots(String host, CachedRobots robots) => robotsByHost[host] = robots;
+}
+
+final class Fetcher {
+  Fetcher({
+    HttpTransport? transport,
+    Resolver? resolver,
+    FetchCache? cache,
+    this.gap = const Duration(seconds: 5),
+    this.timeout = const Duration(seconds: 20),
+    DateTime Function()? clock,
+    Future<void> Function(Duration)? sleep,
+  }) : transport = transport ?? IoTransport(),
+       resolver = resolver ?? systemResolver,
+       cache = cache ?? MemoryFetchCache(),
+       _clock = clock ?? DateTime.now,
+       _sleep = sleep ?? ((d) => Future<void>.delayed(d));
+
+  final HttpTransport transport;
+  final Resolver resolver;
+  final FetchCache cache;
+
+  /// The pause between two requests to the same host (Settings › politeness).
+  Duration gap;
+  final Duration timeout;
+  final DateTime Function() _clock;
+  final Future<void> Function(Duration) _sleep;
+
+  final _hostQueue = <String, Future<void>>{};
+  final _hostDone = <String, DateTime>{};
+
+  /// Fetches [url]. [automated] (checks) honours robots.txt; a preview the user asked for
+  /// doesn't. [accept] names what we want (HTML; images for the cards).
+  Future<FetchResult> fetch(String url, {bool automated = true, int maxBytes = maxPageBytes, String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', bool useCache = true}) async {
+    var uri = checkUrl(url);
+    final original = uri.toString();
+    if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+    final cached = useCache ? cache.page(original) : null;
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final headers = <String, String>{
+        'user-agent': userAgent,
+        'accept': accept,
+        'accept-language': 'en;q=0.8, *;q=0.5',
+        if (hop == 0 && cached?.etag != null) 'if-none-match': cached!.etag!,
+        if (hop == 0 && cached?.lastModified != null) 'if-modified-since': cached!.lastModified!,
+      };
+      final response = await _get(uri, headers, maxBytes);
+      final status = response.status;
+      if (status >= 300 && status < 400 && status != 304) {
+        final location = response.headers['location'];
+        if (location == null || location.isEmpty) throw FetchError('http_status', 'redirect without a location', status);
+        final next = uri.resolve(location);
+        if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
+        if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
+        uri = checkUrl('$next');
+        if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+        continue;
+      }
+      if (status == 304 && cached != null) {
+        return FetchResult(url: Uri.parse(cached.finalUrl), status: 200, body: cached.body, contentType: cached.contentType, fromCache: true);
+      }
+      if (status < 200 || status >= 300) throw FetchError('http_status', '$status', status);
+      final type = response.headers['content-type'] ?? '';
+      final etag = response.headers['etag'], modified = response.headers['last-modified'];
+      if (useCache && !response.truncated && (etag != null || modified != null)) {
+        cache.putPage(original, CachedPage(etag: etag, lastModified: modified, contentType: type, finalUrl: '$uri', body: response.body, fetchedAt: _clock()));
+      }
+      return FetchResult(url: uri, status: status, body: response.body, contentType: type, truncated: response.truncated);
+    }
+    throw FetchError('too_many_redirects', url);
+  }
+
+  /// One request through the host's queue: resolved, checked, and spaced [gap] from the last.
+  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes) {
+    final host = uri.host.toLowerCase();
+    final before = _hostQueue[host] ?? Future.value();
+    final done = Completer<void>();
+    _hostQueue[host] = done.future;
+    return () async {
+      await before;
+      try {
+        final last = _hostDone[host];
+        if (last != null) {
+          final wait = gap - _clock().difference(last);
+          if (wait > Duration.zero) await _sleep(wait);
+        }
+        final address = await _publicAddress(host);
+        try {
+          return await transport.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout).timeout(timeout + const Duration(seconds: 2));
+        } on TimeoutException {
+          throw FetchError('timeout', host);
+        } on FetchError {
+          rethrow;
+        } on HandshakeException catch (e) {
+          throw FetchError('network', 'TLS: ${e.message}');
+        } on SocketException catch (e) {
+          throw FetchError('network', e.message);
+        } on HttpException catch (e) {
+          throw FetchError('network', e.message);
+        }
+      } finally {
+        _hostDone[host] = _clock();
+        if (identical(_hostQueue[host], done.future)) _hostQueue.remove(host);
+        done.complete();
+      }
+    }();
+  }
+
+  /// The first address of [host] when every address it resolves to is public (a name that
+  /// also points somewhere private is refused as a whole).
+  Future<InternetAddress> _publicAddress(String host) async {
+    final literal = InternetAddress.tryParse(host.replaceAll(RegExp(r'^\[|\]$'), ''));
+    final List<InternetAddress> all;
+    if (literal != null) {
+      all = [literal];
+    } else {
+      try {
+        all = await resolver(host).timeout(const Duration(seconds: 10));
+      } on Object {
+        throw FetchError('dns_failed', host);
+      }
+    }
+    if (all.isEmpty) throw FetchError('dns_failed', host);
+    if (!all.every(isPublicAddress)) throw FetchError('private_address', host);
+    return all.firstWhere((a) => a.type == InternetAddressType.IPv4, orElse: () => all.first);
+  }
+
+  /// robots.txt of [uri]'s host (cached 24 h; an unreachable one 1 h) allows its path.
+  Future<bool> _robotsAllow(Uri uri) async {
+    final rules = await robotsFor(uri.host.toLowerCase());
+    final path = '${uri.path.isEmpty ? '/' : uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
+    return rules.allows(path);
+  }
+
+  Future<RobotsRules> robotsFor(String host) async {
+    final now = _clock();
+    var entry = cache.robots(host);
+    final fresh = entry != null && now.difference(entry.fetchedAt) < (entry.status >= 500 || entry.status == 0 ? const Duration(hours: 1) : robotsTtl);
+    if (!fresh) {
+      entry = await _fetchRobots(host);
+      cache.putRobots(host, entry);
+    }
+    if (entry.status >= 200 && entry.status < 300) return RobotsRules.parse(entry.body);
+    if (entry.status >= 400 && entry.status < 500) return RobotsRules.allowEverything();
+    return RobotsRules.disallowEverything();
+  }
+
+  Future<CachedRobots> _fetchRobots(String host) async {
+    try {
+      final r = await fetch('https://$host/robots.txt', automated: false, maxBytes: maxRobotsBytes, accept: 'text/plain,*/*;q=0.5', useCache: false);
+      return CachedRobots(status: r.status, body: r.text, fetchedAt: _clock());
+    } on FetchError catch (e) {
+      final status = e.status;
+      if (status != null && status >= 400 && status < 500) return CachedRobots(status: status, body: '', fetchedAt: _clock());
+      if (e.code == 'private_address' || e.code == 'not_https' || e.code == 'bad_url') rethrow;
+      return CachedRobots(status: status ?? 0, body: '', fetchedAt: _clock());
+    }
+  }
+}
+
+/// The real transport: dart:io's HttpClient, no proxy, no redirects, connected to the checked
+/// address with TLS (and certificate check) for the URL's host name.
+final class IoTransport implements HttpTransport {
+  @override
+  Future<TransportResponse> get(Uri uri, InternetAddress address, Map<String, String> headers, {required int maxBytes, required Duration timeout}) async {
+    final client = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionTimeout = timeout
+      ..idleTimeout = const Duration(seconds: 5)
+      ..autoUncompress = true
+      ..userAgent = userAgent
+      ..connectionFactory = (url, proxyHost, proxyPort) async {
+        final task = await Socket.startConnect(address, url.hasPort ? url.port : 443);
+        final secure = task.socket.then((s) => SecureSocket.secure(s, host: url.host));
+        return ConnectionTask.fromSocket(secure, task.cancel);
+      };
+    try {
+      final request = await client.getUrl(uri).timeout(timeout);
+      request.followRedirects = false;
+      request.persistentConnection = false;
+      headers.forEach((k, v) => request.headers.set(k, v));
+      final response = await request.close().timeout(timeout);
+      final out = BytesBuilder(copy: false);
+      var truncated = false;
+      await for (final chunk in response.timeout(timeout)) {
+        final room = maxBytes - out.length;
+        if (chunk.length >= room) {
+          out.add(chunk.sublist(0, room));
+          truncated = chunk.length > room;
+          break;
+        }
+        out.add(chunk);
+      }
+      final h = <String, String>{};
+      response.headers.forEach((name, values) => h[name.toLowerCase()] = values.join(', '));
+      return TransportResponse(response.statusCode, h, out.takeBytes(), truncated: truncated);
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

@@ -117,3 +117,13 @@ politeness (requests per shop); the shared AI helper is set in Maprisma Settings
   3. a column of **vendor cards** for the selected watch: shop, a preview (picture, price, delivery,
      payment, trust level) and its URL as a link (collapsible).
   The watch column and the vendor column can be **resized in width** (drag the divider).
+- **Pin a vendor** (step 1): every vendor card has a pin button that adds the shop (its domain) to
+  a vendor list picked from a small menu (the existing lists + "New list…"); a pinned card shows the
+  lists it is in.
+- **The sidebar manages the vendor lists**: the lists are listed in the sidebar; selecting one shows
+  and edits its vendors in the main area (new, rename, reorder vendors, prefer/only, delete with a
+  confirmation).
+- **Default parameters as several named sets**: a "Default parameters" page holds one or more named
+  sets (area, period, interval, max delivery days, payment methods, unknown handling, seller limit,
+  vendor list, drop rule, notify); one is the default. The watch dialog has a "Start from" picker for
+  them, and new watches start from the default set.
