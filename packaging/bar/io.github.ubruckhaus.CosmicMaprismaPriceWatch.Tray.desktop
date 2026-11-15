@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Maprisma Price Watch tray
+Name[de]=Maprisma Price Watch im Systembereich
+Name[fr]=Icône de notification Maprisma Price Watch
+Name[es]=Bandeja de Maprisma Price Watch
+Name[it]=Area di notifica di Maprisma Price Watch
+Name[pt]=Bandeja do Maprisma Price Watch
+Name[nl]=Maprisma Price Watch in het systeemvak
+Name[pl]=Zasobnik Maprisma Price Watch
+Exec=maprisma-price-watch-tray
+Icon=io.github.ubruckhaus.CosmicMaprismaPriceWatch-symbolic
+Terminal=false
+OnlyShowIn=KDE;Hyprland;

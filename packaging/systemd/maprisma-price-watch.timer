@@ -1,0 +1,12 @@
+[Unit]
+Description=Maprisma Price Watch: background checks (every minute; each watch at its own interval)
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=5s
+# After sleep or a switched-off PC the missed tick runs once at start (the core checks each
+# overdue watch once; missed intervals are never replayed).
+Persistent=true
+
+[Install]
+WantedBy=timers.target

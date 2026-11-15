@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Every interface text of Maprisma Price Watch: tr('…') / trf('…') literals in the app and the core
+"""Every interface text of Maprisma Price Watch: tr('…') / trf('…') literals in the app, the core and
+the bar icon (bar/src, Rust: tr("…") / trf("…"))
 (window_style.dart, the family's shared copy, is left out: its texts are shown only in Maprisma
 Settings and Maprisma Theme).
   tools/i18n-keys            print the keys (one JSON list)
@@ -10,7 +11,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent.parent
 pattern = re.compile(r"""\btrf?\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""")
 keys = set()
-files = list((root / 'flutter_app/lib').rglob('*.dart')) + list((root / 'packages/maprisma_price_watch_core/lib').rglob('*.dart'))
+files = list((root / 'flutter_app/lib').rglob('*.dart')) + list((root / 'packages/maprisma_price_watch_core/lib').rglob('*.dart')) + list((root / 'bar/src').rglob('*.rs'))
 for f in files:
     if f.name in ('translations_generated.dart', 'window_style.dart'):
         continue

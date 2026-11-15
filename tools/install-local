@@ -8,8 +8,18 @@
 # ~/.local/bin/maprisma-price-watch            link
 # ~/.local/bin/maprisma-price-watch-core       link
 # ~/.local/share/applications                  com.maprisma.PriceWatch.desktop; the icons under icons/hicolor
+# The bar icon (bar/, Rust):
+# ~/.local/bin/maprisma-price-watch-tray       the tray for KDE Plasma and Hyprland (+ notification buttons)
+# ~/.local/bin/maprisma-price-watch-applet     the COSMIC panel applet (+ notification buttons)
+# ~/.local/share/applications/io.github.ubruckhaus.CosmicMaprismaPriceWatch.desktop   makes it an applet
+# ~/.config/autostart/io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray.desktop     the tray at login (KDE; Hyprland)
+# Background checks (Settings › Background checks turns them on; never system-wide):
+# ~/.config/systemd/user/maprisma-price-watch.{service,timer}
 #
-# A running copy is stopped first (found by its real program path). No systemd units yet (step 2).
+# A running window is stopped first (found by its real program path). The timer is only
+# reloaded, and started again when background checks are on. A running tray or applet keeps its
+# old program until it is started again (tray: Quit tray, then start maprisma-price-watch-tray;
+# COSMIC: the panel restarts the applet when it is added again or at the next login).
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 lib="$HOME/.local/lib/maprisma-price-watch"
@@ -41,9 +51,13 @@ if (( build )); then
   (cd "$root/packages/maprisma_price_watch_core" && dart pub get >/dev/null &&
     dart compile exe bin/maprisma_price_watch_core.dart -o "$bundle/bin/maprisma-price-watch-core" >/dev/null)
   install -m644 "$root/LICENSE" "$bundle/share/maprisma-price-watch/LICENSE"
+  (cd "$root/bar" && cargo build --release >/dev/null)
 fi
 for f in maprisma-price-watch lib/libapp.so data/flutter_assets/version.json bin/maprisma-price-watch-core; do
   [[ -e $bundle/$f ]] || { echo "missing in the build: $f (run without --no-build)" >&2; exit 1; }
+done
+for f in maprisma-price-watch-tray maprisma-price-watch-applet; do
+  [[ -x $root/bar/target/release/$f ]] || { echo "missing in the build: bar/target/release/$f (run without --no-build)" >&2; exit 1; }
 done
 
 source "$root/tools/procs.sh"
@@ -73,6 +87,52 @@ ln -sfn "$lib/bin/maprisma-price-watch-core" "$bin/maprisma-price-watch-core"
 mv -f "$data/applications/com.maprisma.PriceWatch.desktop.tmp.$$" "$data/applications/com.maprisma.PriceWatch.desktop"
 install -m644 "$root/packaging/com.maprisma.PriceWatch.svg" "$icons/scalable/apps/com.maprisma.PriceWatch.svg"
 install -m644 "$root/packaging/com.maprisma.PriceWatch-symbolic.svg" "$icons/symbolic/apps/com.maprisma.PriceWatch-symbolic.svg"
+
+# The bar icon: a running program keeps its file mapped, so install next to it and rename over it.
+for f in maprisma-price-watch-tray maprisma-price-watch-applet; do
+  install -m755 "$root/bar/target/release/$f" "$bin/.$f.new"
+  mv -f "$bin/.$f.new" "$bin/$f"
+done
+for icon in "$root"/packaging/bar/*.svg; do
+  install -m644 "$icon" "$icons/scalable/apps/$(basename "$icon")"
+done
+# Desktop Exec values have two escaping layers (exec_of); every other line is kept.
+entry() {
+  local source=$1 target=$2 program=$3 line
+  mkdir -p "$(dirname "$target")"
+  while IFS= read -r line; do
+    if [[ $line == Exec=* ]]; then printf 'Exec=%s\n' "$(exec_of "$bin/$program")"; else printf '%s\n' "$line"; fi
+  done < "$source" > "$target.tmp.$$"
+  mv -f "$target.tmp.$$" "$target"
+}
+bar_id=io.github.ubruckhaus.CosmicMaprismaPriceWatch
+entry "$root/packaging/bar/$bar_id.desktop" "$data/applications/$bar_id.desktop" maprisma-price-watch-applet
+entry "$root/packaging/bar/$bar_id.Tray.desktop" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$bar_id.Tray.desktop" maprisma-price-watch-tray
+
+# The systemd user timer (enabled only from Settings › Background checks). ExecStart quoted for systemd.
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+mkdir -p "$units"
+# systemd's quoting: "…" with \ and " escaped, % as %%, $ as $$
+systemd_quote() {
+  local x=$1
+  x=${x//\\/\\\\}; x=${x//\"/\\\"}; x=${x//%/%%}; x=${x//\$/\$\$}
+  printf '"%s"' "$x"
+}
+while IFS= read -r line; do
+  if [[ $line == "ExecStart=maprisma-price-watch-core "* ]]; then
+    printf 'ExecStart=%s %s\n' "$(systemd_quote "$bin/maprisma-price-watch-core")" "${line#ExecStart=maprisma-price-watch-core }"
+  else
+    printf '%s\n' "$line"
+  fi
+done < "$root/packaging/systemd/maprisma-price-watch.service" > "$units/maprisma-price-watch.service.tmp.$$"
+mv -f "$units/maprisma-price-watch.service.tmp.$$" "$units/maprisma-price-watch.service"
+install -m644 "$root/packaging/systemd/maprisma-price-watch.timer" "$units/maprisma-price-watch.timer"
+if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+  systemctl --user daemon-reload || true
+  if "$bin/maprisma-price-watch-core" background status 2>/dev/null | grep -q '"background": true'; then
+    systemctl --user enable --now maprisma-price-watch.timer || true
+  fi
+fi
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$icons" >/dev/null 2>&1 || true
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" >/dev/null 2>&1 || true
 echo "Installed Maprisma Price Watch into $lib"

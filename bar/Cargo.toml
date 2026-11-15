@@ -1,0 +1,42 @@
+[package]
+name = "maprisma-price-watch-bar"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Maprisma Price Watch's bar icon: the COSMIC panel applet and the SNI tray for KDE Plasma and Hyprland, and the receiver of its notification buttons"
+
+[lib]
+name = "price_watch_bar"
+path = "src/lib.rs"
+
+[[bin]]
+name = "maprisma-price-watch-tray"
+path = "src/tray/main.rs"
+
+[[bin]]
+name = "maprisma-price-watch-applet"
+path = "src/applet/main.rs"
+required-features = ["applet"]
+
+[features]
+default = ["applet"]
+# The COSMIC applet needs libcosmic (a long first build); `--no-default-features` builds the tray only.
+applet = ["dep:libcosmic"]
+
+[dependencies]
+zbus = { version = "5", default-features = false, features = ["tokio"] }
+tokio = { version = "1", features = ["process", "io-util", "time", "macros", "rt", "rt-multi-thread", "sync"] }
+futures-util = "0.3"
+serde_json = "1"
+libc = "0.2"
+
+[dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic"
+# The revision COSMIC's own applets (cosmic-applets 1.11) are built against, like the other Maprisma apps.
+rev = "95236a944bfd51c63a2fc65fe50a592c47168d40"
+default-features = false
+features = ["applet", "applet-token", "dbus-config", "tokio", "wayland", "winit"]
+optional = true
+
+[profile.release]
+lto = "thin"

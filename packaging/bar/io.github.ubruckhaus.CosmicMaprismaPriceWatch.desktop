@@ -1,0 +1,20 @@
+[Desktop Entry]
+Name=Maprisma Price Watch
+Comment=Click to open or close Price Watch; the icon shows new price drops
+Type=Application
+Exec=maprisma-price-watch-applet
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Price;Watch;Shop;Maprisma;
+Icon=io.github.ubruckhaus.CosmicMaprismaPriceWatch-symbolic
+NoDisplay=true
+X-CosmicApplet=true
+X-HostWaylandDisplay=true
+X-OverflowPriority=10
+Comment[de]=Klicken öffnet oder schließt Price Watch; das Symbol zeigt neue Preissenkungen
+Comment[fr]=Cliquer ouvre ou ferme Price Watch ; l’icône montre les nouvelles baisses de prix
+Comment[es]=Haz clic para abrir o cerrar Price Watch; el icono muestra las nuevas bajadas de precio
+Comment[it]=Clic per aprire o chiudere Price Watch; l’icona mostra i nuovi ribassi
+Comment[pt]=Clique para abrir ou fechar o Price Watch; o ícone mostra as novas descidas de preço
+Comment[nl]=Klik om Price Watch te openen of te sluiten; het pictogram toont nieuwe prijsdalingen
+Comment[pl]=Kliknij, aby otworzyć lub zamknąć Price Watch; ikona pokazuje nowe obniżki cen

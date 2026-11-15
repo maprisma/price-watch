@@ -1,0 +1,13 @@
+[Unit]
+Description=Maprisma Price Watch: check the watches that are due
+
+[Service]
+Type=oneshot
+# Exec is set by tools/install-local to the installed core.
+ExecStart=maprisma-price-watch-core run --due --trigger timer
+Nice=10
+IOSchedulingClass=idle
+CPUSchedulingPolicy=batch
+# The fetcher bounds every request (timeouts, size cap, one shop at a time); a run with many
+# watches and slow shops still ends here.
+TimeoutStartSec=20min
