@@ -324,9 +324,9 @@ final class QuickWatch {
   QuickJob? get job => _job;
 
   /// The input as the app reads it (no AI, no network).
-  QuickInput read(String prompt) {
+  QuickInput read(String prompt, {bool asTyped = false}) {
     final set = store.defaultParamSet();
-    return classifyPrompt(prompt, now: _clock(), currency: store.area(set.areaId)?.currency ?? 'EUR');
+    return classifyPrompt(prompt, now: _clock(), currency: store.area(set.areaId)?.currency ?? 'EUR', asTyped: asTyped);
   }
 
   /// The area a prompt's country names: the EU's area for Europe, else an area of exactly that
@@ -351,16 +351,17 @@ final class QuickWatch {
 
   /// The prompt read as a draft watch (the default parameter set, the prompt's words, its area):
   /// what Quick watch and the offers search (offer_search.dart) start from. Nothing is searched.
-  Future<QuickResult> draftFor(String prompt, {String? country}) async => (await _draft(prompt, country: country)).$1;
+  /// The product's words are searched as typed (no brand/model cut, every "below N" a target).
+  Future<QuickResult> draftFor(String prompt, {String? country}) async => (await _draft(prompt, country: country, asTyped: true)).$1;
 
-  Future<(QuickResult, QuickInput, Area, QuickParams, bool)> _draft(String prompt, {String? country}) async {
-    var input = read(prompt);
+  Future<(QuickResult, QuickInput, Area, QuickParams, bool)> _draft(String prompt, {String? country, bool asTyped = false}) async {
+    var input = read(prompt, asTyped: asTyped);
     final set = store.defaultParamSet();
     final code = country ?? input.params.country;
     final (area, areaNew) = code == null ? (store.area(set.areaId) ?? store.areas().first, false) : areaForCountry(code);
     // amounts without a currency are the destination's: read again in it when it differs
     final parsedIn = store.area(set.areaId)?.currency ?? 'EUR';
-    if (area.currency != parsedIn) input = classifyPrompt(prompt, now: _clock(), currency: area.currency);
+    if (area.currency != parsedIn) input = classifyPrompt(prompt, now: _clock(), currency: area.currency, asTyped: asTyped);
     var params = input.params;
     final fx = params.dropRule?.kind == 'below' && params.targetCurrency != area.currency || params.underMinor != null && params.underCurrency != area.currency ? await core.rates() : null;
     int? inArea(int? minor, String? currency) {
@@ -391,6 +392,8 @@ final class QuickWatch {
       );
     }
     var (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, params, area: code == null ? null : area, now: _clock());
+    // a lost target is no prompt chip ("No target price set" says it)
+    if (targetLost) made = [for (final f in made) if (f != 'drop') f];
     // the set's target in another currency than the prompt's area: converted, never carried as
     // the same number (no rate: no target, said so)
     if (!made.contains('drop') && draft.dropRule.kind == 'below' && parsedIn != area.currency) {

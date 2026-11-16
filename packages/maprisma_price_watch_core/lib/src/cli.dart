@@ -1016,7 +1016,7 @@ String quickText(QuickResult r, PriceStore store, {int? session}) {
   );
   if (r.suggestedTarget != null)
     b.writeln(
-      'Budget: under ${formatMoney(r.suggestedTarget!, r.area.currency)} (a search budget, no target; --pick with "Set target" in the window)',
+      'Budget: under ${formatMoney(r.suggestedTarget!, r.area.currency)} (a search budget, no target)',
     );
   final ai = switch (r.aiReason) {
     '' => 'used (web search)',

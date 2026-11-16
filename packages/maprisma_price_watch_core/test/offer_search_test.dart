@@ -535,4 +535,28 @@ void main() {
           throwsA(isA<StoreError>().having((e) => e.message, 'message', 'A watch checks at most 50 pages.')));
     });
   });
+
+  group('Antigravity round 5', () {
+    test('M1: the field searches every product word as typed; "below N" is always a target; a part number is no bad EAN; L2: a lost target is no prompt chip', () async {
+      final w = World();
+      final air = await w.quick.draftFor('AirPods Pro below 250 €');
+      expect(air.draft.dropRule, const DropRule.below(25000));
+      expect(air.input.rest, 'AirPods Pro');
+      for (final words in ['Apple MacBook Pro M3', 'Nintendo Switch OLED 64GB', 'iPhone 15 Pro 256GB']) {
+        expect((await w.quick.draftFor(words)).input.rest, words);
+      }
+      const url = 'https://www.thomann.example/de/cordoba_c9.htm';
+      final s = await w.offers.search('Apple MacBook Pro M3');
+      expect(s.query, 'Apple MacBook Pro M3');
+      expect(w.store.watch(await w.offers.watchSelected(s, [url]))!.title, 'Apple MacBook Pro M3');
+      expect((await w.quick.draftFor('Lego 10305123')).input.badGtin, '');
+      expect((await w.offers.search('4006381333932')).status, 'invalid', reason: 'a lone number with a wrong check digit is still said so');
+      // L2
+      final bare = World();
+      bare.transport.answers[ecbDailyUrl] = Canned(500, body: '');
+      final lost = await bare.quick.draftFor('Cordoba C9 notify me below \$600');
+      expect(lost.message, 'no_rate_target');
+      expect(lost.made, isNot(contains('drop')));
+    });
+  });
 }

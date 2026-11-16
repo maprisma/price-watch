@@ -618,7 +618,11 @@ bool _modelToken(String t) => RegExp(r'\p{L}', unicode: true).hasMatch(t) && Reg
 ///   preference words) or a known brand followed by a distinguishing word (no preference words);
 ///   else a **wish**. The brand is the word before the model (or the known brand), the model the
 ///   words from it on.
-QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR'}) {
+///
+/// [asTyped] (the field's offers search, simple first): words are the product's words as typed,
+/// parameter phrases taken out — no name/wish classifier, no brand/model cut, every "below/under
+/// N" a target; a number with a wrong check digit is said so only when it is all that was typed.
+QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR', bool asTyped = false}) {
   final text = _squash(prompt);
   final url = _urlIn.firstMatch(text);
   if (url != null) {
@@ -638,6 +642,11 @@ QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR'
     }
     final (params, rest) = readQuickParams('${text.substring(0, m.start)} ${text.substring(m.end)}', specific: true, now: now, currency: currency);
     return QuickInput(kind: QuickKind.gtin, prompt: text, rest: rest, gtin: g, params: params);
+  }
+  if (asTyped) {
+    final (params, rest) = readQuickParams(text, specific: true, now: now, currency: currency);
+    final only = badGtin.isNotEmpty && _squash(rest.replaceAll(RegExp(r'[\s-]'), '')) == badGtin;
+    return QuickInput(kind: QuickKind.name, prompt: text, rest: rest, badGtin: only ? badGtin : '', params: params);
   }
   // words: first how they read as a wish (budget only), then as a name if they are one. The
   // reading has already dropped "I am looking for / ich suche / je cherche …" and articles.
