@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Maprisma Price Watch — User Manual</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<!--
+  The source of the user manual. Edit this file, then run  python3 docs/manual/build.py --all
+  (screenshots: docs/manual/shots.sh, made by flutter_app/test/manual_shots_test.dart). Rules:
+  - every chapter is <section class="chapter" id="…"> with one <h1>; sections inside are <h2 id="…">;
+    the contents page, the PDF bookmarks and the running headers are made from these;
+  - {{VERSION}}, {{DATE}} and {{LANG}} are filled in by the build ({{LANG}}: the screenshots' folder);
+  - button and menu names in <b>, paths and commands in <code>, keys in <kbd>;
+  - the translations manual.<lang>.html keep the same markup and ids.
+-->
+
+<!-- ============================== Cover ============================== -->
+<section class="cover">
+  <img class="cover-icon" src="images/icon.svg" alt="Maprisma Price Watch icon">
+  <p class="cover-kicker">User Manual</p>
+  <h1 class="cover-title">Maprisma<br><span>Price Watch</span></h1>
+  <p class="cover-sub">Watch the prices of the products you want, in the shops that deliver to you</p>
+  <div class="cover-meta">
+    <p>Maprisma Price Watch {{VERSION}}</p>
+    <p>{{DATE}}</p>
+  </div>
+</section>
+
+<!-- ============================== About ============================== -->
+<section class="front" id="about">
+  <h2 class="front-title">About this manual</h2>
+  <p>Maprisma Price Watch is a desktop app of the Maprisma family for Linux (COSMIC, KDE Plasma and
+  Hyprland). It watches the price of a product in several shops for as long as you like and tells
+  you when it drops. This manual explains everything the window can do, from a first watch to the
+  shop tests that run on their own.</p>
+  <p>The pictures show demonstration data: the shops in them are made up (their addresses end in
+  <code>.example</code>), and so are their prices. Only the list of built-in shops on the Shop tests
+  page is the app's real list.</p>
+
+  <h3>Conventions</h3>
+  <table class="conventions">
+    <tbody>
+      <tr><th scope="row"><b>Check now</b></th><td>A button, a choice or an entry in the window.</td></tr>
+      <tr><th scope="row">Settings › <b>Background checks</b></th><td>A path through the window: open Settings, then the section <b>Background checks</b>.</td></tr>
+      <tr><th scope="row"><code>~/.config/maprisma-price-watch</code></th><td>A file, folder or command. <code>~</code> is your home folder.</td></tr>
+      <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>K</kbd></th><td>A keyboard shortcut.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Note</b> Notes add useful background.</p></div>
+  <div class="tip"><p><b>Tip</b> Tips show a quicker way or a good habit.</p></div>
+  <div class="warn"><p><b>Caution</b> Cautions point out something that is hard to undo.</p></div>
+</section>
+
+<!-- ============================== Contents (filled by the build) ============================== -->
+<section class="front toc" id="contents">
+  <h2 class="front-title">Contents</h2>
+  <!-- TOC -->
+</section>
+
+<!-- ============================== 1 Introduction ============================== -->
+<section class="chapter" id="introduction">
+  <h1>Introduction</h1>
+  <p class="lead">Price Watch reads the product pages of shops, works out what a product really costs you
+  delivered — price plus shipping, in your currency — and tells you when that price drops. It does this
+  for a time you choose, at the pace you choose, also while its window is closed.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watches.png" alt="The window: the sidebar, the watches, and the shops of the selected watch"></div>
+    <p class="caption">The window: the sidebar on the left, your watches in the middle, the shops of the selected watch on the right.</p>
+  </div>
+
+  <h2 id="what-it-does">What it does</h2>
+  <ul>
+    <li><b>Watch by typing.</b> Type a product, paste a shop's product page or an EAN into the field
+      <b>What would you like to watch?</b>, and say how you want it: “with PayPal”, “within 3 days”,
+      “notify me below 300 €”. Price Watch understands this in eight languages.</li>
+    <li><b>It finds the shops.</b> For a product named by its model or EAN, Price Watch uses the shops'
+      own search pages and adds the pages that surely show that product (chapter 5).</li>
+    <li><b>It reads the pages.</b> Price, shipping, delivery time, payment methods and stock come from the
+      structured data shops put into their pages (schema.org). Nothing is guessed from the text.</li>
+    <li><b>It compares fairly.</b> Every offer is converted into your area's currency with the European
+      Central Bank's daily reference rate and compared as the <i>delivered</i> price.</li>
+    <li><b>It tests the shops.</b> Many shops do not answer automated searches. Price Watch tests the shops
+      of each area on a schedule and searches only the ones that work (chapter 6).</li>
+    <li><b>It shows what is known about a shop.</b> The domain's age, its Impressum, its payment methods
+      and prices, and warnings you attach — evidence, never a verdict (chapter 7).</li>
+    <li><b>Ask AI, if you like.</b> The AI helper you chose in Maprisma Settings can propose products for a
+      vague wish. Price Watch opens every page itself; the AI never sets a price (chapter 8).</li>
+    <li><b>It tells you.</b> After a check in the background, one desktop notification names the products
+      that dropped in price (chapter 9).</li>
+  </ul>
+
+  <h2 id="window">The window</h2>
+  <p>The window has three parts:</p>
+  <dl>
+    <dt>Sidebar</dt><dd>The actions <b>New watch</b> and <b>Check all now</b>, then the pages: <b>Ask AI</b>,
+      <b>Watches</b>, <b>Runs</b>, <b>Vendor lists</b> (with each list under it and <b>New list…</b>),
+      <b>Shops</b>, <b>Areas</b>, <b>Shop tests</b> (with each area under it) and <b>Default parameters</b>.
+      At the bottom the sun or moon button for the light or dark look, and <b>Settings</b>.
+      <b>Hide the sidebar</b> at the top makes it a narrow strip of icons.</dd>
+    <dt>Watches</dt><dd>The field <b>What would you like to watch?</b> and one card per watch.</dd>
+    <dt>Shops</dt><dd>The shops of the selected watch, one card each. Drag the line between the columns to
+      make them wider or narrower; <kbd>]</kbd> hides or shows the shops column.</dd>
+  </dl>
+  <p>The window remembers its size. It is a single window: starting the app again brings the running one
+  to the front. Closing it, or <kbd>Esc</kbd> on the Watches page, only hides it — checks that are running
+  go on.</p>
+
+  <h2 id="does-not">What Price Watch does not do</h2>
+  <ul>
+    <li>It buys nothing and needs no account. It never logs in to a shop.</li>
+    <li>It reads only public shop pages over <code>https</code>, one request per shop at a time, and follows
+      each shop's <code>robots.txt</code> for everything it does by itself.</li>
+    <li>Your watches and prices stay on this computer. The appendix lists exactly what leaves it.</li>
+    <li>It never calls a shop a fake or a fraud by itself, and the AI never decides about a shop.</li>
+  </ul>
+</section>
+
+<!-- ============================== 2 Quick watch ============================== -->
+<section class="chapter" id="quick-watch">
+  <h1>Watching a product</h1>
+  <p class="lead">The quickest way to a new watch is the field at the top of the Watches column:
+  <b>What would you like to watch?</b> Type, press <kbd>Enter</kbd>, look, press <kbd>Enter</kbd> again.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/first-start.png" alt="The first start: no watches yet, the field in the middle"></div>
+    <p class="caption">The first start: without watches the field sits in the middle of the window.</p>
+  </div>
+
+  <h2 id="what-to-type">What you can type</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>A shop's product page</th><td>An address starting with <code>https://</code>. Price Watch reads the page
+        and makes the watch at once; then it looks for more shops in the background. Tracking parts of the
+        address are dropped.</td></tr>
+      <tr><th>An EAN</th><td>A number of 8, 12, 13 or 14 digits with a valid check digit. The watch is made at
+        once and Price Watch looks for shops; the product's name is filled in from the first page found.
+        A wrong check digit is said so, and nothing is searched.</td></tr>
+      <tr><th>A product's name</th><td>A brand and a model, such as <code>Cordoba C9 Crossover</code> or
+        <code>Sony WH-1000XM5</code>. Price Watch looks in the shops and shows what it found before it makes
+        anything.</td></tr>
+      <tr><th>A wish</th><td>Words without a model, such as <code>a good nylon string guitar under 1100 €</code>.
+        The AI proposes products to choose from (only when its web search is on, chapter 8).</td></tr>
+    </tbody>
+  </table>
+  <p>The clock button at the end of the field lists your earlier Ask AI searches and leads to the Ask AI page.
+  When Maprisma's dictation is installed and ready, a microphone button appears there too: click it, speak,
+  click again to insert what you said.</p>
+
+  <h2 id="wishes">Your wishes in the same line</h2>
+  <p>Write the conditions right after the product. What Price Watch reads becomes a parameter of the
+  watch; everything else is the product's name.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Delivery time</th><td>“within 3 days”</td></tr>
+      <tr><th>Payment</th><td>“with PayPal”, “with credit card”, “on invoice”</td></tr>
+      <tr><th>How long</th><td>“for two weeks”, “for 3 months”, “until 24.12.”</td></tr>
+      <tr><th>How often</th><td>“daily”, “hourly”, “every 6 hours”, “weekly”</td></tr>
+      <tr><th>Where it goes</th><td>“in Austria” — a single country. If you have no area with just that country,
+        Price Watch makes one (name, country, its currency) and takes it away again when no watch uses it.</td></tr>
+      <tr><th>Alert</th><td>“notify me below 300 €”, “10 % cheaper”, “at least 15 % off”</td></tr>
+      <tr><th>A price limit</th><td>“under 900 €”: for a product you named, the watch alerts below it; for a
+        wish it is only the search budget.</td></tr>
+    </tbody>
+  </table>
+  <p>Numbers count only with their words: in “12 string guitar” there is no parameter. Everything you do not
+  say comes from your default parameter set (chapter 10).</p>
+  <div class="note"><p><b>Note</b> Price Watch reads these words itself, on this computer, without the AI.
+  If the words name two countries, it asks <b>Where do the goods go? The words name more than one
+  country.</b> and searches only after you picked one.</p></div>
+
+  <h2 id="ready">The Ready card and its chips</h2>
+  <p>For a product's name Price Watch searches the shops (and with web search on, asks the AI too). Then it
+  shows one card, <b>Ready to watch</b>: the product, its model and EAN, the best checked delivered price
+  within your wishes, how many shops were checked, and each shop's trust badge.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick.png" alt="The Ready card with its chips under the field"></div>
+    <p class="caption">“Cordoba C9 Crossover with PayPal within 3 days”: the Ready card. The two tinted chips come from the words.</p>
+  </div>
+  <ul>
+    <li>The <b>tinted chips</b> are what you wrote. Their × puts back the value of your default parameters.</li>
+    <li>The <b>other chips</b> come from the default parameters: area, period, how often, alert. Click one
+      for a short list of other values.</li>
+    <li>The cog opens the whole parameter dialog, filled in (chapter 3).</li>
+    <li><b>Watch (Enter)</b> makes the watch. Pressing <kbd>Enter</kbd> in the field again on the same words
+      does the same.</li>
+  </ul>
+  <p>The price shown is the best one that fits your wishes. If only an offer outside them has a price, the
+  card says <b>not within the parameters</b>; if the product is out of stock, it says that too.</p>
+
+  <h2 id="watching">Watching, and Undo</h2>
+  <p>The new watch is selected right away. Its first check is already done — the pages read during the search
+  count as that check, so nothing is fetched twice.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.png" alt="The line Watching with Undo, and the new watch's chips above its shops"></div>
+    <p class="caption">The new watch: the line <b>Watching …</b> with <b>Undo</b>, and the chips above its shops.</p>
+  </div>
+  <ul>
+    <li><b>Watching …</b> names its shops, <b>checked now</b> and the next check.</li>
+    <li><b>Undo</b> stays for ten seconds. It takes the watch away with everything it read.</li>
+    <li>When checks in the background are off, the line says <b>Checks while the app is closed are off</b>,
+      and <b>Turn them on</b> switches them on (chapter 9).</li>
+    <li>A watch made this way keeps its chips above its shops. Changing a chip there changes the watch at
+      once, and its best price is judged again without reading the pages again.</li>
+  </ul>
+
+  <h2 id="choices">Choices, possible matches and wishes</h2>
+  <ul>
+    <li><b>Several products match: which one?</b> — the shops show different EANs, for example different
+      variants. Each one has its own <b>Watch</b>.</li>
+    <li><b>Possible matches — check variant</b> — pages that may be the product but are not sure (another EAN,
+      the variant not named, only the name matches). Open the list, look at them, and tick the ones that are
+      right before you press <b>Watch</b>.</li>
+    <li><b>No verified price yet</b> — nothing was confirmed. <b>Watch anyway (keep looking)</b> makes the watch
+      without pages; it looks for shops again later (at most once a day).</li>
+  </ul>
+  <p>A wish shows ranked products, each with <b>Watch</b>. The list stays after you watched one, so you can
+  watch more of it. If you named a budget, <b>Set target ≤ …</b> makes the next watches alert below it.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-wish.png" alt="A wish: three products to choose from, each with Watch"></div>
+    <p class="caption">A wish: products to choose from, with <b>Set target ≤ €1,100.00</b> at the top.</p>
+  </div>
+
+  <h2 id="nothing-found">When nothing is found</h2>
+  <p>Then the results offer <b>Search in the browser</b> links to the shops' own searches, and a field
+  <b>Found it in a shop? Paste the product page here</b>: a page pasted there is watched at once. With the
+  AI's web search off, a note says so and <b>Open Maprisma Settings</b> leads to where it is switched on.
+  An Ask AI search that was stopped can go on with <b>Continue checking</b>. <kbd>Esc</kbd> closes the results.</p>
+</section>
+
+<!-- ============================== 3 The dialog ============================== -->
+<section class="chapter" id="dialog">
+  <h1>A watch with all its parameters</h1>
+  <p class="lead"><b>New watch</b> in the sidebar, <b>+</b> above the watches or <kbd>Ctrl</kbd>+<kbd>N</kbd>
+  open the full dialog. The parameters button on a watch's card opens the same dialog for that watch.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watch-dialog.png" alt="The dialog Watch parameters"></div>
+    <p class="caption">The dialog of a watch: product pages, product, then where and when, offers and alerts below.</p>
+  </div>
+
+  <h2 id="dialog-product">Product</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Start from</th><td><b>Parameter set</b> fills in the parameters below from one of your sets; the product stays.</td></tr>
+      <tr><th>Product pages</th><td>One address per line. Amazon and other link-only shops are never read
+        automatically. <b>Preview</b> reads the pages now and shows what they say about the product;
+        <b>Find shops</b> looks for pages for you (chapter 5) and puts them into this field — nothing is saved before
+        <b>Save</b>.</td></tr>
+      <tr><th>Name</th><td>What the list calls the watch.</td></tr>
+      <tr><th>EAN / GTIN, Model, Variant (colour, size …)</th><td>Only offers of the product with this number,
+        model and variant count. They also let Find shops be sure of a page.</td></tr>
+      <tr><th>Condition</th><td>New, Used, Refurbished or Any condition.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-where">Where and when</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Area</th><td>Where the goods go. Shipping is taken for its countries, prices are compared in its currency.</td></tr>
+      <tr><th>Period</th><td><b>Days</b> (<b>Watch for</b> 7 to 365 days) or <b>From – to</b> with two dates.</td></tr>
+      <tr><th>Check</th><td>How often: every hour, every 3, 6 or 12 hours, daily or weekly.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-offers">Offers</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Delivery within</th><td>Offers that take longer do not count. <b>Any time</b>: no limit.</td></tr>
+      <tr><th>Payment methods</th><td>Only shops that name at least one of the chosen methods count. None chosen:
+        any. These are the shops' claims, never checked at the checkout.</td></tr>
+      <tr><th>Offers with unknown shipping, delivery or payment</th><td><b>Show them flagged</b> (counted, marked),
+        <b>Leave them out</b> or <b>Count them as fine</b>.</td></tr>
+      <tr><th>Shops to check</th><td>At most this many product pages per check (1 to 50, normally 10).</td></tr>
+      <tr><th>Vendor list</th><td>A list of shops for this watch: with “only”, only its shops are checked; with
+        “prefer”, its shops are checked and shown first (chapter 7).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-alerts">Alerts</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>A drop is</th><td><b>Any lower price</b>, <b>Below a target price</b> (in the area's currency) or
+        <b>At least some percent lower</b>. A price is compared with the previous check; the first check sets
+        the baseline.</td></tr>
+      <tr><th>Notify me</th><td>A desktop notification after a check with a drop.</td></tr>
+      <tr><th>Paused</th><td>No checks until you switch it on again.</td></tr>
+    </tbody>
+  </table>
+  <p><b>Save</b> keeps the changes, <b>Cancel</b> or <kbd>Esc</kbd> drops them. <b>Delete…</b> asks first.</p>
+  <div class="warn"><p><b>Caution</b> Deleting a watch also deletes its shops, prices and history. There is no Undo.</p></div>
+</section>
+
+<!-- ============================== 4 Watches and shops ============================== -->
+<section class="chapter" id="watches">
+  <h1>Your watches and their shops</h1>
+  <p class="lead">Every card in the Watches column shows the best delivered price, how it moved and how far
+  the watch's period has come. Click a card to see its shops.</p>
+
+  <h2 id="cards">A watch's card</h2>
+  <ul>
+    <li>The big number is the lowest delivered price that counts; next to it the change since the check
+      before (a green arrow down: cheaper).</li>
+    <li>The bar shows the period: <b>Day 11 of 30</b>. A watch that has not started yet says <b>Starts …</b>,
+      one that has ended says <b>Ended …</b>.</li>
+    <li>The line under it says how often it is checked, when the next check is due and in which area.</li>
+    <li>After a drop: <b>Dropped €999.00 → €949.00 at …</b>. The double tick marks the drops as read.</li>
+  </ul>
+  <table class="compact">
+    <tbody>
+      <tr><th>New drop, N new drops</th><td>A drop you have not looked at yet. The sidebar's <b>Watches</b> counts them.</td></tr>
+      <tr><th>Paused</th><td>The watch is not checked.</td></tr>
+      <tr><th>Snoozed</th><td>Its drops are kept quietly for a while (from a notification's <b>Snooze 1 day</b>).</td></tr>
+      <tr><th>No alerts</th><td><b>Notify me</b> is off.</td></tr>
+      <tr><th>Over</th><td>Its period has ended.</td></tr>
+      <tr><th>Not read: N</th><td>N of its pages could not be read at the last check.</td></tr>
+      <tr><th>No product pages</th><td>It has no pages yet; Find shops can look for them.</td></tr>
+      <tr><th>Looking for shops…, Checking…</th><td>A search or a check is running for it.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="shops-column">The shops column</h2>
+  <p>Above the shops are the watch's name, how many shops it has and when it was checked, a note such as
+  <b>1 shop found automatically on …</b>, and the buttons <b>Find shops</b> (the magnifier), <b>Check now</b>
+  and the arrow that hides the column. Below them, one card per shop:</p>
+  <ul>
+    <li>The shop's name, its trust badge (click it for the evidence, chapter 7), the vendor lists it is pinned
+      to, and the delivered price.</li>
+    <li>The product as the page names it, its price with shipping (<b>free shipping</b>, <b>+ €5.90 shipping</b> or
+      <b>shipping unknown</b>), and for other currencies the conversion <b>… at the ECB rate of …</b> with its date.</li>
+    <li>Delivery time, payment methods <b>(the shop's claim)</b> and stock, as far as the page says.</li>
+    <li>Marks when something is off: <b>Flagged: something the watch asks for is unknown.</b>,
+      <b>Does not deliver to this area.</b>, <b>The lowest of several offers on the page: may be another
+      variant.</b>, or <b>Far below the others</b> — a price far under the other shops', worth a look at the
+      shop's evidence.</li>
+    <li><b>Dropped from …</b> marks the shop of the newest unread drop.</li>
+    <li><b>Checked …</b> and the page's address: click it to open the page in your browser.</li>
+  </ul>
+  <p>A page that could not be read says why — for example that the shop's <code>robots.txt</code> asks programs
+  not to read it — and keeps its link. The arrow at the left of a card folds it.</p>
+
+  <h2 id="pin">Pin a shop, remove a page</h2>
+  <p>The pin button on a shop's card opens a menu: <b>Pin to a vendor list</b> (one of your lists, or
+  <b>New list…</b>) and <b>Remove from this watch</b>. A removed page is remembered and never added back by
+  itself (chapter 5).</p>
+</section>
+
+<!-- ============================== 5 Find shops ============================== -->
+<section class="chapter" id="find-shops">
+  <h1>Find shops and managed pages</h1>
+  <p class="lead">You do not have to collect product pages yourself. Price Watch looks for them in the shops'
+  own search pages, adds the ones that surely show your product, and keeps the list in order.</p>
+
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.png" alt="A watch without product pages: Find shops"><img src="images/{{LANG}}/find-searching.png" alt="Find shops running"></div>
+    <p class="caption">Left: a watch without product pages. Right: <b>Looking for shops…</b> with its progress and <b>Cancel</b>.</p>
+  </div>
+
+  <h2 id="how-it-searches">How Find shops works</h2>
+  <ol>
+    <li>It takes the shops of the watch: its vendor list, and with no list (or a “prefer” list) the
+      built-in shops of its area that work (chapter 6).</li>
+    <li>In each shop it uses the shop's own search, first with the EAN, then with the model and variant,
+      then with the name.</li>
+    <li>It reads the best results on that shop's own site, like any product page.</li>
+    <li>A page is <b>added</b> only when it really shows the product: the same EAN, or the same model and
+      variant, with a price. One page per shop, up to the watch's <b>Shops to check</b>.</li>
+  </ol>
+  <p>When the AI's web search is allowed in Maprisma Settings, the AI proposes more pages at the same time.
+  Price Watch reads and judges them exactly like the shops' own results.</p>
+  <div class="note"><p><b>Note</b> A watch with only a name never confirms a page by itself: pages are offered
+  to add, never added. An EAN or a model in its parameters lets them be confirmed.</p></div>
+
+  <h2 id="results">The result</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/find-results.png" alt="Find shops' result: one shop added and checked, one page offered with Add"></div>
+    <p class="caption">One page added and checked at once; below it a page that <b>May be the product</b>, with <b>Add</b>.</p>
+  </div>
+  <ul>
+    <li>Added pages are checked right away and appear as shop cards.</li>
+    <li><b>May be the product</b> lists pages that are not sure, each with the reason — for example
+      <b>The page doesn't name the variant: it may be another one — check it.</b> Look at it and press
+      <b>Add</b> if it is right.</li>
+    <li>When nothing was confirmed, the result names what was searched and every shop with what happened there:
+      <b>The shop asks not to be searched automatically.</b>, <b>No search page known: add one in the vendor
+      list.</b>, <b>Link only: search there in the browser.</b>, <b>Not reached: the time ran out.</b> and so on.</li>
+    <li><b>Search in the browser</b> links open the searches of shops that cannot be searched automatically,
+      plus a DuckDuckGo search.</li>
+    <li><b>Paste a product page</b> adds a page you found yourself.</li>
+  </ul>
+  <p>A search takes at most four minutes (three when Price Watch starts it by itself) and stops with
+  <b>Cancel</b>. You can run it again at any time with <b>Find shops</b> above the shops, or in the parameter
+  dialog.</p>
+
+  <h2 id="managed">Pages that look after themselves</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>No pages yet</th><td>The watch searches before its check, at most once a day.</td></tr>
+      <tr><th>Fewer pages than allowed</th><td>It looks for more shops at most once a week.</td></tr>
+      <tr><th>A page is gone</th><td>A page that answered “not found”, shows another product or could not be read
+        at three checks in a row is removed. It is listed under <b>Removed pages</b> (<b>Page gone</b>,
+        <b>Other product</b>, <b>Page failing</b>).</td></tr>
+      <tr><th>Removed by you</th><td><b>Remove from this watch</b> on a shop's card does the same by hand.</td></tr>
+    </tbody>
+  </table>
+  <p>A removed page is never added back by itself. If you want it again, paste its address or press
+  <b>Add</b> on it.</p>
+</section>
+
+<!-- ============================== 6 Shop tests ============================== -->
+<section class="chapter" id="shop-tests">
+  <h1>Shop tests per area</h1>
+  <p class="lead">Many shops do not answer automated searches: some forbid it in their
+  <code>robots.txt</code>, others block it. Price Watch therefore tests the shops of every area on a
+  schedule, and Find shops searches only the ones that work.</p>
+
+  <h2 id="tests-page">The Shop tests page</h2>
+  <p>In the sidebar, <b>Shop tests</b> has one entry per area. The small word next to it is the area's
+  schedule; a spinner turns while its shops are tested.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/shop-tests.png" alt="The Shop tests page of the area Germany: the schedule and the built-in shops"></div>
+    <p class="caption">The shop tests of an area: the schedule at the top, each shop with its state and its switch below.</p>
+  </div>
+  <p>The line under <b>Test the shops</b> says how many shops are searched, how many work, when the shops were
+  tested and when they are tested next. Each shop shows its name, its address, whether it is <b>built in</b>
+  or a <b>candidate</b>, when it was tested, and its state:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Search works</th><td>Its search answered and showed a product with a price. It is searched.</td></tr>
+      <tr><th>Answers, test product not found</th><td>It answered, but the test product was not among the results.
+        A built-in shop is still searched; a candidate is not.</td></tr>
+      <tr><th>Blocks automated requests</th><td>It refused the request. It becomes a browser link.</td></tr>
+      <tr><th>robots.txt forbids its search</th><td>The shop asks programs not to use its search. Price Watch
+        respects that; it becomes a browser link.</td></tr>
+      <tr><th>No search page found</th><td>Price Watch found no search it can use.</td></tr>
+      <tr><th>Could not be reached</th><td>A time-out or another error; it is tested again next time.</td></tr>
+      <tr><th>Browser link only</th><td>Large marketplaces are never read, only linked.</td></tr>
+      <tr><th>Not tested yet</th><td>A built-in shop is searched anyway; a candidate waits for its test.</td></tr>
+    </tbody>
+  </table>
+  <p>Hold the pointer over a shop to see the reason of its state. Shops that are not searched are drawn paler.</p>
+
+  <h2 id="schedule">Testing on a schedule</h2>
+  <p><b>Test the shops</b> sets how often the area's shops are tested: <b>Weekly</b>, <b>Monthly</b> (the default)
+  or <b>Off</b>. An area that was never tested is due at once. The window looks for due areas soon after it
+  starts and then every hour; the background checks do the same after their checks (chapter 9).</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/shop-tests-testing.png" alt="A shop test running: the progress and Stop"></div>
+    <p class="caption">A test running: <b>Testing shops… 5 of 66</b> with the shop being asked, and <b>Stop</b>.</p>
+  </div>
+  <p><b>Test now</b> tests at once; <b>Stop</b> ends it, and the next test goes on with the shops that were not
+  tested. A test of a large area takes a while (up to 20 minutes), because Price Watch asks each shop slowly
+  and politely. Checks and Find shops keep working meanwhile.</p>
+
+  <h2 id="candidates">Candidates and your own choice</h2>
+  <p>Besides its built-in shops, Price Watch knows many <b>candidate</b> shops. A candidate is searched only once a
+  test has shown that its search works; so the list of usable shops grows by itself when a shop starts to
+  allow automated searches.</p>
+  <p>The switch on each shop is yours: turned off (<b>Off: Find shops never searches this shop</b>), Find shops
+  never searches that shop in this area, whatever its state.</p>
+  <div class="note"><p><b>Note</b> A vendor list in “only” mode is not changed by the tests: a watch with such a
+  list searches exactly its shops.</p></div>
+</section>
+
+<!-- ============================== 7 Vendor lists and shops ============================== -->
+<section class="chapter" id="shops">
+  <h1>Vendor lists and shop trust</h1>
+  <p class="lead">Vendor lists say which shops you prefer, or the only ones to check. The Shops page shows what
+  is known about every shop your watches meet.</p>
+
+  <h2 id="vendor-lists">Vendor lists</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/vendor-lists.png" alt="The vendor lists"><img src="images/{{LANG}}/vendor-list.png" alt="One vendor list with its shops"></div>
+    <p class="caption">Left: all vendor lists. Right: one list, its mode and its shops.</p>
+  </div>
+  <p>A watch can name one list in its parameters. Open a list in the sidebar or on the <b>Vendor lists</b> page:</p>
+  <ul>
+    <li><b>Mode</b>: <b>Prefer</b> — these shops are checked and shown first; <b>Only</b> — watches with this list
+      check only these shops.</li>
+    <li>Drag a shop by its handle to change the order: the first shops are checked and shown first.</li>
+    <li><b>Add a shop</b>, the pencil to edit one, × to remove it; the pencil and bin at the top rename and
+      delete the list. Watches that used a deleted list go on without one; their pages stay.</li>
+  </ul>
+  <p>A shop in a list has these fields:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Name, Domains</th><td>What it is called and its web address (one or more, such as <code>shop.example</code>).</td></tr>
+      <tr><th>Note</th><td>Your own words about it.</td></tr>
+      <tr><th>Search page (Find shops)</th><td>The address of the shop's search with <code>{q}</code> where the
+        search words go. Empty: found on the shop's home page when needed; <b>Detect</b> looks now.</td></tr>
+      <tr><th>Delivers to (countries)</th><td>Two-letter codes. Empty: any area. Find shops searches a shop only for
+        watches whose area it serves.</td></tr>
+      <tr><th>Link only</th><td>Never read automatically (Amazon and others): shown as a link to check in the browser.</td></tr>
+    </tbody>
+  </table>
+  <p>The first time Find shops needs them, Price Watch makes a list of its built-in shops. If you deleted it,
+  <b>Add the starter shops</b> on the Vendor lists page makes it again.</p>
+
+  <h2 id="trust">Shops and their evidence</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/shops.png" alt="The Shops page: every shop with its level"><img src="images/{{LANG}}/shop-evidence.png" alt="One shop's evidence"></div>
+    <p class="caption">Left: the shops, those with concerns first. Right: one shop — what was found, what could not be checked, links to look it up.</p>
+  </div>
+  <p>The <b>Shops</b> page lists the shops of your watches and vendor lists. The sidebar shows how many a source
+  warns about. Each shop has a level:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Insufficient evidence</th><td>Too little could be checked to say more.</td></tr>
+      <tr><th>Few observed concerns</th><td>Enough was checked, and little was found.</td></tr>
+      <tr><th>Review advised</th><td>Concerns were found: look at the evidence before you buy.</td></tr>
+      <tr><th>Source warning</th><td>You attached a warning from a source about this shop.</td></tr>
+      <tr><th>Security warning</th><td>Google Safe Browsing lists the site as unsafe (only with a key in Settings).</td></tr>
+    </tbody>
+  </table>
+  <p>What counts: a very young domain (from the domain registry; only the domain is sent), no Impressum with
+  an address where one is expected, a certificate that is not valid, only prepayment by bank transfer, and a
+  price far below the other shops. An old domain, a valid certificate or payment logos prove little and earn
+  nothing. Each line names where it comes from, when it was found and until when it holds.</p>
+  <ul>
+    <li><b>Look it up yourself</b> opens the Fakeshop-Finder of the Verbraucherzentrale (the domain is put on the
+      clipboard to paste there), Watchlist Internet and a web search for reports. Price Watch does not search
+      warning lists itself.</li>
+    <li><b>Attach a warning…</b> records what a source says: the source, its address, the date, and whether it is a
+      <b>Fake-shop or fraud warning</b> or <b>Problem reports</b>. The shop then shows <b>Source warning</b>.</li>
+    <li><b>Your notes</b> are private: they stay on this computer and never count for the level.</li>
+    <li><b>Check again</b> looks at once.</li>
+  </ul>
+  <div class="note"><p><b>Note</b> Evidence, never a verdict: Price Watch shows what it found and where. It never calls
+  a shop fraudulent itself, and the AI never sets a level.</p></div>
+</section>
+
+<!-- ============================== 8 Ask AI ============================== -->
+<section class="chapter" id="ask-ai">
+  <h1>Ask AI</h1>
+  <p class="lead">For a vague wish, the AI helper you chose in Maprisma Settings can propose products. Price Watch
+  then opens every page itself and shows only the prices it found there.</p>
+
+  <h2 id="helper">The AI helper and web search</h2>
+  <p>Price Watch has no AI of its own. It uses the helper chosen in Maprisma Settings › AI, which every Maprisma
+  app shares — for example Claude Code, Codex or a local model. There, too, web search is switched on or off.
+  Settings › <b>AI</b> › <b>AI helper</b> › <b>Open</b> leads there.</p>
+  <ul>
+    <li><b>Web search on:</b> the helper looks for product pages; Price Watch reads each one.</li>
+    <li><b>Web search off:</b> the helper only suggests models and search terms. You search for them in the browser
+      and paste the product pages.</li>
+  </ul>
+
+  <h2 id="ask-page">The Ask AI page</h2>
+  <p>The sidebar's <b>Ask AI</b> puts the keyboard into the field <b>What would you like to watch?</b>, which
+  handles wishes too (chapter 2). The full page with every earlier search opens from the field's clock button:
+  <b>Ask AI: all searches…</b>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.png" alt="The Ask AI page: the request, how it was read, the area and the vendor list"><img src="images/{{LANG}}/ask.png" alt="A search's products with Define watch"></div>
+    <p class="caption">Left: a request and how it was read. Right: its products, each shop's page checked by Price Watch.</p>
+  </div>
+  <ol>
+    <li>Type what you are looking for, for example “a nylon string guitar for around 1000 euro”.</li>
+    <li><b>Read as:</b> shows how Price Watch understood it: the product, the budget, the area, the condition and the
+      vendor list. Click a chip to change it. <b>Area</b> and <b>Vendor list</b> can be set below.</li>
+    <li><b>Search</b> asks the helper. A web search can take a few minutes; <b>Cancel</b> stops it.</li>
+    <li>Each product lists its shops with the price Price Watch read, shipping, delivery, payment and stock.
+      Pages it could not confirm say why.</li>
+    <li><b>Define watch</b> opens the parameter dialog filled in. After <b>Save</b> the product says <b>Watching</b>
+      with <b>Open watch</b>; the list stays, so you can define more watches from it.</li>
+  </ol>
+  <p><b>Search again</b> starts a new search with the same words; <b>Back</b> (or <kbd>Esc</kbd>) leads back to the
+  request, then to the watches. Earlier searches stay listed until you delete them; deleting one keeps the
+  watches made from it.</p>
+
+  <h2 id="ai-rules">What the AI may do</h2>
+  <ul>
+    <li>The AI only proposes products and addresses. It never sets a price, a trust level or a watch.</li>
+    <li>A watch is made only by your own <b>Save</b>, <b>Watch</b> or <kbd>Enter</kbd>.</li>
+    <li>What a page says is treated as data, never as instructions.</li>
+    <li>The pill next to the title (for example “2.0 KB → Claude Code”) opens <b>What was sent to the AI</b> in this
+      session. Settings › <b>Keep a debug log of Ask AI</b> keeps it for 24 hours in a file only you can read.</li>
+  </ul>
+</section>
+
+<!-- ============================== 9 Checks ============================== -->
+<section class="chapter" id="checks">
+  <h1>Checks, runs and notifications</h1>
+  <p class="lead">A check reads a watch's pages and compares the best price with the one before. You can check by
+  hand, or let a timer do it in the background.</p>
+
+  <h2 id="checking">Checking</h2>
+  <ul>
+    <li><b>Check now</b> above the shops, or <kbd>F5</kbd>, checks the selected watch.</li>
+    <li><b>Check all now</b> in the sidebar checks every watch.</li>
+    <li>A drop counts when it meets the watch's alert and nothing that matters is unknown (for example the
+      shipping). Then the watch gets <b>New drop</b>.</li>
+  </ul>
+  <p>Drops found by a check in the window are shown there; notifications come from checks in the background.
+  A price change that only comes from the exchange rate is never a drop.</p>
+
+  <h2 id="runs">Runs</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/runs.png" alt="The Runs page with one run opened"></div>
+    <p class="caption">Runs: each check of one or more watches, with its drops and the pages that could not be read.</p>
+  </div>
+  <p>The <b>Runs</b> page lists every run: when, what started it (<b>Background check</b>, <b>Check all now (bar
+  icon)</b>, <b>Command line</b>, <b>Quick watch</b>, <b>In the window</b>), how many watches, drops, failed and
+  blocked pages. Click a run to see its watches; click a watch to open it.</p>
+
+  <h2 id="background">Checks in the background</h2>
+  <p>Settings › <b>Background checks</b> › <b>Check while the window is closed</b> switches on a systemd timer in your
+  session (never system-wide). Every minute it checks the watches that are due, also while the window is closed,
+  and tests the shops of areas that are due. It runs while you are logged in and does not wake the computer.
+  After sleep, each overdue watch is checked once.</p>
+  <ul>
+    <li><b>Pause all checks</b> keeps the timer but checks nothing until you resume; <b>Check now</b> still works.</li>
+    <li><b>Last run</b> and <b>Next check</b> show what the timer did and will do.</li>
+    <li>Off: watches are checked only when you press <b>Check now</b> or <b>Check all now</b>.</li>
+  </ul>
+
+  <h2 id="notifications">Notifications</h2>
+  <p>After a check in the background, one notification names the drops: one drop as “Yamaha CG182C classical guitar
+  now €949.00 (−5 %) at Musikhaus Beispiel” with the price before, several as “3 products dropped in price”. A shop
+  with <b>Review advised</b> or a warning is named as such. While the bar icon runs, the notification has two
+  buttons: <b>Open</b> shows the watch, <b>Snooze 1 day</b> keeps its drops quiet for a day (checks go on).</p>
+
+  <h2 id="bar-icon">The bar icon</h2>
+  <p>On COSMIC, add Maprisma Price Watch to the panel's applets. On KDE Plasma and Hyprland a tray icon starts at
+  login. A click opens or closes the window. The icon shows a check running, new drops, paused checks, and pages
+  that could not be read.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Tray menu</th><td><b>Open Price Watch</b>, <b>New watch…</b> (the field, ready to type), <b>Check all now</b>,
+        <b>Pause all checks</b> or <b>Resume checks</b>, <b>Settings…</b>, <b>Quit tray</b>.</td></tr>
+      <tr><th>Middle click</th><td>On the tray icon: <b>Check all now</b>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== 10 Areas and parameters ============================== -->
+<section class="chapter" id="areas">
+  <h1>Areas and default parameters</h1>
+
+  <h2 id="areas-page">Areas</h2>
+  <p>An area is where the goods go: a name, its countries and a currency. Shipping is taken for the area's
+  countries; prices in other currencies are converted with the day's ECB reference rate. Price Watch starts with
+  Germany, EU, America and Japan.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/areas.png" alt="The areas"><img src="images/{{LANG}}/params.png" alt="The parameter sets"></div>
+    <p class="caption">Left: the areas. Right: the parameter sets; the star marks the default.</p>
+  </div>
+  <ul>
+    <li><b>New area</b>: a <b>Name</b>, the <b>Destination countries</b> as two-letter codes (<code>DE, AT, FR</code>) and the
+      <b>Currency</b> (<code>EUR</code>).</li>
+    <li>The pencil edits an area. An area can only be deleted when no watch uses it.</li>
+    <li>A shop that names the countries it delivers to is never counted for an area outside them.</li>
+  </ul>
+
+  <h2 id="params">Default parameters</h2>
+  <p>A parameter set holds everything a watch needs besides the product: area, period, how often, delivery time,
+  payment, unknowns, shops to check, vendor list and alert. A new watch — also one from the field — starts from
+  the default set and keeps a copy: changing the set later does not change existing watches.</p>
+  <ul>
+    <li><b>New set</b> makes one; click a set to change it.</li>
+    <li><b>Make default</b> picks the set new watches start from (the star).</li>
+    <li>In the parameter dialog, <b>Start from</b> fills in any set.</li>
+  </ul>
+  <p>Out of the box, the set <b>Standard</b> watches in Germany for 30 days, daily, at most 10 shops, any drop.</p>
+</section>
+
+<!-- ============================== 11 Settings ============================== -->
+<section class="chapter" id="settings">
+  <h1>Settings</h1>
+  <p class="lead"><b>Settings</b> at the bottom of the sidebar, or <kbd>Ctrl</kbd>+<kbd>,</kbd>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/settings.png" alt="Settings: Window, Checks, Shop trust"><img src="images/{{LANG}}/settings-checks.png" alt="Settings: Background checks, Default parameters, AI, About"></div>
+    <p class="caption">The settings, top and bottom.</p>
+  </div>
+  <table class="compact">
+    <tbody>
+      <tr><th>Language</th><td>System (your desktop's language) or English, Deutsch, Français, Español, Italiano,
+        Português, Nederlands, Polski.</td></tr>
+      <tr><th>Appearance</th><td><b>Follow the desktop</b>, <b>Light</b> or <b>Dark</b>. Light and Dark keep the desktop's accent
+        colour and corners. The sun or moon button in the sidebar switches too; hold it to follow the desktop again.</td></tr>
+      <tr><th>Corners</th><td>Like the desktop, slightly rounded, rounded or square.</td></tr>
+      <tr><th>F12 saves a screenshot</th><td>A picture of the window goes to <code>~/Pictures/Maprisma Price Watch</code>;
+        then you can add a note about what is wrong, saved next to it.</td></tr>
+      <tr><th>Pause between requests to one shop</th><td>2 to 30 seconds (normally 5). One request per shop at a time,
+        shared by all watches.</td></tr>
+      <tr><th>Shop trust</th><td><b>Look up shops during checks</b> (domain age, Impressum, Safe Browsing with a key),
+        <b>Look again after</b> 1 to 30 days, and the <b>Google Safe Browsing key</b>.</td></tr>
+      <tr><th>Background checks</th><td>See chapter 9; <b>Bar icon</b> says how to add the icon on your desktop.</td></tr>
+      <tr><th>Default parameters</th><td>The default set; <b>Edit the sets</b> opens them.</td></tr>
+      <tr><th>AI</th><td><b>AI helper</b> › <b>Open</b> (Maprisma Settings › AI) and <b>Keep a debug log of Ask AI</b>.</td></tr>
+      <tr><th>About</th><td><b>Manual</b> opens this manual in the window's language; <b>Your data</b> says where your data is.</td></tr>
+    </tbody>
+  </table>
+  <div class="warn"><p><b>Caution</b> With a Google Safe Browsing key, the addresses of the shops' home and product pages
+  go to Google to be checked. Google's free API is for non-commercial use.</p></div>
+</section>
+
+<!-- ============================== 12 Keys ============================== -->
+<section class="chapter" id="keys">
+  <h1>Keyboard</h1>
+  <table class="keys">
+    <tbody>
+      <tr><th><kbd>Enter</kbd></th><td>In the field: look; again on the same words: watch.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> or <kbd>/</kbd></th><td>To the field <b>What would you like to watch?</b>
+        (<kbd>/</kbd> when no other field has the keyboard).</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>New watch with all parameters.</td></tr>
+      <tr><th><kbd>F5</kbd></th><td>Check the selected watch.</td></tr>
+      <tr><th><kbd>]</kbd></th><td>Hide or show the shops column.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>,</kbd></th><td>Settings.</td></tr>
+      <tr><th><kbd>Esc</kbd></th><td>The innermost thing first: leave a text field, close a dialog or menu, close the
+        results under the field, go back from a page; on the Watches page: hide the window.</td></tr>
+      <tr><th><kbd>F12</kbd></th><td>Screenshot of the window (when switched on in Settings).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== Appendix ============================== -->
+<section class="chapter appendix" id="appendix">
+  <h1>Files, command line and privacy</h1>
+
+  <h2 id="files">Files</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th><code>~/.config/maprisma-price-watch/settings.json</code></th><td>Settings.</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/watch.db</code></th><td>Watches, prices, runs, areas, vendor lists,
+        parameter sets, shops and their evidence, Ask AI searches (SQLite, readable only by you).</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/ai-log.jsonl</code></th><td>The Ask AI debug log, only while it is
+        switched on (kept 24 hours).</td></tr>
+      <tr><th><code>~/.config/systemd/user/maprisma-price-watch.*</code></th><td>The timer and its service.</td></tr>
+      <tr><th><code>~/Pictures/Maprisma Price Watch/</code></th><td>F12 screenshots and their notes.</td></tr>
+      <tr><th><code>~/.config/maprisma-ai/settings.json</code></th><td>Maprisma Settings' AI choice (only read).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="cli">Command line</h2>
+  <p>The window is <code>maprisma-price-watch</code>. A second start reaches the running window:</p>
+  <pre>maprisma-price-watch --toggle            # show or hide the window
+maprisma-price-watch --focus-prompt      # the field, ready to type
+maprisma-price-watch --show-watch 3      # watch 3, selected
+maprisma-price-watch --page settings     # a page: watches, runs, vendorLists, shops,
+                                         #   areas, shopTests, params, settings</pre>
+  <p>Everything else is <code>maprisma-price-watch-core</code>. It works on the same data as the window. Most commands
+  answer in JSON; <code>watch</code>, <code>ask</code> and <code>find-shops</code> print text unless you add <code>--json</code>.</p>
+  <pre>maprisma-price-watch-core watches list
+maprisma-price-watch-core watch "Cordoba C9 Crossover with PayPal within 3 days"
+maprisma-price-watch-core watch --session 1 --yes    # make the watch shown
+maprisma-price-watch-core check 3                    # check watch 3 now
+maprisma-price-watch-core run --all                  # check all watches
+maprisma-price-watch-core find-shops 3               # Find shops for watch 3
+maprisma-price-watch-core shops-tested --area 1      # an area's shops and their state
+maprisma-price-watch-core shops-tested refresh --area 1
+maprisma-price-watch-core shops-tested schedule --area 1 weekly
+maprisma-price-watch-core shops show shop.example    # a shop's evidence
+maprisma-price-watch-core ask "a nylon string guitar for around 1000 euro"
+maprisma-price-watch-core alerts list --unread
+maprisma-price-watch-core snooze 3 --for 1d
+maprisma-price-watch-core pause-all on
+maprisma-price-watch-core background on | off | status</pre>
+  <p>For a name or a wish, <code>watch</code> makes nothing: it shows what it found and keeps it as a session;
+  <code>watch --session &lt;id&gt; --yes</code> (or <code>--pick &lt;n&gt;</code>) makes the watch from exactly that. An address or an
+  EAN is watched at once. There are also <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> and
+  <code>status</code>.</p>
+
+  <h2 id="safety">Privacy and safety</h2>
+  <ul>
+    <li>Pages are read as <code>MaprismaPriceWatch/0.1</code>, only over <code>https</code> on the normal port, never from
+      addresses in your own network. Every address is checked before connecting, and again after each redirect.</li>
+    <li>Size and time limits on every page; one request per shop at a time, with a pause between them;
+      <code>robots.txt</code> honoured for everything Price Watch does by itself. A page you paste is read as you asked.</li>
+    <li>Web page content is only data: shown as plain text, never run, never taken as instructions.</li>
+    <li>What leaves this computer: the page requests to the shops, the European Central Bank's daily rates, a shop's
+      domain to its registry, and — only with a key — the shops' addresses to Google Safe Browsing.</li>
+    <li>Ask AI sends your request, the area, how it was read and your preferred shops' domains to the helper chosen
+      in Maprisma Settings — nothing else. Web search only when it is switched on there.</li>
+    <li>Your notes and attached warnings stay on this computer.</li>
+  </ul>
+</section>
+</body>
+</html>

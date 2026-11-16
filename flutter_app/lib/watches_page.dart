@@ -776,7 +776,7 @@ class _VendorColumnState extends State<VendorColumn> {
                     ),
                     Text(
                       [
-                        trf('{0} shops', [w.seedUrls.length]),
+                        w.seedUrls.length == 1 ? tr('1 shop') : trf('{0} shops', [w.seedUrls.length]),
                         w.lastCheckAt == null
                             ? tr('not checked yet')
                             : trf('checked {0}', [stamp(w.lastCheckAt!)]),

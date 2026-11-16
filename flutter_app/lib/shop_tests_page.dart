@@ -22,10 +22,10 @@ class ShopTestsPage extends StatelessWidget {
     'unchecked': 'Not tested yet',
   };
 
-  static String ago(String? iso) {
+  String ago(String? iso) {
     final at = iso == null ? null : DateTime.tryParse(iso);
     if (at == null) return '';
-    final d = DateTime.now().difference(at.toLocal());
+    final d = model.now.difference(at.toLocal());
     final future = d.isNegative;
     final a = d.abs();
     final text = a.inMinutes < 60
