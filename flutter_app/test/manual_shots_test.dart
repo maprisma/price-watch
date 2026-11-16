@@ -36,7 +36,7 @@ const wishPrompt = {
   'de': 'eine gute Konzertgitarre unter 1100 €',
   'fr': 'une bonne guitare classique moins de 1100 €',
   'es': 'una buena guitarra clásica por menos de 1100 €',
-  'it': 'una buona chitarra classica sotto 1100 €',
+  'it': 'una buona chitarra classica a meno di 1100 €',
   'pt': 'uma boa guitarra clássica abaixo de 1100 €',
   'nl': 'een goede klassieke gitaar onder 1100 €',
   'pl': 'dobra gitara klasyczna poniżej 1100 €',

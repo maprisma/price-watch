@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Maprisma Price Watch — Gebruikershandleiding</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<!--
+  The source of the user manual. Edit this file, then run  python3 docs/manual/build.py --all
+  (screenshots: docs/manual/shots.sh, made by flutter_app/test/manual_shots_test.dart). Rules:
+  - every chapter is <section class="chapter" id="…"> with one <h1>; sections inside are <h2 id="…">;
+    the contents page, the PDF bookmarks and the running headers are made from these;
+  - {{VERSION}}, {{DATE}} and {{LANG}} are filled in by the build ({{LANG}}: the screenshots' folder);
+  - button and menu names in <b>, paths and commands in <code>, keys in <kbd>;
+  - the translations manual.<lang>.html keep the same markup and ids.
+-->
+
+<!-- ============================== Cover ============================== -->
+<section class="cover">
+  <img class="cover-icon" src="images/icon.svg" alt="Pictogram van Maprisma Price Watch">
+  <p class="cover-kicker">Gebruikershandleiding</p>
+  <h1 class="cover-title">Maprisma<br><span>Price Watch</span></h1>
+  <p class="cover-sub">Volg de prijzen van de producten die je wilt, in de winkels die bij jou leveren</p>
+  <div class="cover-meta">
+    <p>Maprisma Price Watch {{VERSION}}</p>
+    <p>{{DATE}}</p>
+  </div>
+</section>
+
+<!-- ============================== About ============================== -->
+<section class="front" id="about">
+  <h2 class="front-title">Over deze handleiding</h2>
+  <p>Maprisma Price Watch is een desktop-app uit de Maprisma-familie voor Linux (COSMIC, KDE Plasma en
+  Hyprland). Hij volgt de prijs van een product in meerdere winkels zo lang je wilt en laat het je
+  weten als die daalt. Deze handleiding legt alles uit wat het venster kan, van een eerste bewaking tot de
+  winkeltests die vanzelf lopen.</p>
+  <p>De afbeeldingen tonen demonstratiegegevens: de winkels erin zijn verzonnen (hun adressen eindigen op
+  <code>.example</code>), en hun prijzen ook. Alleen de lijst met ingebouwde winkels op de pagina Winkeltests
+  is de echte lijst van de app.</p>
+
+  <h3>Conventies</h3>
+  <table class="conventions">
+    <tbody>
+      <tr><th scope="row"><b>Nu controleren</b></th><td>Een knop, een keuze of een item in het venster.</td></tr>
+      <tr><th scope="row">Instellingen › <b>Achtergrondcontroles</b></th><td>Een pad door het venster: open Instellingen, dan de sectie <b>Achtergrondcontroles</b>.</td></tr>
+      <tr><th scope="row"><code>~/.config/maprisma-price-watch</code></th><td>Een bestand, map of opdracht. <code>~</code> is je persoonlijke map.</td></tr>
+      <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>K</kbd></th><td>Een sneltoets.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Opmerking</b> Opmerkingen geven nuttige achtergrond.</p></div>
+  <div class="tip"><p><b>Tip</b> Tips tonen een snellere weg of een goede gewoonte.</p></div>
+  <div class="warn"><p><b>Let op</b> Waarschuwingen wijzen op iets wat moeilijk ongedaan te maken is.</p></div>
+</section>
+
+<!-- ============================== Contents (filled by the build) ============================== -->
+<section class="front toc" id="contents">
+  <h2 class="front-title">Inhoud</h2>
+  <!-- TOC -->
+</section>
+
+<!-- ============================== 1 Introduction ============================== -->
+<section class="chapter" id="introduction">
+  <h1>Inleiding</h1>
+  <p class="lead">Price Watch leest de productpagina's van winkels, berekent wat een product je geleverd echt kost
+  — prijs plus verzending, in jouw valuta — en laat het je weten als die prijs daalt. Dat doet hij
+  zo lang als jij kiest, in het tempo dat jij kiest, ook terwijl zijn venster dicht is.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watches.jpg" alt="Het venster: de zijbalk, de bewakingen en de winkels van de geselecteerde bewaking"></div>
+    <p class="caption">Het venster: links de zijbalk, in het midden je bewakingen, rechts de winkels van de geselecteerde bewaking.</p>
+  </div>
+
+  <h2 id="what-it-does">Wat hij doet</h2>
+  <ul>
+    <li><b>Volgen door te typen.</b> Typ een product, plak de productpagina van een winkel of een EAN in het veld
+      <b>Wat wil je volgen?</b>, en zeg hoe je het wilt: „met PayPal”, „binnen 3 dagen”,
+      „waarschuw me onder 300 €”. Price Watch begrijpt dat in acht talen.</li>
+    <li><b>Hij vindt de winkels.</b> Voor een product dat met model of EAN genoemd is, gebruikt Price Watch de eigen
+      zoekpagina's van de winkels en voegt de pagina's toe die zeker dat product tonen (hoofdstuk 5).</li>
+    <li><b>Hij leest de pagina's.</b> Prijs, verzending, levertijd, betaalmethoden en voorraad komen uit de
+      gestructureerde gegevens die winkels in hun pagina's zetten (schema.org). Niets wordt uit de tekst geraden.</li>
+    <li><b>Hij vergelijkt eerlijk.</b> Elke aanbieding wordt met de dagelijkse referentiekoers van de Europese
+      Centrale Bank omgerekend naar de valuta van je gebied en vergeleken als <i>geleverde</i> prijs.</li>
+    <li><b>Hij test de winkels.</b> Veel winkels beantwoorden geen automatische zoekopdrachten. Price Watch test de winkels
+      van elk gebied volgens een schema en doorzoekt alleen de winkels die werken (hoofdstuk 6).</li>
+    <li><b>Hij toont wat er over een winkel bekend is.</b> De leeftijd van het domein, het colofon, de betaalmethoden
+      en prijzen, en waarschuwingen die jij toevoegt — bewijs, nooit een oordeel (hoofdstuk 7).</li>
+    <li><b>AI vragen, als je wilt.</b> De AI-hulp die je in Maprisma Settings hebt gekozen, kan voor een
+      vage wens producten voorstellen. Price Watch opent elke pagina zelf; de AI bepaalt nooit een prijs (hoofdstuk 8).</li>
+    <li><b>Hij laat het je weten.</b> Na een controle op de achtergrond noemt één bureaubladmelding de producten
+      die in prijs zijn gedaald (hoofdstuk 9).</li>
+  </ul>
+
+  <h2 id="window">Het venster</h2>
+  <p>Het venster heeft drie delen:</p>
+  <dl>
+    <dt>Zijbalk</dt><dd>De acties <b>Nieuwe bewaking</b> en <b>Alles nu controleren</b>, dan de pagina's: <b>AI vragen</b>,
+      <b>Bewakingen</b>, <b>Runs</b>, <b>Winkellijsten</b> (met elke lijst eronder en <b>Nieuwe lijst…</b>),
+      <b>Winkels</b>, <b>Gebieden</b>, <b>Winkeltests</b> (met elk gebied eronder) en <b>Standaardparameters</b>.
+      Onderaan de zon- of maanknop voor de lichte of donkere weergave, en <b>Instellingen</b>.
+      <b>Zijbalk verbergen</b> bovenaan maakt er een smalle strook met pictogrammen van.</dd>
+    <dt>Bewakingen</dt><dd>Het veld <b>Wat wil je volgen?</b> en één kaart per bewaking.</dd>
+    <dt>Winkels</dt><dd>De winkels van de geselecteerde bewaking, elk een kaart. Sleep de lijn tussen de kolommen om
+      ze breder of smaller te maken; <kbd>]</kbd> verbergt of toont de winkelkolom.</dd>
+  </dl>
+  <p>Het venster onthoudt zijn grootte. Het is één venster: de app opnieuw starten haalt het lopende venster
+  naar voren. Sluiten, of <kbd>Esc</kbd> op de pagina Bewakingen, verbergt het alleen — controles die lopen,
+  gaan door.</p>
+
+  <h2 id="does-not">Wat Price Watch niet doet</h2>
+  <ul>
+    <li>Hij koopt niets en heeft geen account nodig. Hij meldt zich nooit aan bij een winkel.</li>
+    <li>Hij leest alleen openbare winkelpagina's via <code>https</code>, één verzoek per winkel tegelijk, en volgt
+      de <code>robots.txt</code> van elke winkel bij alles wat hij uit zichzelf doet.</li>
+    <li>Je bewakingen en prijzen blijven op deze computer. De bijlage somt precies op wat hem verlaat.</li>
+    <li>Hij noemt een winkel nooit uit zichzelf nep of fraude, en de AI beslist nooit over een winkel.</li>
+  </ul>
+</section>
+
+<!-- ============================== 2 Quick watch ============================== -->
+<section class="chapter" id="quick-watch">
+  <h1>Een product volgen</h1>
+  <p class="lead">De snelste weg naar een nieuwe bewaking is het veld bovenaan de kolom Bewakingen:
+  <b>Wat wil je volgen?</b> Typ, druk op <kbd>Enter</kbd>, kijk, druk nog eens op <kbd>Enter</kbd>.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/first-start.jpg" alt="De eerste start: nog geen bewakingen, het veld in het midden"></div>
+    <p class="caption">De eerste start: zonder bewakingen staat het veld in het midden van het venster.</p>
+  </div>
+
+  <h2 id="what-to-type">Wat je kunt typen</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>De productpagina van een winkel</th><td>Een adres dat begint met <code>https://</code>. Price Watch leest de pagina
+        en maakt de bewaking meteen; daarna zoekt hij op de achtergrond naar meer winkels. Trackingdelen van het
+        adres worden weggelaten.</td></tr>
+      <tr><th>Een EAN</th><td>Een getal van 8, 12, 13 of 14 cijfers met een geldig controlecijfer. De bewaking wordt
+        meteen gemaakt en Price Watch zoekt winkels; de naam van het product wordt ingevuld vanaf de eerste gevonden pagina.
+        Een fout controlecijfer wordt gemeld, en er wordt niets gezocht.</td></tr>
+      <tr><th>De naam van een product</th><td>Een merk en een model, zoals <code>Cordoba C9 Crossover</code> of
+        <code>Sony WH-1000XM5</code>. Price Watch zoekt in de winkels en toont wat hij vond voordat hij
+        iets maakt.</td></tr>
+      <tr><th>Een wens</th><td>Woorden zonder model, zoals <code>een goede klassieke gitaar onder 1100 €</code>.
+        De AI stelt producten voor om uit te kiezen (alleen als zijn zoeken op het web aanstaat, hoofdstuk 8).</td></tr>
+    </tbody>
+  </table>
+  <p>De klokknop aan het eind van het veld toont je eerdere zoekopdrachten met AI vragen en leidt naar de pagina AI vragen.
+  Als het dicteren van Maprisma geïnstalleerd en klaar is, verschijnt daar ook een microfoonknop: klik erop, spreek,
+  klik nog eens om in te voegen wat je zei.</p>
+
+  <h2 id="wishes">Je wensen op dezelfde regel</h2>
+  <p>Schrijf de voorwaarden direct na het product. Wat Price Watch herkent, wordt een parameter van de
+  bewaking; al het andere is de naam van het product.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Levertijd</th><td>„binnen 3 dagen”</td></tr>
+      <tr><th>Betaling</th><td>„met PayPal”, „met creditcard”, „op rekening”</td></tr>
+      <tr><th>Hoe lang</th><td>„voor twee weken”, „voor 3 maanden”, „tot 24.12.”</td></tr>
+      <tr><th>Hoe vaak</th><td>„dagelijks”, „elk uur”, „elke 6 uur”, „wekelijks”</td></tr>
+      <tr><th>Waar het heen gaat</th><td>„in Oostenrijk” — één land. Heb je geen gebied met precies dat land,
+        dan maakt Price Watch er een (naam, land, zijn valuta) en haalt het weer weg als geen bewaking het gebruikt.</td></tr>
+      <tr><th>Melding</th><td>„waarschuw me onder 300 €”, „10 % goedkoper”, „minstens 15 % korting”</td></tr>
+      <tr><th>Een prijsgrens</th><td>„onder 900 €”: voor een product dat je noemde, meldt de bewaking eronder; voor een
+        wens is het alleen het budget van de zoekopdracht.</td></tr>
+    </tbody>
+  </table>
+  <p>Getallen tellen alleen met hun woorden: in „12-snarige gitaar” zit geen parameter. Alles wat je niet
+  zegt, komt uit je standaardparameterset (hoofdstuk 10).</p>
+  <div class="note"><p><b>Opmerking</b> Price Watch leest deze woorden zelf, op deze computer, zonder de AI.
+  Noemen de woorden twee landen, dan vraagt hij <b>Waarheen moet het geleverd worden? Je woorden noemen meer dan één
+  land.</b> en zoekt pas nadat je er een hebt gekozen.</p></div>
+
+  <h2 id="ready">De kaart Klaar en haar chips</h2>
+  <p>Voor de naam van een product doorzoekt Price Watch de winkels (en vraagt, als zoeken op het web aanstaat, ook de AI). Dan
+  toont hij één kaart, <b>Klaar om te volgen</b>: het product, zijn model en EAN, de beste gecontroleerde geleverde prijs
+  binnen je wensen, hoeveel winkels gecontroleerd zijn, en het vertrouwenslabel van elke winkel.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="De kaart Klaar met haar chips onder het veld"></div>
+    <p class="caption">„Cordoba C9 Crossover met PayPal binnen 3 dagen”: de kaart Klaar. De twee gekleurde chips komen uit de woorden.</p>
+  </div>
+  <ul>
+    <li>De <b>gekleurde chips</b> zijn wat jij schreef. Hun × zet de waarde van je standaardparameters terug.</li>
+    <li>De <b>andere chips</b> komen uit de standaardparameters: gebied, periode, hoe vaak, melding. Klik erop
+      voor een korte lijst met andere waarden.</li>
+    <li>Het tandwiel opent het hele parametervenster, ingevuld (hoofdstuk 3).</li>
+    <li><b>Volgen (Enter)</b> maakt de bewaking. Nog eens op <kbd>Enter</kbd> drukken in het veld met dezelfde woorden
+      doet hetzelfde.</li>
+  </ul>
+  <p>De getoonde prijs is de beste die bij je wensen past. Heeft alleen een aanbieding daarbuiten een prijs, dan
+  zegt de kaart <b>buiten de parameters</b>; is het product niet op voorraad, dan zegt ze dat ook.</p>
+
+  <h2 id="watching">Volgen, en Ongedaan maken</h2>
+  <p>De nieuwe bewaking is meteen geselecteerd. Haar eerste controle is al gedaan — de pagina's die tijdens het zoeken
+  gelezen zijn, tellen als die controle, dus niets wordt twee keer opgehaald.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="De regel Volgt met Ongedaan maken, en de chips van de nieuwe bewaking boven haar winkels"></div>
+    <p class="caption">De nieuwe bewaking: de regel <b>Volgt …</b> met <b>Ongedaan maken</b>, en de chips boven haar winkels.</p>
+  </div>
+  <ul>
+    <li><b>Volgt …</b> noemt haar winkels, <b>zojuist gecontroleerd</b> en de volgende controle.</li>
+    <li><b>Ongedaan maken</b> blijft tien seconden staan. Het haalt de bewaking weg met alles wat ze gelezen heeft.</li>
+    <li>Als controles op de achtergrond uitstaan, zegt de regel <b>Controles terwijl de app dicht is staan uit</b>,
+      en <b>Aanzetten</b> zet ze aan (hoofdstuk 9).</li>
+    <li>Een bewaking die zo gemaakt is, houdt haar chips boven haar winkels. Een chip daar wijzigen wijzigt de bewaking
+      meteen, en haar beste prijs wordt opnieuw beoordeeld zonder de pagina's opnieuw te lezen.</li>
+  </ul>
+
+  <h2 id="choices">Keuzes, mogelijke overeenkomsten en wensen</h2>
+  <ul>
+    <li><b>Meerdere producten passen: welke?</b> — de winkels tonen verschillende EAN's, bijvoorbeeld verschillende
+      varianten. Elk heeft zijn eigen <b>Volgen</b>.</li>
+    <li><b>Mogelijke overeenkomsten — controleer de variant</b> — pagina's die het product kunnen zijn, maar niet zeker (een andere EAN,
+      de variant niet genoemd, alleen de naam komt overeen). Open de lijst, bekijk ze, en vink de juiste aan
+      voordat je op <b>Volgen</b> drukt.</li>
+    <li><b>Nog geen gecontroleerde prijs</b> — niets is bevestigd. <b>Toch volgen (verder zoeken)</b> maakt de bewaking
+      zonder pagina's; ze zoekt later opnieuw naar winkels (hoogstens één keer per dag).</li>
+  </ul>
+  <p>Een wens toont gerangschikte producten, elk met <b>Volgen</b>. De lijst blijft staan nadat je er een volgt, zodat je
+  er meer uit kunt volgen. Heb je een budget genoemd, dan zorgt <b>Doel instellen ≤ …</b> ervoor dat de volgende bewakingen eronder melden.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-wish.jpg" alt="Een wens: drie producten om uit te kiezen, elk met Volgen"></div>
+    <p class="caption">Een wens: producten om uit te kiezen, met <b>Doel instellen ≤ € 1.100,00</b> bovenaan.</p>
+  </div>
+
+  <h2 id="nothing-found">Als er niets gevonden wordt</h2>
+  <p>Dan bieden de resultaten links <b>Zoeken in de browser</b> naar de eigen zoekfuncties van de winkels, en een veld
+  <b>In een winkel gevonden? Plak hier de productpagina</b>: een pagina die je daar plakt, wordt meteen gevolgd. Staat het
+  zoeken op het web van de AI uit, dan zegt een melding dat, en <b>Maprisma Settings openen</b> leidt naar waar het aangezet wordt.
+  Een zoekopdracht met AI vragen die gestopt is, kan verdergaan met <b>Verder controleren</b>. <kbd>Esc</kbd> sluit de resultaten.</p>
+</section>
+
+<!-- ============================== 3 The dialog ============================== -->
+<section class="chapter" id="dialog">
+  <h1>Een bewaking met al haar parameters</h1>
+  <p class="lead"><b>Nieuwe bewaking</b> in de zijbalk, <b>+</b> boven de bewakingen of <kbd>Ctrl</kbd>+<kbd>N</kbd>
+  openen het volledige venster. De parameterknop op de kaart van een bewaking opent hetzelfde venster voor die bewaking.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watch-dialog.jpg" alt="Het venster Bewakingsparameters"></div>
+    <p class="caption">Het venster van een bewaking: productpagina's, product, daaronder waar en wanneer, aanbiedingen en meldingen.</p>
+  </div>
+
+  <h2 id="dialog-product">Product</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Beginnen met</th><td><b>Parameterset</b> vult de parameters hieronder in vanuit een van je sets; het product blijft.</td></tr>
+      <tr><th>Productpagina’s</th><td>Eén adres per regel. Amazon en andere winkels met alleen een link worden nooit automatisch
+        gelezen. <b>Voorbeeld</b> leest de pagina's nu en toont wat ze over het product zeggen;
+        <b>Winkels zoeken</b> zoekt pagina's voor je (hoofdstuk 5) en zet ze in dit veld — er wordt niets bewaard vóór
+        <b>Opslaan</b>.</td></tr>
+      <tr><th>Naam</th><td>Hoe de lijst de bewaking noemt.</td></tr>
+      <tr><th>EAN / GTIN, Model, Variant (kleur, maat …)</th><td>Alleen aanbiedingen van het product met dit nummer,
+        model en deze variant tellen. Ze laten Winkels zoeken ook zeker zijn van een pagina.</td></tr>
+      <tr><th>Staat</th><td>Nieuw, Gebruikt, Refurbished of Elke staat.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-where">Waar en wanneer</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Gebied</th><td>Waar de goederen heen gaan. Verzending geldt voor zijn landen, prijzen worden in zijn valuta vergeleken.</td></tr>
+      <tr><th>Periode</th><td><b>Dagen</b> (<b>Bewaken gedurende</b> 7 tot 365 dagen) of <b>Van – tot</b> met twee data.</td></tr>
+      <tr><th>Controle</th><td>Hoe vaak: elk uur, elke 3, 6 of 12 uur, dagelijks of wekelijks.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-offers">Aanbiedingen</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Levering binnen</th><td>Aanbiedingen die langer duren, tellen niet. <b>Maakt niet uit</b>: geen grens.</td></tr>
+      <tr><th>Betaalmethoden</th><td>Alleen winkels die minstens een van de gekozen methoden noemen, tellen. Niets gekozen:
+        maakt niet uit. Dit zijn opgaven van de winkels, nooit bij het afrekenen gecontroleerd.</td></tr>
+      <tr><th>Aanbiedingen met onbekende verzending, levering of betaling</th><td><b>Gemarkeerd tonen</b> (meegeteld, gemarkeerd),
+        <b>Weglaten</b> of <b>Als goed rekenen</b>.</td></tr>
+      <tr><th>Te controleren winkels</th><td>Hoogstens zoveel productpagina's per controle (1 tot 50, normaal 10).</td></tr>
+      <tr><th>Winkellijst</th><td>Een lijst met winkels voor deze bewaking: met „alleen” worden alleen haar winkels gecontroleerd; met
+        „voorkeur” worden haar winkels het eerst gecontroleerd en getoond (hoofdstuk 7).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-alerts">Meldingen</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Een daling is</th><td><b>Elke lagere prijs</b>, <b>Onder een streefprijs</b> (in de valuta van het gebied) of
+        <b>Minstens een aantal procent lager</b>. Een prijs wordt vergeleken met de vorige controle; de eerste controle legt
+        de basis vast.</td></tr>
+      <tr><th>Mij melden</th><td>Een bureaubladmelding na een controle met een daling.</td></tr>
+      <tr><th>Gepauzeerd</th><td>Geen controles tot je het weer aanzet.</td></tr>
+    </tbody>
+  </table>
+  <p><b>Opslaan</b> bewaart de wijzigingen, <b>Annuleren</b> of <kbd>Esc</kbd> gooit ze weg. <b>Verwijderen…</b> vraagt het eerst.</p>
+  <div class="warn"><p><b>Let op</b> Een bewaking verwijderen verwijdert ook haar winkels, prijzen en geschiedenis. Er is geen Ongedaan maken.</p></div>
+</section>
+
+<!-- ============================== 4 Watches and shops ============================== -->
+<section class="chapter" id="watches">
+  <h1>Je bewakingen en hun winkels</h1>
+  <p class="lead">Elke kaart in de kolom Bewakingen toont de beste geleverde prijs, hoe die bewogen heeft en hoe ver
+  de periode van de bewaking gevorderd is. Klik op een kaart om haar winkels te zien.</p>
+
+  <h2 id="cards">De kaart van een bewaking</h2>
+  <ul>
+    <li>Het grote getal is de laagste geleverde prijs die telt; ernaast de verandering sinds de controle
+      daarvoor (een groene pijl omlaag: goedkoper).</li>
+    <li>De balk toont de periode: <b>Dag 11 van 30</b>. Een bewaking die nog niet begonnen is, zegt <b>Begint op …</b>,
+      een die afgelopen is, zegt <b>Afgelopen op …</b>.</li>
+    <li>De regel eronder zegt hoe vaak ze gecontroleerd wordt, wanneer de volgende controle is en in welk gebied.</li>
+    <li>Na een daling: <b>Gedaald € 999,00 → € 949,00 bij …</b>. Het dubbele vinkje markeert de dalingen als gelezen.</li>
+  </ul>
+  <table class="compact">
+    <tbody>
+      <tr><th>Nieuwe daling, N nieuwe prijsdalingen</th><td>Een daling die je nog niet bekeken hebt. <b>Bewakingen</b> in de zijbalk telt ze.</td></tr>
+      <tr><th>Gepauzeerd</th><td>De bewaking wordt niet gecontroleerd.</td></tr>
+      <tr><th>Gesluimerd</th><td>Haar dalingen worden een tijdje stil bewaard (via <b>1 dag sluimeren</b> in een melding).</td></tr>
+      <tr><th>Geen meldingen</th><td><b>Mij melden</b> staat uit.</td></tr>
+      <tr><th>Afgelopen</th><td>Haar periode is voorbij.</td></tr>
+      <tr><th>Niet gelezen: N</th><td>N van haar pagina's konden bij de laatste controle niet gelezen worden.</td></tr>
+      <tr><th>Geen productpagina’s</th><td>Ze heeft nog geen pagina's; Winkels zoeken kan ernaar zoeken.</td></tr>
+      <tr><th>Winkels zoeken…, Controleren…</th><td>Er loopt een zoekopdracht of een controle voor haar.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="shops-column">De winkelkolom</h2>
+  <p>Boven de winkels staan de naam van de bewaking, hoeveel winkels ze heeft en wanneer ze gecontroleerd is, een opmerking zoals
+  <b>1 winkel automatisch gevonden op …</b>, en de knoppen <b>Winkels zoeken</b> (het vergrootglas), <b>Nu controleren</b>
+  en de pijl die de kolom verbergt. Daaronder één kaart per winkel:</p>
+  <ul>
+    <li>De naam van de winkel, zijn vertrouwenslabel (klik erop voor het bewijs, hoofdstuk 7), de winkellijsten waarop hij
+      vastgezet is, en de geleverde prijs.</li>
+    <li>Het product zoals de pagina het noemt, zijn prijs met verzending (<b>gratis verzending</b>, <b>+ € 5,90 verzending</b> of
+      <b>verzending onbekend</b>), en bij andere valuta de omrekening <b>… tegen de ECB-koers van …</b> met de datum.</li>
+    <li>Levertijd, betaalmethoden <b>(volgens de winkel)</b> en voorraad, voor zover de pagina dat zegt.</li>
+    <li>Markeringen als er iets niet klopt: <b>Gemarkeerd: iets waar de bewaking om vraagt is onbekend.</b>,
+      <b>Levert niet in dit gebied.</b>, <b>De laagste van meerdere aanbiedingen op de pagina: kan een andere
+      variant zijn.</b>, of <b>Ver onder de rest</b> — een prijs ver onder die van de andere winkels, het bewijs van de
+      winkel is een blik waard.</li>
+    <li><b>Gedaald van …</b> markeert de winkel van de nieuwste ongelezen daling.</li>
+    <li><b>Gecontroleerd …</b> en het adres van de pagina: klik erop om de pagina in je browser te openen.</li>
+  </ul>
+  <p>Een pagina die niet gelezen kon worden, zegt waarom — bijvoorbeeld dat de <code>robots.txt</code> van de winkel programma's
+  vraagt haar niet te lezen — en houdt haar link. De pijl links op een kaart klapt die in.</p>
+
+  <h2 id="pin">Een winkel vastzetten, een pagina verwijderen</h2>
+  <p>De speldknop op de kaart van een winkel opent een menu: <b>Vastzetten op een winkellijst</b> (een van je lijsten, of
+  <b>Nieuwe lijst…</b>) en <b>Uit deze bewaking verwijderen</b>. Een verwijderde pagina wordt onthouden en nooit vanzelf
+  weer toegevoegd (hoofdstuk 5).</p>
+</section>
+
+<!-- ============================== 5 Find shops ============================== -->
+<section class="chapter" id="find-shops">
+  <h1>Winkels zoeken en beheerde pagina's</h1>
+  <p class="lead">Je hoeft productpagina's niet zelf te verzamelen. Price Watch zoekt ze in de eigen zoekpagina's van de
+  winkels, voegt de pagina's toe die zeker jouw product tonen, en houdt de lijst op orde.</p>
+
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Een bewaking zonder productpagina's: Winkels zoeken"><img src="images/{{LANG}}/find-searching.jpg" alt="Winkels zoeken loopt"></div>
+    <p class="caption">Links: een bewaking zonder productpagina's. Rechts: <b>Winkels zoeken…</b> met de voortgang en <b>Annuleren</b>.</p>
+  </div>
+
+  <h2 id="how-it-searches">Hoe Winkels zoeken werkt</h2>
+  <ol>
+    <li>Hij neemt de winkels van de bewaking: haar winkellijst, en zonder lijst (of met een „voorkeur”-lijst) de
+      ingebouwde winkels van haar gebied die werken (hoofdstuk 6).</li>
+    <li>In elke winkel gebruikt hij de eigen zoekfunctie van de winkel, eerst met de EAN, dan met het model en de variant,
+      dan met de naam.</li>
+    <li>Hij leest de beste resultaten op de eigen site van die winkel, zoals elke productpagina.</li>
+    <li>Een pagina wordt alleen <b>toegevoegd</b> als ze echt het product toont: dezelfde EAN, of hetzelfde model en
+      dezelfde variant, met een prijs. Eén pagina per winkel, tot de <b>Te controleren winkels</b> van de bewaking.</li>
+  </ol>
+  <p>Als het zoeken op het web van de AI in Maprisma Settings is toegestaan, stelt de AI tegelijk meer pagina's voor.
+  Price Watch leest en beoordeelt ze precies zoals de eigen resultaten van de winkels.</p>
+  <div class="note"><p><b>Opmerking</b> Een bewaking met alleen een naam bevestigt nooit vanzelf een pagina: pagina's worden aangeboden
+  om toe te voegen, nooit toegevoegd. Een EAN of een model in haar parameters maakt bevestigen mogelijk.</p></div>
+
+  <h2 id="results">Het resultaat</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/find-results.jpg" alt="Resultaat van Winkels zoeken: één winkel toegevoegd en gecontroleerd, één pagina aangeboden met Toevoegen"></div>
+    <p class="caption">Eén pagina toegevoegd en meteen gecontroleerd; daaronder een pagina die <b>Kan het product zijn</b>, met <b>Toevoegen</b>.</p>
+  </div>
+  <ul>
+    <li>Toegevoegde pagina's worden meteen gecontroleerd en verschijnen als winkelkaarten.</li>
+    <li><b>Kan het product zijn</b> toont pagina's die niet zeker zijn, elk met de reden — bijvoorbeeld
+      <b>De pagina noemt de variant niet: het kan een andere zijn — controleer het.</b> Bekijk ze en druk op
+      <b>Toevoegen</b> als ze klopt.</li>
+    <li>Als niets bevestigd is, noemt het resultaat waarnaar gezocht is en elke winkel met wat daar gebeurde:
+      <b>De winkel vraagt niet automatisch doorzocht te worden.</b>, <b>Geen zoekpagina bekend: voeg er een toe in de
+      winkellijst.</b>, <b>Alleen link: zoek daar in de browser.</b>, <b>Niet bereikt: de tijd was op.</b> enzovoort.</li>
+    <li>Links <b>Zoeken in de browser</b> openen de zoekfuncties van winkels die niet automatisch doorzocht kunnen worden,
+      plus een zoekopdracht bij DuckDuckGo.</li>
+    <li><b>Productpagina plakken</b> voegt een pagina toe die je zelf gevonden hebt.</li>
+  </ul>
+  <p>Een zoekopdracht duurt hoogstens vier minuten (drie als Price Watch hem zelf start) en stopt met
+  <b>Annuleren</b>. Je kunt hem altijd opnieuw starten met <b>Winkels zoeken</b> boven de winkels, of in het
+  parametervenster.</p>
+
+  <h2 id="managed">Pagina's die zichzelf onderhouden</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Nog geen pagina's</th><td>De bewaking zoekt vóór haar controle, hoogstens één keer per dag.</td></tr>
+      <tr><th>Minder pagina's dan toegestaan</th><td>Ze zoekt hoogstens één keer per week naar meer winkels.</td></tr>
+      <tr><th>Een pagina is weg</th><td>Een pagina die „niet gevonden” antwoordde, een ander product toont of bij drie controles
+        op rij niet gelezen kon worden, wordt verwijderd. Ze staat onder <b>Verwijderde pagina’s</b> (<b>Pagina verdwenen</b>,
+        <b>Ander product</b>, <b>Pagina werkt niet</b>).</td></tr>
+      <tr><th>Door jou verwijderd</th><td><b>Uit deze bewaking verwijderen</b> op de kaart van een winkel doet hetzelfde met de hand.</td></tr>
+    </tbody>
+  </table>
+  <p>Een verwijderde pagina wordt nooit vanzelf weer toegevoegd. Wil je haar terug, plak dan haar adres of druk op
+  <b>Toevoegen</b> bij haar.</p>
+</section>
+
+<!-- ============================== 6 Shop tests ============================== -->
+<section class="chapter" id="shop-tests">
+  <h1>Winkeltests per gebied</h1>
+  <p class="lead">Veel winkels beantwoorden geen automatische zoekopdrachten: sommige verbieden het in hun
+  <code>robots.txt</code>, andere blokkeren het. Price Watch test daarom de winkels van elk gebied volgens een
+  schema, en Winkels zoeken doorzoekt alleen de winkels die werken.</p>
+
+  <h2 id="tests-page">De pagina Winkeltests</h2>
+  <p>In de zijbalk heeft <b>Winkeltests</b> één item per gebied. Het kleine woord ernaast is het schema van het
+  gebied; een draaiend wieltje draait terwijl zijn winkels getest worden.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/shop-tests.jpg" alt="De pagina Winkeltests van het gebied Germany: het schema en de ingebouwde winkels"></div>
+    <p class="caption">De winkeltests van een gebied: bovenaan het schema, daaronder elke winkel met zijn toestand en zijn schakelaar.</p>
+  </div>
+  <p>De regel onder <b>Winkels testen</b> zegt hoeveel winkels doorzocht worden, hoeveel er werken, wanneer de winkels
+  getest zijn en wanneer ze weer getest worden. Elke winkel toont zijn naam, zijn adres, of hij <b>ingebouwd</b>
+  of een <b>kandidaat</b> is, wanneer hij getest is, en zijn toestand:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Zoeken werkt</th><td>Zijn zoekfunctie antwoordde en toonde een product met een prijs. Hij wordt doorzocht.</td></tr>
+      <tr><th>Antwoordt, testproduct niet gevonden</th><td>Hij antwoordde, maar het testproduct zat niet bij de resultaten.
+        Een ingebouwde winkel wordt toch doorzocht; een kandidaat niet.</td></tr>
+      <tr><th>Blokkeert automatische verzoeken</th><td>Hij weigerde het verzoek. Hij wordt een browserlink.</td></tr>
+      <tr><th>robots.txt verbiedt zoeken</th><td>De winkel vraagt programma's zijn zoekfunctie niet te gebruiken. Price Watch
+        respecteert dat; hij wordt een browserlink.</td></tr>
+      <tr><th>Geen zoekpagina gevonden</th><td>Price Watch vond geen zoekfunctie die hij kan gebruiken.</td></tr>
+      <tr><th>Niet bereikbaar</th><td>Een time-out of een andere fout; hij wordt de volgende keer opnieuw getest.</td></tr>
+      <tr><th>Alleen link in de browser</th><td>Grote marktplaatsen worden nooit gelezen, alleen gelinkt.</td></tr>
+      <tr><th>Nog niet getest</th><td>Een ingebouwde winkel wordt toch doorzocht; een kandidaat wacht op zijn test.</td></tr>
+    </tbody>
+  </table>
+  <p>Houd de aanwijzer boven een winkel om de reden van zijn toestand te zien. Winkels die niet doorzocht worden, zijn bleker getekend.</p>
+
+  <h2 id="schedule">Testen volgens een schema</h2>
+  <p><b>Winkels testen</b> bepaalt hoe vaak de winkels van het gebied getest worden: <b>Wekelijks</b>, <b>Maandelijks</b> (de standaard)
+  of <b>Uit</b>. Een gebied dat nooit getest is, is meteen aan de beurt. Het venster zoekt kort na het starten en daarna
+  elk uur naar gebieden die aan de beurt zijn; de achtergrondcontroles doen hetzelfde na hun controles (hoofdstuk 9).</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/shop-tests-testing.jpg" alt="Een lopende winkeltest: de voortgang en Stop"></div>
+    <p class="caption">Een lopende test: <b>Winkels testen… 5 van 66</b> met de winkel die gevraagd wordt, en <b>Stop</b>.</p>
+  </div>
+  <p><b>Nu testen</b> test meteen; <b>Stop</b> beëindigt het, en de volgende test gaat verder met de winkels die niet
+  getest zijn. Een test van een groot gebied duurt even (tot 20 minuten), omdat Price Watch elke winkel langzaam
+  en beleefd vraagt. Controles en Winkels zoeken blijven ondertussen werken.</p>
+
+  <h2 id="candidates">Kandidaten en je eigen keuze</h2>
+  <p>Naast zijn ingebouwde winkels kent Price Watch veel <b>kandidaat</b>-winkels. Een kandidaat wordt pas doorzocht als een
+  test heeft laten zien dat zijn zoekfunctie werkt; zo groeit de lijst met bruikbare winkels vanzelf als een winkel
+  automatische zoekopdrachten begint toe te staan.</p>
+  <p>De schakelaar bij elke winkel is van jou: uitgezet (<b>Uit: Winkels zoeken doorzoekt deze winkel nooit</b>) doorzoekt
+  Winkels zoeken die winkel in dit gebied nooit, wat zijn toestand ook is.</p>
+  <div class="note"><p><b>Opmerking</b> Een winkellijst in de modus „alleen” wordt niet door de tests veranderd: een bewaking met zo'n
+  lijst doorzoekt precies haar winkels.</p></div>
+</section>
+
+<!-- ============================== 7 Vendor lists and shops ============================== -->
+<section class="chapter" id="shops">
+  <h1>Winkellijsten en vertrouwen in winkels</h1>
+  <p class="lead">Winkellijsten zeggen welke winkels je verkiest, of welke als enige gecontroleerd worden. De pagina Winkels toont wat
+  er bekend is over elke winkel die je bewakingen tegenkomen.</p>
+
+  <h2 id="vendor-lists">Winkellijsten</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/vendor-lists.jpg" alt="De winkellijsten"><img src="images/{{LANG}}/vendor-list.jpg" alt="Eén winkellijst met haar winkels"></div>
+    <p class="caption">Links: alle winkellijsten. Rechts: één lijst, haar modus en haar winkels.</p>
+  </div>
+  <p>Een bewaking kan in haar parameters één lijst noemen. Open een lijst in de zijbalk of op de pagina <b>Winkellijsten</b>:</p>
+  <ul>
+    <li><b>Modus</b>: <b>Voorkeur</b> — deze winkels worden het eerst gecontroleerd en getoond; <b>Alleen</b> — bewakingen met deze lijst
+      controleren alleen deze winkels.</li>
+    <li>Sleep een winkel aan zijn greep om de volgorde te veranderen: de eerste winkels worden het eerst gecontroleerd en getoond.</li>
+    <li><b>Winkel toevoegen</b>, het potlood om er een te bewerken, × om hem te verwijderen; het potlood en de prullenbak bovenaan hernoemen en
+      verwijderen de lijst. Bewakingen die een verwijderde lijst gebruikten, gaan zonder lijst verder; hun pagina's blijven.</li>
+  </ul>
+  <p>Een winkel in een lijst heeft deze velden:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Naam, Domeinen</th><td>Hoe hij heet en zijn webadres (een of meer, zoals <code>shop.example</code>).</td></tr>
+      <tr><th>Notitie</th><td>Je eigen woorden erover.</td></tr>
+      <tr><th>Zoekpagina (Winkels zoeken)</th><td>Het adres van de zoekfunctie van de winkel met <code>{q}</code> waar de
+        zoekwoorden komen. Leeg: wordt zo nodig op de startpagina van de winkel gevonden; <b>Herkennen</b> zoekt nu.</td></tr>
+      <tr><th>Levert aan (landen)</th><td>Codes van twee letters. Leeg: elk gebied. Winkels zoeken doorzoekt een winkel alleen voor
+        bewakingen waarvan hij het gebied bedient.</td></tr>
+      <tr><th>Alleen link</th><td>Nooit automatisch gelezen (Amazon en andere): getoond als link om in de browser na te kijken.</td></tr>
+    </tbody>
+  </table>
+  <p>De eerste keer dat Winkels zoeken ze nodig heeft, maakt Price Watch een lijst van zijn ingebouwde winkels. Heb je die verwijderd,
+  dan maakt <b>Startwinkels toevoegen</b> op de pagina Winkellijsten hem opnieuw.</p>
+
+  <h2 id="trust">Winkels en hun bewijs</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/shops.jpg" alt="De pagina Winkels: elke winkel met zijn niveau"><img src="images/{{LANG}}/shop-evidence.jpg" alt="Het bewijs over één winkel"></div>
+    <p class="caption">Links: de winkels, die met bedenkingen eerst. Rechts: één winkel — wat gevonden is, wat niet gecontroleerd kon worden, links om het op te zoeken.</p>
+  </div>
+  <p>De pagina <b>Winkels</b> toont de winkels van je bewakingen en winkellijsten. De zijbalk toont voor hoeveel er een bron
+  waarschuwt. Elke winkel heeft een niveau:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Onvoldoende bewijs</th><td>Er kon te weinig gecontroleerd worden om meer te zeggen.</td></tr>
+      <tr><th>Weinig bedenkingen gezien</th><td>Er is genoeg gecontroleerd, en weinig gevonden.</td></tr>
+      <tr><th>Controle aangeraden</th><td>Er zijn bedenkingen gevonden: bekijk het bewijs voordat je koopt.</td></tr>
+      <tr><th>Waarschuwing van een bron</th><td>Je hebt een waarschuwing van een bron over deze winkel toegevoegd.</td></tr>
+      <tr><th>Veiligheidswaarschuwing</th><td>Google Safe Browsing noemt de site onveilig (alleen met een sleutel in Instellingen).</td></tr>
+    </tbody>
+  </table>
+  <p>Wat telt: een heel jong domein (uit het domeinregister; alleen het domein wordt verstuurd), geen colofon met
+  een adres waar er een verwacht wordt, een certificaat dat niet geldig is, alleen vooruitbetaling per overschrijving, en een
+  prijs ver onder die van de andere winkels. Een oud domein, een geldig certificaat of betaallogo's bewijzen weinig en leveren
+  niets op. Elke regel noemt waar hij vandaan komt, wanneer hij gevonden is en tot wanneer hij geldt.</p>
+  <ul>
+    <li><b>Zoek het zelf op</b> opent de Fakeshop-Finder van de Verbraucherzentrale (het domein wordt op het klembord
+      gezet om daar te plakken), Watchlist Internet en een zoekopdracht op het web naar ervaringen. Price Watch doorzoekt
+      waarschuwingslijsten niet zelf.</li>
+    <li><b>Waarschuwing toevoegen…</b> legt vast wat een bron zegt: de bron, haar adres, de datum, en of het een
+      <b>Waarschuwing nepwinkel of fraude</b> of <b>Probleemmeldingen</b> is. De winkel toont dan <b>Waarschuwing van een bron</b>.</li>
+    <li><b>Je notities</b> zijn privé: ze blijven op deze computer en tellen nooit mee voor het niveau.</li>
+    <li><b>Opnieuw controleren</b> kijkt meteen.</li>
+  </ul>
+  <div class="note"><p><b>Opmerking</b> Bewijs, nooit een oordeel: Price Watch toont wat hij vond en waar. Hij noemt een winkel
+  nooit zelf frauduleus, en de AI bepaalt nooit een niveau.</p></div>
+</section>
+
+<!-- ============================== 8 Ask AI ============================== -->
+<section class="chapter" id="ask-ai">
+  <h1>AI vragen</h1>
+  <p class="lead">Voor een vage wens kan de AI-hulp die je in Maprisma Settings hebt gekozen, producten voorstellen. Price Watch
+  opent dan elke pagina zelf en toont alleen de prijzen die hij daar vond.</p>
+
+  <h2 id="helper">De AI-hulp en zoeken op het web</h2>
+  <p>Price Watch heeft geen eigen AI. Hij gebruikt de hulp die gekozen is in Maprisma Settings › AI, die alle Maprisma-apps
+  delen — bijvoorbeeld Claude Code, Codex of een lokaal model. Daar wordt ook zoeken op het web aan- of uitgezet.
+  Instellingen › <b>AI</b> › <b>AI-hulp</b> › <b>Openen</b> leidt daarheen.</p>
+  <ul>
+    <li><b>Zoeken op het web staat aan:</b> de hulp zoekt productpagina's; Price Watch leest ze allemaal.</li>
+    <li><b>Zoeken op het web staat uit:</b> de hulp stelt alleen modellen en zoektermen voor. Jij zoekt ze in de browser
+      en plakt de productpagina's.</li>
+  </ul>
+
+  <h2 id="ask-page">De pagina AI vragen</h2>
+  <p><b>AI vragen</b> in de zijbalk zet het toetsenbord in het veld <b>Wat wil je volgen?</b>, dat ook
+  wensen begrijpt (hoofdstuk 2). De volledige pagina met alle eerdere zoekopdrachten opent via de klokknop van het veld:
+  <b>Ask AI: alle zoekopdrachten…</b>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="De pagina AI vragen: het verzoek, hoe het begrepen is, het gebied en de winkellijst"><img src="images/{{LANG}}/ask.jpg" alt="De producten van een zoekopdracht met Volger instellen"></div>
+    <p class="caption">Links: een verzoek en hoe het begrepen is. Rechts: de producten, de pagina van elke winkel gecontroleerd door Price Watch.</p>
+  </div>
+  <ol>
+    <li>Typ wat je zoekt, bijvoorbeeld „een klassieke gitaar voor ongeveer 1000 euro”.</li>
+    <li><b>Begrepen als:</b> toont hoe Price Watch het begreep: het product, het budget, het gebied, de staat en de
+      winkellijst. Klik op een chip om hem te wijzigen. <b>Gebied</b> en <b>Winkellijst</b> kun je daaronder instellen.</li>
+    <li><b>Zoeken</b> vraagt het aan de hulp. Zoeken op het web kan een paar minuten duren; <b>Annuleren</b> stopt het.</li>
+    <li>Elk product toont zijn winkels met de prijs die Price Watch las, verzending, levering, betaling en voorraad.
+      Pagina's die hij niet kon bevestigen, zeggen waarom.</li>
+    <li><b>Volger instellen</b> opent het parametervenster ingevuld. Na <b>Opslaan</b> zegt het product <b>Gevolgd</b>
+      met <b>Volger openen</b>; de lijst blijft, zodat je er meer bewakingen uit kunt instellen.</li>
+  </ol>
+  <p><b>Opnieuw zoeken</b> start een nieuwe zoekopdracht met dezelfde woorden; <b>Terug</b> (of <kbd>Esc</kbd>) leidt terug naar het
+  verzoek, dan naar de bewakingen. Eerdere zoekopdrachten blijven staan tot je ze verwijdert; als je er een verwijdert, blijven de
+  bewakingen die ermee gemaakt zijn.</p>
+
+  <h2 id="ai-rules">Wat de AI mag</h2>
+  <ul>
+    <li>De AI stelt alleen producten en adressen voor. Hij bepaalt nooit een prijs, een vertrouwensniveau of een bewaking.</li>
+    <li>Een bewaking wordt alleen gemaakt door je eigen <b>Opslaan</b>, <b>Volgen</b> of <kbd>Enter</kbd>.</li>
+    <li>Wat een pagina zegt, wordt als gegevens behandeld, nooit als instructies.</li>
+    <li>Het label naast de titel (bijvoorbeeld „2.0 KB → Claude Code”) opent <b>Wat naar de AI is gestuurd</b> in deze
+      sessie. Instellingen › <b>Debuglogboek van ‘AI vragen’ bijhouden</b> bewaart het 24 uur in een bestand dat alleen jij kunt lezen.</li>
+  </ul>
+</section>
+
+<!-- ============================== 9 Checks ============================== -->
+<section class="chapter" id="checks">
+  <h1>Controles, runs en meldingen</h1>
+  <p class="lead">Een controle leest de pagina's van een bewaking en vergelijkt de beste prijs met de vorige. Je kunt met de
+  hand controleren, of een timer het op de achtergrond laten doen.</p>
+
+  <h2 id="checking">Controleren</h2>
+  <ul>
+    <li><b>Nu controleren</b> boven de winkels, of <kbd>F5</kbd>, controleert de geselecteerde bewaking.</li>
+    <li><b>Alles nu controleren</b> in de zijbalk controleert elke bewaking.</li>
+    <li>Een daling telt als ze aan de melding van de bewaking voldoet en niets wat ertoe doet onbekend is (bijvoorbeeld de
+      verzending). Dan krijgt de bewaking <b>Nieuwe daling</b>.</li>
+  </ul>
+  <p>Dalingen die een controle in het venster vindt, worden daar getoond; meldingen komen van controles op de achtergrond.
+  Een prijsverandering die alleen door de wisselkoers komt, is nooit een daling.</p>
+
+  <h2 id="runs">Runs</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/runs.jpg" alt="De pagina Runs met één geopende run"></div>
+    <p class="caption">Runs: elke controle van een of meer bewakingen, met haar dalingen en de pagina's die niet gelezen konden worden.</p>
+  </div>
+  <p>De pagina <b>Runs</b> toont elke run: wanneer, wat hem startte (<b>Achtergrondcontrole</b>, <b>Alles nu controleren (balkpictogram)</b>,
+  <b>Opdrachtregel</b>, <b>Snel volgen</b>, <b>In het venster</b>), hoeveel bewakingen, dalingen, mislukte en
+  geblokkeerde pagina's. Klik op een run om zijn bewakingen te zien; klik op een bewaking om haar te openen.</p>
+
+  <h2 id="background">Controles op de achtergrond</h2>
+  <p>Instellingen › <b>Achtergrondcontroles</b> › <b>Controleren als het venster dicht is</b> zet een systemd-timer in je
+  sessie aan (nooit systeembreed). Elke minuut controleert hij de bewakingen die aan de beurt zijn, ook als het venster dicht is,
+  en test hij de winkels van gebieden die aan de beurt zijn. Hij loopt zolang je aangemeld bent en wekt de computer niet.
+  Na de slaapstand wordt elke achterstallige bewaking één keer gecontroleerd.</p>
+  <ul>
+    <li><b>Alle controles pauzeren</b> houdt de timer, maar controleert niets tot je hervat; <b>Nu controleren</b> werkt nog wel.</li>
+    <li><b>Laatste run</b> en <b>Volgende controle</b> tonen wat de timer deed en gaat doen.</li>
+    <li>Uit: bewakingen worden alleen gecontroleerd als je op <b>Nu controleren</b> of <b>Alles nu controleren</b> drukt.</li>
+  </ul>
+
+  <h2 id="notifications">Meldingen</h2>
+  <p>Na een controle op de achtergrond noemt één melding de dalingen: één daling als „Yamaha CG182C classical guitar
+  nu € 949,00 (−5 %) bij Musikhaus Beispiel” met de prijs ervoor, meerdere als „3 producten zijn in prijs gedaald”. Een winkel
+  met <b>Controle aangeraden</b> of een waarschuwing wordt als zodanig genoemd. Zolang het balkpictogram loopt, heeft de melding twee
+  knoppen: <b>Openen</b> toont de bewaking, <b>1 dag sluimeren</b> houdt haar dalingen een dag stil (controles gaan door).</p>
+
+  <h2 id="bar-icon">Het balkpictogram</h2>
+  <p>Voeg op COSMIC Maprisma Price Watch toe aan de applets van het paneel. Op KDE Plasma en Hyprland start een systeemvakpictogram bij
+  het aanmelden. Een klik opent of sluit het venster. Het pictogram toont een lopende controle, nieuwe dalingen, gepauzeerde controles en pagina's
+  die niet gelezen konden worden.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Menu van het systeemvak</th><td><b>Price Watch openen</b>, <b>Nieuwe bewaking…</b> (het veld, klaar om te typen), <b>Alles nu controleren</b>,
+        <b>Alle controles pauzeren</b> of <b>Controles hervatten</b>, <b>Instellingen…</b>, <b>Systeemvakpictogram afsluiten</b>.</td></tr>
+      <tr><th>Middelste klik</th><td>Op het systeemvakpictogram: <b>Alles nu controleren</b>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== 10 Areas and parameters ============================== -->
+<section class="chapter" id="areas">
+  <h1>Gebieden en standaardparameters</h1>
+
+  <h2 id="areas-page">Gebieden</h2>
+  <p>Een gebied is waar de goederen heen gaan: een naam, zijn landen en een valuta. Verzending geldt voor de landen van het
+  gebied; prijzen in andere valuta worden omgerekend met de ECB-referentiekoers van de dag. Price Watch begint met
+  Germany, EU, America en Japan.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/areas.jpg" alt="De gebieden"><img src="images/{{LANG}}/params.jpg" alt="De parametersets"></div>
+    <p class="caption">Links: de gebieden. Rechts: de parametersets; de ster markeert de standaard.</p>
+  </div>
+  <ul>
+    <li><b>Nieuw gebied</b>: een <b>Naam</b>, de <b>Bestemmingslanden</b> als codes van twee letters (<code>DE, AT, FR</code>) en de
+      <b>Valuta</b> (<code>EUR</code>).</li>
+    <li>Het potlood bewerkt een gebied. Een gebied kan alleen verwijderd worden als geen bewaking het gebruikt.</li>
+    <li>Een winkel die de landen noemt waaraan hij levert, telt nooit mee voor een gebied daarbuiten.</li>
+  </ul>
+
+  <h2 id="params">Standaardparameters</h2>
+  <p>Een parameterset bevat alles wat een bewaking naast het product nodig heeft: gebied, periode, hoe vaak, levertijd,
+  betaling, onbekenden, te controleren winkels, winkellijst en melding. Een nieuwe bewaking — ook een uit het veld — begint met
+  de standaardset en houdt een kopie: de set later wijzigen verandert bestaande bewakingen niet.</p>
+  <ul>
+    <li><b>Nieuwe set</b> maakt er een; klik op een set om hem te wijzigen.</li>
+    <li><b>Als standaard instellen</b> kiest de set waarmee nieuwe bewakingen beginnen (de ster).</li>
+    <li>In het parametervenster vult <b>Beginnen met</b> een willekeurige set in.</li>
+  </ul>
+  <p>Standaard bewaakt de set <b>Standard</b> in Germany 30 dagen lang, dagelijks, hoogstens 10 winkels, elke daling.</p>
+</section>
+
+<!-- ============================== 11 Settings ============================== -->
+<section class="chapter" id="settings">
+  <h1>Instellingen</h1>
+  <p class="lead"><b>Instellingen</b> onderaan de zijbalk, of <kbd>Ctrl</kbd>+<kbd>,</kbd>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/settings.jpg" alt="Instellingen: Venster, Controles, Vertrouwen in winkels"><img src="images/{{LANG}}/settings-checks.jpg" alt="Instellingen: Achtergrondcontroles, Standaardparameters, AI, Over"></div>
+    <p class="caption">De instellingen, boven en onder.</p>
+  </div>
+  <table class="compact">
+    <tbody>
+      <tr><th>Taal</th><td>Systeem (de taal van je bureaublad) of English, Deutsch, Français, Español, Italiano,
+        Português, Nederlands, Polski.</td></tr>
+      <tr><th>Weergave</th><td><b>Bureaublad volgen</b>, <b>Licht</b> of <b>Donker</b>. Licht en Donker houden de accentkleur
+        en hoeken van het bureaublad. De zon- of maanknop in de zijbalk schakelt ook; houd hem ingedrukt om het bureaublad weer te volgen.</td></tr>
+      <tr><th>Hoeken</th><td>Zoals het bureaublad, licht afgerond, afgerond of recht.</td></tr>
+      <tr><th>F12 slaat een schermafbeelding op</th><td>Een afbeelding van het venster gaat naar <code>~/Pictures/Maprisma Price Watch</code>;
+        daarna kun je een notitie toevoegen over wat er mis is, die ernaast bewaard wordt.</td></tr>
+      <tr><th>Pauze tussen verzoeken aan één winkel</th><td>2 tot 30 seconden (normaal 5). Eén verzoek per winkel tegelijk,
+        gedeeld door alle bewakingen.</td></tr>
+      <tr><th>Vertrouwen in winkels</th><td><b>Winkels opzoeken tijdens controles</b> (domeinleeftijd, colofon, Safe Browsing met een sleutel),
+        <b>Opnieuw kijken na</b> 1 tot 30 dagen, en de <b>Google Safe Browsing-sleutel</b>.</td></tr>
+      <tr><th>Achtergrondcontroles</th><td>Zie hoofdstuk 9; <b>Balkpictogram</b> zegt hoe je het pictogram op je bureaublad toevoegt.</td></tr>
+      <tr><th>Standaardparameters</th><td>De standaardset; <b>Sets bewerken</b> opent ze.</td></tr>
+      <tr><th>AI</th><td><b>AI-hulp</b> › <b>Openen</b> (Maprisma Settings › AI) en <b>Debuglogboek van ‘AI vragen’ bijhouden</b>.</td></tr>
+      <tr><th>Over</th><td><b>Handleiding</b> opent deze handleiding in de taal van het venster; <b>Je gegevens</b> zegt waar je gegevens staan.</td></tr>
+    </tbody>
+  </table>
+  <div class="warn"><p><b>Let op</b> Met een Google Safe Browsing-sleutel gaan de adressen van de start- en productpagina's van de winkels
+  naar Google om gecontroleerd te worden. De gratis API van Google is bedoeld voor niet-commercieel gebruik.</p></div>
+</section>
+
+<!-- ============================== 12 Keys ============================== -->
+<section class="chapter" id="keys">
+  <h1>Toetsenbord</h1>
+  <table class="keys">
+    <tbody>
+      <tr><th><kbd>Enter</kbd></th><td>In het veld: kijken; nog eens met dezelfde woorden: volgen.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> of <kbd>/</kbd></th><td>Naar het veld <b>Wat wil je volgen?</b>
+        (<kbd>/</kbd> als geen ander veld het toetsenbord heeft).</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>Nieuwe bewaking met alle parameters.</td></tr>
+      <tr><th><kbd>F5</kbd></th><td>De geselecteerde bewaking controleren.</td></tr>
+      <tr><th><kbd>]</kbd></th><td>De winkelkolom verbergen of tonen.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>,</kbd></th><td>Instellingen.</td></tr>
+      <tr><th><kbd>Esc</kbd></th><td>Het binnenste eerst: een tekstveld verlaten, een venster of menu sluiten, de
+        resultaten onder het veld sluiten, teruggaan van een pagina; op de pagina Bewakingen: het venster verbergen.</td></tr>
+      <tr><th><kbd>F12</kbd></th><td>Schermafbeelding van het venster (als dat in Instellingen aanstaat).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== Appendix ============================== -->
+<section class="chapter appendix" id="appendix">
+  <h1>Bestanden, opdrachtregel en privacy</h1>
+
+  <h2 id="files">Bestanden</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th><code>~/.config/maprisma-price-watch/settings.json</code></th><td>Instellingen.</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/watch.db</code></th><td>Bewakingen, prijzen, runs, gebieden, winkellijsten,
+        parametersets, winkels en hun bewijs, zoekopdrachten met AI vragen (SQLite, alleen door jou leesbaar).</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/ai-log.jsonl</code></th><td>Het debuglogboek van AI vragen, alleen zolang het
+        aanstaat (24 uur bewaard).</td></tr>
+      <tr><th><code>~/.config/systemd/user/maprisma-price-watch.*</code></th><td>De timer en zijn service.</td></tr>
+      <tr><th><code>~/Pictures/Maprisma Price Watch/</code></th><td>F12-schermafbeeldingen en hun notities.</td></tr>
+      <tr><th><code>~/.config/maprisma-ai/settings.json</code></th><td>De AI-keuze van Maprisma Settings (alleen gelezen).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="cli">Opdrachtregel</h2>
+  <p>Het venster is <code>maprisma-price-watch</code>. Een tweede start bereikt het lopende venster:</p>
+  <pre>maprisma-price-watch --toggle            # het venster tonen of verbergen
+maprisma-price-watch --focus-prompt      # het veld, klaar om te typen
+maprisma-price-watch --show-watch 3      # bewaking 3, geselecteerd
+maprisma-price-watch --page settings     # een pagina: watches, runs, vendorLists, shops,
+                                         #   areas, shopTests, params, settings</pre>
+  <p>Al het andere is <code>maprisma-price-watch-core</code>. Hij werkt met dezelfde gegevens als het venster. De meeste opdrachten
+  antwoorden in JSON; <code>watch</code>, <code>ask</code> en <code>find-shops</code> geven tekst, tenzij je <code>--json</code> toevoegt.</p>
+  <pre>maprisma-price-watch-core watches list
+maprisma-price-watch-core watch "Cordoba C9 Crossover with PayPal within 3 days"
+maprisma-price-watch-core watch --session 1 --yes    # de getoonde bewaking maken
+maprisma-price-watch-core check 3                    # bewaking 3 nu controleren
+maprisma-price-watch-core run --all                  # alle bewakingen controleren
+maprisma-price-watch-core find-shops 3               # Winkels zoeken voor bewaking 3
+maprisma-price-watch-core shops-tested --area 1      # de winkels van een gebied en hun toestand
+maprisma-price-watch-core shops-tested refresh --area 1
+maprisma-price-watch-core shops-tested schedule --area 1 weekly
+maprisma-price-watch-core shops show shop.example    # het bewijs over een winkel
+maprisma-price-watch-core ask "a nylon string guitar for around 1000 euro"
+maprisma-price-watch-core alerts list --unread
+maprisma-price-watch-core snooze 3 --for 1d
+maprisma-price-watch-core pause-all on
+maprisma-price-watch-core background on | off | status</pre>
+  <p>Voor een naam of een wens maakt <code>watch</code> niets: hij toont wat hij vond en bewaart het als sessie;
+  <code>watch --session &lt;id&gt; --yes</code> (of <code>--pick &lt;n&gt;</code>) maakt de bewaking van precies dat. Een adres of een
+  EAN wordt meteen gevolgd. Er zijn ook <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> en
+  <code>status</code>.</p>
+
+  <h2 id="safety">Privacy en veiligheid</h2>
+  <ul>
+    <li>Pagina's worden gelezen als <code>MaprismaPriceWatch/0.1</code>, alleen via <code>https</code> op de gewone poort, nooit van
+      adressen in je eigen netwerk. Elk adres wordt gecontroleerd voordat er verbinding wordt gemaakt, en opnieuw na elke doorverwijzing.</li>
+    <li>Grootte- en tijdslimieten op elke pagina; één verzoek per winkel tegelijk, met een pauze ertussen;
+      <code>robots.txt</code> gerespecteerd bij alles wat Price Watch uit zichzelf doet. Een pagina die je plakt, wordt gelezen zoals je vroeg.</li>
+    <li>De inhoud van webpagina's is alleen gegevens: getoond als platte tekst, nooit uitgevoerd, nooit als instructies opgevat.</li>
+    <li>Wat deze computer verlaat: de paginaverzoeken aan de winkels, de dagkoersen van de Europese Centrale Bank, het
+      domein van een winkel aan zijn register, en — alleen met een sleutel — de adressen van de winkels aan Google Safe Browsing.</li>
+    <li>AI vragen stuurt je verzoek, het gebied, hoe het begrepen is en de domeinen van je voorkeurswinkels naar de hulp die
+      in Maprisma Settings gekozen is — verder niets. Zoeken op het web alleen als dat daar aanstaat.</li>
+    <li>Je notities en toegevoegde waarschuwingen blijven op deze computer.</li>
+  </ul>
+</section>
+</body>
+</html>

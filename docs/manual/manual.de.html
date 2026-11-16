@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Maprisma Price Watch — Benutzerhandbuch</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<!--
+  The source of the user manual. Edit this file, then run  python3 docs/manual/build.py --all
+  (screenshots: docs/manual/shots.sh, made by flutter_app/test/manual_shots_test.dart). Rules:
+  - every chapter is <section class="chapter" id="…"> with one <h1>; sections inside are <h2 id="…">;
+    the contents page, the PDF bookmarks and the running headers are made from these;
+  - {{VERSION}}, {{DATE}} and {{LANG}} are filled in by the build ({{LANG}}: the screenshots' folder);
+  - button and menu names in <b>, paths and commands in <code>, keys in <kbd>;
+  - the translations manual.<lang>.html keep the same markup and ids.
+-->
+
+<!-- ============================== Cover ============================== -->
+<section class="cover">
+  <img class="cover-icon" src="images/icon.svg" alt="Symbol von Maprisma Price Watch">
+  <p class="cover-kicker">Benutzerhandbuch</p>
+  <h1 class="cover-title">Maprisma<br><span>Price Watch</span></h1>
+  <p class="cover-sub">Beobachte die Preise der Produkte, die du möchtest, in den Shops, die zu dir liefern</p>
+  <div class="cover-meta">
+    <p>Maprisma Price Watch {{VERSION}}</p>
+    <p>{{DATE}}</p>
+  </div>
+</section>
+
+<!-- ============================== About ============================== -->
+<section class="front" id="about">
+  <h2 class="front-title">Über dieses Handbuch</h2>
+  <p>Maprisma Price Watch ist eine Desktop-App der Maprisma-Familie für Linux (COSMIC, KDE Plasma und
+  Hyprland). Sie beobachtet den Preis eines Produkts in mehreren Shops, so lange du willst, und sagt dir
+  Bescheid, wenn er fällt. Dieses Handbuch erklärt alles, was das Fenster kann, von der ersten Beobachtung
+  bis zu den Shop-Tests, die von selbst laufen.</p>
+  <p>Die Bilder zeigen Vorführdaten: Die Shops darin sind erfunden (ihre Adressen enden auf
+  <code>.example</code>), ebenso ihre Preise. Nur die Liste der eingebauten Shops auf der Seite Shop-Tests
+  ist die echte Liste der App.</p>
+
+  <h3>Schreibweisen</h3>
+  <table class="conventions">
+    <tbody>
+      <tr><th scope="row"><b>Jetzt prüfen</b></th><td>Eine Schaltfläche, eine Auswahl oder ein Eintrag im Fenster.</td></tr>
+      <tr><th scope="row">Einstellungen › <b>Hintergrundprüfungen</b></th><td>Ein Weg durch das Fenster: Öffne die Einstellungen, dann den Abschnitt <b>Hintergrundprüfungen</b>.</td></tr>
+      <tr><th scope="row"><code>~/.config/maprisma-price-watch</code></th><td>Eine Datei, ein Ordner oder ein Befehl. <code>~</code> ist dein persönlicher Ordner.</td></tr>
+      <tr><th scope="row"><kbd>Strg</kbd>+<kbd>K</kbd></th><td>Ein Tastenkürzel.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Hinweis</b> Hinweise liefern nützlichen Hintergrund.</p></div>
+  <div class="tip"><p><b>Tipp</b> Tipps zeigen einen schnelleren Weg oder eine gute Gewohnheit.</p></div>
+  <div class="warn"><p><b>Achtung</b> Warnungen weisen auf etwas hin, das sich schwer rückgängig machen lässt.</p></div>
+</section>
+
+<!-- ============================== Contents (filled by the build) ============================== -->
+<section class="front toc" id="contents">
+  <h2 class="front-title">Inhalt</h2>
+  <!-- TOC -->
+</section>
+
+<!-- ============================== 1 Introduction ============================== -->
+<section class="chapter" id="introduction">
+  <h1>Einführung</h1>
+  <p class="lead">Price Watch liest die Produktseiten von Shops, ermittelt, was ein Produkt dich geliefert wirklich
+  kostet — Preis plus Versand, in deiner Währung — und sagt dir Bescheid, wenn dieser Preis fällt. Das tut es
+  für eine Zeit, die du wählst, in dem Takt, den du wählst, auch während sein Fenster geschlossen ist.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watches.jpg" alt="Das Fenster: die Seitenleiste, die Beobachtungen und die Shops der ausgewählten Beobachtung"></div>
+    <p class="caption">Das Fenster: links die Seitenleiste, in der Mitte deine Beobachtungen, rechts die Shops der ausgewählten Beobachtung.</p>
+  </div>
+
+  <h2 id="what-it-does">Was es tut</h2>
+  <ul>
+    <li><b>Beobachten durch Tippen.</b> Gib ein Produkt ein, füge die Produktseite eines Shops oder eine EAN in das Feld
+      <b>Was möchtest du beobachten?</b> ein und sag, wie du es haben willst: „mit PayPal“, „innerhalb von 3 Tagen“,
+      „benachrichtige mich unter 300 €“. Price Watch versteht das in acht Sprachen.</li>
+    <li><b>Es findet die Shops.</b> Für ein Produkt, das mit Modell oder EAN genannt ist, nutzt Price Watch die eigenen
+      Suchseiten der Shops und fügt die Seiten hinzu, die sicher dieses Produkt zeigen (Kapitel 5).</li>
+    <li><b>Es liest die Seiten.</b> Preis, Versand, Lieferzeit, Zahlungsarten und Lagerbestand stammen aus den
+      strukturierten Daten, die Shops in ihre Seiten schreiben (schema.org). Nichts wird aus dem Text geraten.</li>
+    <li><b>Es vergleicht fair.</b> Jedes Angebot wird mit dem täglichen Referenzkurs der Europäischen Zentralbank in
+      die Währung deines Gebiets umgerechnet und als Preis <i>mit Lieferung</i> verglichen.</li>
+    <li><b>Es testet die Shops.</b> Viele Shops beantworten keine automatischen Suchen. Price Watch testet die Shops
+      jedes Gebiets nach Zeitplan und durchsucht nur die, die funktionieren (Kapitel 6).</li>
+    <li><b>Es zeigt, was über einen Shop bekannt ist.</b> Das Alter der Domain, ihr Impressum, ihre Zahlungsarten
+      und Preise sowie Warnungen, die du anhängst — Belege, nie ein Urteil (Kapitel 7).</li>
+    <li><b>KI fragen, wenn du willst.</b> Der KI-Helfer, den du in Maprisma Settings gewählt hast, kann für einen
+      vagen Wunsch Produkte vorschlagen. Price Watch öffnet jede Seite selbst; die KI setzt nie einen Preis (Kapitel 8).</li>
+    <li><b>Es sagt dir Bescheid.</b> Nach einer Prüfung im Hintergrund nennt eine Desktop-Benachrichtigung die Produkte,
+      deren Preis gefallen ist (Kapitel 9).</li>
+  </ul>
+
+  <h2 id="window">Das Fenster</h2>
+  <p>Das Fenster hat drei Teile:</p>
+  <dl>
+    <dt>Seitenleiste</dt><dd>Die Aktionen <b>Neue Beobachtung</b> und <b>Alle jetzt prüfen</b>, dann die Seiten: <b>KI fragen</b>,
+      <b>Beobachtungen</b>, <b>Läufe</b>, <b>Händlerlisten</b> (mit jeder Liste darunter und <b>Neue Liste…</b>),
+      <b>Shops</b>, <b>Gebiete</b>, <b>Shop-Tests</b> (mit jedem Gebiet darunter) und <b>Standardparameter</b>.
+      Unten die Sonnen- oder Mond-Schaltfläche für die helle oder dunkle Darstellung und <b>Einstellungen</b>.
+      <b>Seitenleiste ausblenden</b> oben macht sie zu einem schmalen Streifen mit Symbolen.</dd>
+    <dt>Beobachtungen</dt><dd>Das Feld <b>Was möchtest du beobachten?</b> und eine Karte pro Beobachtung.</dd>
+    <dt>Shops</dt><dd>Die Shops der ausgewählten Beobachtung, je eine Karte. Zieh die Linie zwischen den Spalten, um
+      sie breiter oder schmaler zu machen; <kbd>]</kbd> blendet die Shop-Spalte aus oder ein.</dd>
+  </dl>
+  <p>Das Fenster merkt sich seine Größe. Es ist ein einziges Fenster: Ein erneuter Start der App holt das laufende
+  nach vorn. Schließen, oder <kbd>Esc</kbd> auf der Seite Beobachtungen, blendet es nur aus — laufende Prüfungen
+  gehen weiter.</p>
+
+  <h2 id="does-not">Was Price Watch nicht tut</h2>
+  <ul>
+    <li>Es kauft nichts und braucht kein Konto. Es meldet sich nie bei einem Shop an.</li>
+    <li>Es liest nur öffentliche Shopseiten über <code>https</code>, eine Anfrage pro Shop gleichzeitig, und folgt
+      der <code>robots.txt</code> jedes Shops bei allem, was es von selbst tut.</li>
+    <li>Deine Beobachtungen und Preise bleiben auf diesem Computer. Der Anhang listet genau, was ihn verlässt.</li>
+    <li>Es nennt einen Shop nie von sich aus einen Fake oder Betrug, und die KI entscheidet nie über einen Shop.</li>
+  </ul>
+</section>
+
+<!-- ============================== 2 Quick watch ============================== -->
+<section class="chapter" id="quick-watch">
+  <h1>Ein Produkt beobachten</h1>
+  <p class="lead">Der schnellste Weg zu einer neuen Beobachtung ist das Feld oben in der Spalte Beobachtungen:
+  <b>Was möchtest du beobachten?</b> Tippen, <kbd>Enter</kbd> drücken, ansehen, noch einmal <kbd>Enter</kbd> drücken.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/first-start.jpg" alt="Der erste Start: noch keine Beobachtungen, das Feld in der Mitte"></div>
+    <p class="caption">Der erste Start: Ohne Beobachtungen steht das Feld in der Mitte des Fensters.</p>
+  </div>
+
+  <h2 id="what-to-type">Was du eingeben kannst</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Die Produktseite eines Shops</th><td>Eine Adresse, die mit <code>https://</code> beginnt. Price Watch liest die Seite
+        und legt die Beobachtung sofort an; danach sucht es im Hintergrund nach weiteren Shops. Tracking-Teile der
+        Adresse werden entfernt.</td></tr>
+      <tr><th>Eine EAN</th><td>Eine Zahl mit 8, 12, 13 oder 14 Ziffern und gültiger Prüfziffer. Die Beobachtung wird
+        sofort angelegt und Price Watch sucht Shops; der Name des Produkts wird von der ersten gefundenen Seite übernommen.
+        Eine falsche Prüfziffer wird gemeldet, und es wird nichts gesucht.</td></tr>
+      <tr><th>Der Name eines Produkts</th><td>Eine Marke und ein Modell, etwa <code>Cordoba C9 Crossover</code> oder
+        <code>Sony WH-1000XM5</code>. Price Watch sucht in den Shops und zeigt, was es gefunden hat, bevor es
+        etwas anlegt.</td></tr>
+      <tr><th>Ein Wunsch</th><td>Worte ohne Modell, etwa <code>eine gute Konzertgitarre unter 1100 €</code>.
+        Die KI schlägt Produkte zur Auswahl vor (nur wenn ihre Websuche an ist, Kapitel 8).</td></tr>
+    </tbody>
+  </table>
+  <p>Die Uhr-Schaltfläche am Ende des Felds listet deine früheren Suchen mit KI fragen und führt zur Seite KI fragen.
+  Wenn das Diktieren von Maprisma installiert und bereit ist, erscheint dort auch eine Mikrofon-Schaltfläche: Klick sie an,
+  sprich, klick noch einmal, um das Gesagte einzufügen.</p>
+
+  <h2 id="wishes">Deine Wünsche in derselben Zeile</h2>
+  <p>Schreib die Bedingungen direkt hinter das Produkt. Was Price Watch erkennt, wird ein Parameter der
+  Beobachtung; alles andere ist der Name des Produkts.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Lieferzeit</th><td>„innerhalb von 3 Tagen“</td></tr>
+      <tr><th>Zahlung</th><td>„mit PayPal“, „mit Kreditkarte“, „auf Rechnung“</td></tr>
+      <tr><th>Wie lange</th><td>„für zwei Wochen“, „für 3 Monate“, „bis 24.12.“</td></tr>
+      <tr><th>Wie oft</th><td>„täglich“, „stündlich“, „alle 6 Stunden“, „wöchentlich“</td></tr>
+      <tr><th>Wohin es geht</th><td>„in Österreich“ — ein einzelnes Land. Hast du kein Gebiet mit genau diesem Land,
+        legt Price Watch eines an (Name, Land, seine Währung) und entfernt es wieder, wenn keine Beobachtung es nutzt.</td></tr>
+      <tr><th>Meldung</th><td>„benachrichtige mich unter 300 €“, „10 % billiger“, „mindestens 15 % Rabatt“</td></tr>
+      <tr><th>Eine Preisgrenze</th><td>„unter 900 €“: Für ein genanntes Produkt meldet die Beobachtung darunter; für einen
+        Wunsch ist es nur das Budget der Suche.</td></tr>
+    </tbody>
+  </table>
+  <p>Zahlen zählen nur mit ihren Worten: In „12-saitige Gitarre“ steckt kein Parameter. Alles, was du nicht
+  sagst, kommt aus deinem Standard-Parametersatz (Kapitel 10).</p>
+  <div class="note"><p><b>Hinweis</b> Price Watch liest diese Worte selbst, auf diesem Computer, ohne die KI.
+  Nennen die Worte zwei Länder, fragt es <b>Wohin soll geliefert werden? Deine Worte nennen mehr als ein
+  Land.</b> und sucht erst, wenn du eines gewählt hast.</p></div>
+
+  <h2 id="ready">Die Karte „Bereit“ und ihre Chips</h2>
+  <p>Für den Namen eines Produkts durchsucht Price Watch die Shops (und fragt bei eingeschalteter Websuche auch die KI). Dann
+  zeigt es eine Karte, <b>Bereit zum Beobachten</b>: das Produkt, sein Modell und seine EAN, den besten geprüften Preis mit
+  Lieferung innerhalb deiner Wünsche, wie viele Shops geprüft wurden, und das Vertrauensabzeichen jedes Shops.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="Die Karte Bereit mit ihren Chips unter dem Feld"></div>
+    <p class="caption">„Cordoba C9 Crossover mit PayPal innerhalb von 3 Tagen“: die Karte „Bereit“. Die beiden getönten Chips stammen aus den Worten.</p>
+  </div>
+  <ul>
+    <li>Die <b>getönten Chips</b> sind das, was du geschrieben hast. Ihr × setzt den Wert deiner Standardparameter zurück.</li>
+    <li>Die <b>anderen Chips</b> stammen aus den Standardparametern: Gebiet, Zeitraum, wie oft, Meldung. Klick einen an
+      für eine kurze Liste anderer Werte.</li>
+    <li>Das Zahnrad öffnet den ganzen Parameterdialog, ausgefüllt (Kapitel 3).</li>
+    <li><b>Beobachten (Enter)</b> legt die Beobachtung an. Noch einmal <kbd>Enter</kbd> im Feld mit denselben Worten
+      tut dasselbe.</li>
+  </ul>
+  <p>Der gezeigte Preis ist der beste, der zu deinen Wünschen passt. Hat nur ein Angebot außerhalb davon einen Preis,
+  sagt die Karte <b>nicht innerhalb der Parameter</b>; ist das Produkt nicht auf Lager, sagt sie auch das.</p>
+
+  <h2 id="watching">Beobachten und Rückgängig</h2>
+  <p>Die neue Beobachtung ist sofort ausgewählt. Ihre erste Prüfung ist schon erledigt — die während der Suche gelesenen
+  Seiten zählen als diese Prüfung, also wird nichts zweimal abgerufen.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="Die Zeile Beobachte mit Rückgängig und die Chips der neuen Beobachtung über ihren Shops"></div>
+    <p class="caption">Die neue Beobachtung: die Zeile <b>Beobachte …</b> mit <b>Rückgängig</b> und die Chips über ihren Shops.</p>
+  </div>
+  <ul>
+    <li><b>Beobachte …</b> nennt ihre Shops, <b>gerade geprüft</b> und die nächste Prüfung.</li>
+    <li><b>Rückgängig</b> bleibt zehn Sekunden lang. Es entfernt die Beobachtung mit allem, was sie gelesen hat.</li>
+    <li>Sind Prüfungen im Hintergrund aus, sagt die Zeile <b>Prüfungen bei geschlossener App sind aus</b>,
+      und <b>Einschalten</b> schaltet sie ein (Kapitel 9).</li>
+    <li>Eine so angelegte Beobachtung behält ihre Chips über ihren Shops. Ein Chip, den du dort änderst, ändert die
+      Beobachtung sofort, und ihr bester Preis wird neu bewertet, ohne die Seiten erneut zu lesen.</li>
+  </ul>
+
+  <h2 id="choices">Auswahl, mögliche Treffer und Wünsche</h2>
+  <ul>
+    <li><b>Mehrere Produkte passen: welches?</b> — die Shops zeigen verschiedene EANs, zum Beispiel verschiedene
+      Varianten. Jede hat ihr eigenes <b>Beobachten</b>.</li>
+    <li><b>Mögliche Treffer – Variante prüfen</b> — Seiten, die das Produkt sein können, aber nicht sicher (eine andere EAN,
+      die Variante nicht genannt, nur der Name passt). Öffne die Liste, sieh sie dir an und hake die richtigen an,
+      bevor du <b>Beobachten</b> drückst.</li>
+    <li><b>Noch kein geprüfter Preis</b> — nichts wurde bestätigt. <b>Trotzdem beobachten (weitersuchen)</b> legt die Beobachtung
+      ohne Seiten an; sie sucht später erneut nach Shops (höchstens einmal am Tag).</li>
+  </ul>
+  <p>Ein Wunsch zeigt gereihte Produkte, jedes mit <b>Beobachten</b>. Die Liste bleibt, nachdem du eines beobachtest, so kannst
+  du weitere daraus beobachten. Hast du ein Budget genannt, sorgt <b>Zielpreis ≤ … setzen</b> dafür, dass die nächsten Beobachtungen darunter melden.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-wish.jpg" alt="Ein Wunsch: drei Produkte zur Auswahl, jedes mit Beobachten"></div>
+    <p class="caption">Ein Wunsch: Produkte zur Auswahl, oben <b>Zielpreis ≤ 1.100,00 € setzen</b>.</p>
+  </div>
+
+  <h2 id="nothing-found">Wenn nichts gefunden wird</h2>
+  <p>Dann bieten die Ergebnisse Links <b>Im Browser suchen</b> zu den eigenen Suchen der Shops an, und ein Feld
+  <b>Im Shop gefunden? Füge hier die Produktseite ein</b>: Eine dort eingefügte Seite wird sofort beobachtet. Ist die
+  Websuche der KI aus, sagt ein Hinweis das, und <b>Maprisma Settings öffnen</b> führt dorthin, wo sie eingeschaltet wird.
+  Eine gestoppte Suche mit KI fragen kann mit <b>Weiter prüfen</b> fortgesetzt werden. <kbd>Esc</kbd> schließt die Ergebnisse.</p>
+</section>
+
+<!-- ============================== 3 The dialog ============================== -->
+<section class="chapter" id="dialog">
+  <h1>Eine Beobachtung mit allen Parametern</h1>
+  <p class="lead"><b>Neue Beobachtung</b> in der Seitenleiste, <b>+</b> über den Beobachtungen oder <kbd>Strg</kbd>+<kbd>N</kbd>
+  öffnen den vollständigen Dialog. Die Parameter-Schaltfläche auf der Karte einer Beobachtung öffnet denselben Dialog für diese Beobachtung.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watch-dialog.jpg" alt="Der Dialog Parameter der Beobachtung"></div>
+    <p class="caption">Der Dialog einer Beobachtung: Produktseiten, Produkt, darunter wohin und wann, Angebote und Meldungen.</p>
+  </div>
+
+  <h2 id="dialog-product">Produkt</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Starten mit</th><td><b>Parametersatz</b> füllt die Parameter darunter aus einem deiner Sätze aus; das Produkt bleibt.</td></tr>
+      <tr><th>Produktseiten</th><td>Eine Adresse pro Zeile. Amazon und andere Nur-Link-Shops werden nie automatisch
+        gelesen. <b>Vorschau</b> liest die Seiten jetzt und zeigt, was sie über das Produkt sagen;
+        <b>Shops finden</b> sucht Seiten für dich (Kapitel 5) und trägt sie in dieses Feld ein — gespeichert wird nichts vor
+        <b>Speichern</b>.</td></tr>
+      <tr><th>Name</th><td>Wie die Liste die Beobachtung nennt.</td></tr>
+      <tr><th>EAN / GTIN, Modell, Variante (Farbe, Größe …)</th><td>Nur Angebote des Produkts mit dieser Nummer, diesem
+        Modell und dieser Variante zählen. Sie lassen auch Shops finden einer Seite sicher sein.</td></tr>
+      <tr><th>Zustand</th><td>Neu, Gebraucht, Generalüberholt oder Jeder Zustand.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-where">Wohin und wann</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Gebiet</th><td>Wohin die Ware geht. Der Versand gilt für seine Länder, Preise werden in seiner Währung verglichen.</td></tr>
+      <tr><th>Zeitraum</th><td><b>Tage</b> (<b>Beobachten für</b> 7 bis 365 Tage) oder <b>Von – bis</b> mit zwei Daten.</td></tr>
+      <tr><th>Prüfen</th><td>Wie oft: jede Stunde, alle 3, 6 oder 12 Stunden, täglich oder wöchentlich.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-offers">Angebote</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Lieferung innerhalb</th><td>Angebote, die länger brauchen, zählen nicht. <b>Beliebig</b>: keine Grenze.</td></tr>
+      <tr><th>Zahlungsarten</th><td>Nur Shops, die mindestens eine der gewählten Zahlungsarten nennen, zählen. Keine gewählt:
+        beliebig. Das sind Angaben der Shops, nie an der Kasse geprüft.</td></tr>
+      <tr><th>Angebote mit unbekanntem Versand, Lieferzeit oder Zahlung</th><td><b>Markiert zeigen</b> (gezählt, markiert),
+        <b>Weglassen</b> oder <b>Als passend zählen</b>.</td></tr>
+      <tr><th>Zu prüfende Shops</th><td>Höchstens so viele Produktseiten pro Prüfung (1 bis 50, normalerweise 10).</td></tr>
+      <tr><th>Händlerliste</th><td>Eine Liste von Shops für diese Beobachtung: mit „nur“ werden nur ihre Shops geprüft; mit
+        „bevorzugen“ werden ihre Shops zuerst geprüft und gezeigt (Kapitel 7).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-alerts">Meldungen</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Als Senkung gilt</th><td><b>Jeder niedrigere Preis</b>, <b>Unter einem Zielpreis</b> (in der Währung des Gebiets) oder
+        <b>Mindestens einige Prozent niedriger</b>. Ein Preis wird mit der vorigen Prüfung verglichen; die erste Prüfung setzt
+        den Ausgangswert.</td></tr>
+      <tr><th>Benachrichtigen</th><td>Eine Desktop-Benachrichtigung nach einer Prüfung mit einer Senkung.</td></tr>
+      <tr><th>Pausiert</th><td>Keine Prüfungen, bis du sie wieder einschaltest.</td></tr>
+    </tbody>
+  </table>
+  <p><b>Speichern</b> behält die Änderungen, <b>Abbrechen</b> oder <kbd>Esc</kbd> verwirft sie. <b>Löschen…</b> fragt vorher nach.</p>
+  <div class="warn"><p><b>Achtung</b> Das Löschen einer Beobachtung löscht auch ihre Shops, Preise und ihren Verlauf. Es gibt kein Rückgängig.</p></div>
+</section>
+
+<!-- ============================== 4 Watches and shops ============================== -->
+<section class="chapter" id="watches">
+  <h1>Deine Beobachtungen und ihre Shops</h1>
+  <p class="lead">Jede Karte in der Spalte Beobachtungen zeigt den besten Preis mit Lieferung, wie er sich bewegt hat und wie weit
+  der Zeitraum der Beobachtung fortgeschritten ist. Klick eine Karte an, um ihre Shops zu sehen.</p>
+
+  <h2 id="cards">Die Karte einer Beobachtung</h2>
+  <ul>
+    <li>Die große Zahl ist der niedrigste zählende Preis mit Lieferung; daneben die Änderung seit der Prüfung
+      davor (ein grüner Pfeil nach unten: günstiger).</li>
+    <li>Der Balken zeigt den Zeitraum: <b>Tag 11 von 30</b>. Eine Beobachtung, die noch nicht begonnen hat, sagt <b>Beginnt am …</b>,
+      eine beendete sagt <b>Beendet am …</b>.</li>
+    <li>Die Zeile darunter sagt, wie oft sie geprüft wird, wann die nächste Prüfung fällig ist und in welchem Gebiet.</li>
+    <li>Nach einer Senkung: <b>Gesunken 999,00 € → 949,00 € bei …</b>. Das doppelte Häkchen markiert die Senkungen als gelesen.</li>
+  </ul>
+  <table class="compact">
+    <tbody>
+      <tr><th>Neue Senkung, N neue Preissenkungen</th><td>Eine Senkung, die du dir noch nicht angesehen hast. <b>Beobachtungen</b> in der Seitenleiste zählt sie.</td></tr>
+      <tr><th>Pausiert</th><td>Die Beobachtung wird nicht geprüft.</td></tr>
+      <tr><th>Stummgeschaltet</th><td>Ihre Senkungen werden eine Weile still gesammelt (über <b>1 Tag stummschalten</b> in einer Benachrichtigung).</td></tr>
+      <tr><th>Keine Meldungen</th><td><b>Benachrichtigen</b> ist aus.</td></tr>
+      <tr><th>Vorbei</th><td>Ihr Zeitraum ist zu Ende.</td></tr>
+      <tr><th>Nicht gelesen: N</th><td>N ihrer Seiten konnten bei der letzten Prüfung nicht gelesen werden.</td></tr>
+      <tr><th>Keine Produktseiten</th><td>Sie hat noch keine Seiten; Shops finden kann danach suchen.</td></tr>
+      <tr><th>Shops werden gesucht …, Prüfe…</th><td>Für sie läuft eine Suche oder eine Prüfung.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="shops-column">Die Shop-Spalte</h2>
+  <p>Über den Shops stehen der Name der Beobachtung, wie viele Shops sie hat und wann sie geprüft wurde, ein Hinweis wie
+  <b>1 Shop automatisch gefunden am …</b>, und die Schaltflächen <b>Shops finden</b> (die Lupe), <b>Jetzt prüfen</b>
+  und der Pfeil, der die Spalte ausblendet. Darunter eine Karte pro Shop:</p>
+  <ul>
+    <li>Der Name des Shops, sein Vertrauensabzeichen (klick es an für die Belege, Kapitel 7), die Händlerlisten, an die er
+      angeheftet ist, und der Preis mit Lieferung.</li>
+    <li>Das Produkt, wie die Seite es nennt, sein Preis mit Versand (<b>kostenloser Versand</b>, <b>+ 5,90 € Versand</b> oder
+      <b>Versand unbekannt</b>), und bei anderen Währungen die Umrechnung <b>… zum EZB-Kurs vom …</b> mit ihrem Datum.</li>
+    <li>Lieferzeit, Zahlungsarten <b>(Angabe des Shops)</b> und Lagerbestand, soweit die Seite sie nennt.</li>
+    <li>Markierungen, wenn etwas nicht stimmt: <b>Markiert: Etwas, das die Beobachtung verlangt, ist unbekannt.</b>,
+      <b>Liefert nicht in dieses Gebiet.</b>, <b>Das niedrigste von mehreren Angeboten auf der Seite: kann eine andere
+      Variante sein.</b> oder <b>Weit unter den anderen</b> — ein Preis weit unter dem der anderen Shops, ein Blick auf die
+      Belege des Shops lohnt sich.</li>
+    <li><b>Gesunken von …</b> markiert den Shop der neuesten ungelesenen Senkung.</li>
+    <li><b>Geprüft …</b> und die Adresse der Seite: Klick sie an, um die Seite in deinem Browser zu öffnen.</li>
+  </ul>
+  <p>Eine Seite, die nicht gelesen werden konnte, sagt warum — zum Beispiel, dass die <code>robots.txt</code> des Shops Programme
+  bittet, sie nicht zu lesen — und behält ihren Link. Der Pfeil links auf einer Karte klappt sie zu.</p>
+
+  <h2 id="pin">Einen Shop anheften, eine Seite entfernen</h2>
+  <p>Die Anheften-Schaltfläche auf der Karte eines Shops öffnet ein Menü: <b>An Händlerliste anheften</b> (eine deiner Listen oder
+  <b>Neue Liste…</b>) und <b>Aus dieser Beobachtung entfernen</b>. Eine entfernte Seite wird gemerkt und nie von selbst
+  wieder hinzugefügt (Kapitel 5).</p>
+</section>
+
+<!-- ============================== 5 Find shops ============================== -->
+<section class="chapter" id="find-shops">
+  <h1>Shops finden und verwaltete Seiten</h1>
+  <p class="lead">Du musst Produktseiten nicht selbst sammeln. Price Watch sucht sie in den eigenen Suchseiten der
+  Shops, fügt die hinzu, die sicher dein Produkt zeigen, und hält die Liste in Ordnung.</p>
+
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Eine Beobachtung ohne Produktseiten: Shops finden"><img src="images/{{LANG}}/find-searching.jpg" alt="Shops finden läuft"></div>
+    <p class="caption">Links: eine Beobachtung ohne Produktseiten. Rechts: <b>Shops werden gesucht …</b> mit Fortschritt und <b>Abbrechen</b>.</p>
+  </div>
+
+  <h2 id="how-it-searches">So arbeitet Shops finden</h2>
+  <ol>
+    <li>Es nimmt die Shops der Beobachtung: ihre Händlerliste, und ohne Liste (oder mit einer „bevorzugen“-Liste) die
+      eingebauten Shops ihres Gebiets, die funktionieren (Kapitel 6).</li>
+    <li>In jedem Shop nutzt es die eigene Suche des Shops, zuerst mit der EAN, dann mit Modell und Variante,
+      dann mit dem Namen.</li>
+    <li>Es liest die besten Ergebnisse auf der eigenen Website dieses Shops, wie jede Produktseite.</li>
+    <li>Eine Seite wird nur <b>hinzugefügt</b>, wenn sie wirklich das Produkt zeigt: dieselbe EAN, oder dasselbe Modell und
+      dieselbe Variante, mit einem Preis. Eine Seite pro Shop, bis zu den <b>Zu prüfende Shops</b> der Beobachtung.</li>
+  </ol>
+  <p>Ist die Websuche der KI in Maprisma Settings erlaubt, schlägt die KI gleichzeitig weitere Seiten vor.
+  Price Watch liest und bewertet sie genau wie die eigenen Ergebnisse der Shops.</p>
+  <div class="note"><p><b>Hinweis</b> Eine Beobachtung mit nur einem Namen bestätigt nie von selbst eine Seite: Seiten werden zum
+  Hinzufügen angeboten, nie hinzugefügt. Eine EAN oder ein Modell in ihren Parametern lässt sie bestätigen.</p></div>
+
+  <h2 id="results">Das Ergebnis</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/find-results.jpg" alt="Ergebnis von Shops finden: ein Shop hinzugefügt und geprüft, eine Seite mit Hinzufügen angeboten"></div>
+    <p class="caption">Eine Seite hinzugefügt und sofort geprüft; darunter eine Seite, die <b>Könnte das Produkt sein</b>, mit <b>Hinzufügen</b>.</p>
+  </div>
+  <ul>
+    <li>Hinzugefügte Seiten werden sofort geprüft und erscheinen als Shop-Karten.</li>
+    <li><b>Könnte das Produkt sein</b> listet Seiten, die nicht sicher sind, jede mit dem Grund — zum Beispiel
+      <b>Die Seite nennt die Variante nicht: Es könnte eine andere sein – prüf sie.</b> Sieh sie dir an und drück
+      <b>Hinzufügen</b>, wenn sie stimmt.</li>
+    <li>Wurde nichts bestätigt, nennt das Ergebnis, was gesucht wurde, und jeden Shop mit dem, was dort passiert ist:
+      <b>Der Shop bittet, nicht automatisch durchsucht zu werden.</b>, <b>Keine Suchseite bekannt: Trag eine in der Händlerliste
+      ein.</b>, <b>Nur Link: Dort im Browser suchen.</b>, <b>Nicht erreicht: Die Zeit war um.</b> und so weiter.</li>
+    <li>Links <b>Im Browser suchen</b> öffnen die Suchen der Shops, die nicht automatisch durchsucht werden können,
+      dazu eine DuckDuckGo-Suche.</li>
+    <li><b>Produktseite einfügen</b> fügt eine Seite hinzu, die du selbst gefunden hast.</li>
+  </ul>
+  <p>Eine Suche dauert höchstens vier Minuten (drei, wenn Price Watch sie von selbst startet) und stoppt mit
+  <b>Abbrechen</b>. Du kannst sie jederzeit erneut starten, mit <b>Shops finden</b> über den Shops oder im
+  Parameterdialog.</p>
+
+  <h2 id="managed">Seiten, die sich selbst pflegen</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Noch keine Seiten</th><td>Die Beobachtung sucht vor ihrer Prüfung, höchstens einmal am Tag.</td></tr>
+      <tr><th>Weniger Seiten als erlaubt</th><td>Sie sucht höchstens einmal pro Woche nach weiteren Shops.</td></tr>
+      <tr><th>Eine Seite ist weg</th><td>Eine Seite, die mit „nicht gefunden“ antwortete, ein anderes Produkt zeigt oder bei drei
+        Prüfungen hintereinander nicht gelesen werden konnte, wird entfernt. Sie steht unter <b>Entfernte Seiten</b> (<b>Seite nicht mehr vorhanden</b>,
+        <b>Anderes Produkt</b>, <b>Seite wiederholt fehlgeschlagen</b>).</td></tr>
+      <tr><th>Von dir entfernt</th><td><b>Aus dieser Beobachtung entfernen</b> auf der Karte eines Shops tut dasselbe von Hand.</td></tr>
+    </tbody>
+  </table>
+  <p>Eine entfernte Seite wird nie von selbst wieder hinzugefügt. Willst du sie wieder, füge ihre Adresse ein oder drück
+  <b>Hinzufügen</b> bei ihr.</p>
+</section>
+
+<!-- ============================== 6 Shop tests ============================== -->
+<section class="chapter" id="shop-tests">
+  <h1>Shop-Tests pro Gebiet</h1>
+  <p class="lead">Viele Shops beantworten keine automatischen Suchen: Manche verbieten es in ihrer
+  <code>robots.txt</code>, andere blockieren es. Price Watch testet deshalb die Shops jedes Gebiets nach
+  Zeitplan, und Shops finden durchsucht nur die, die funktionieren.</p>
+
+  <h2 id="tests-page">Die Seite Shop-Tests</h2>
+  <p>In der Seitenleiste hat <b>Shop-Tests</b> einen Eintrag pro Gebiet. Das kleine Wort daneben ist der Zeitplan des
+  Gebiets; ein Kreisel dreht sich, während seine Shops getestet werden.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/shop-tests.jpg" alt="Die Seite Shop-Tests des Gebiets Germany: der Zeitplan und die eingebauten Shops"></div>
+    <p class="caption">Die Shop-Tests eines Gebiets: oben der Zeitplan, darunter jeder Shop mit seinem Zustand und seinem Schalter.</p>
+  </div>
+  <p>Die Zeile unter <b>Shops testen</b> sagt, wie viele Shops durchsucht werden, wie viele funktionieren, wann die Shops
+  getestet wurden und wann sie als Nächstes getestet werden. Jeder Shop zeigt seinen Namen, seine Adresse, ob er <b>eingebaut</b>
+  oder ein <b>Kandidat</b> ist, wann er getestet wurde, und seinen Zustand:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Suche funktioniert</th><td>Seine Suche hat geantwortet und ein Produkt mit Preis gezeigt. Er wird durchsucht.</td></tr>
+      <tr><th>Antwortet, Testprodukt nicht gefunden</th><td>Er hat geantwortet, aber das Testprodukt war nicht unter den Ergebnissen.
+        Ein eingebauter Shop wird trotzdem durchsucht; ein Kandidat nicht.</td></tr>
+      <tr><th>Blockiert automatische Anfragen</th><td>Er hat die Anfrage abgelehnt. Er wird zum Browser-Link.</td></tr>
+      <tr><th>robots.txt verbietet seine Suche</th><td>Der Shop bittet Programme, seine Suche nicht zu nutzen. Price Watch
+        respektiert das; er wird zum Browser-Link.</td></tr>
+      <tr><th>Keine Suchseite gefunden</th><td>Price Watch hat keine Suche gefunden, die es nutzen kann.</td></tr>
+      <tr><th>Nicht erreichbar</th><td>Eine Zeitüberschreitung oder ein anderer Fehler; er wird beim nächsten Mal erneut getestet.</td></tr>
+      <tr><th>Nur Link im Browser</th><td>Große Marktplätze werden nie gelesen, nur verlinkt.</td></tr>
+      <tr><th>Noch nicht getestet</th><td>Ein eingebauter Shop wird trotzdem durchsucht; ein Kandidat wartet auf seinen Test.</td></tr>
+    </tbody>
+  </table>
+  <p>Halte den Zeiger über einen Shop, um den Grund seines Zustands zu sehen. Shops, die nicht durchsucht werden, sind blasser dargestellt.</p>
+
+  <h2 id="schedule">Tests nach Zeitplan</h2>
+  <p><b>Shops testen</b> legt fest, wie oft die Shops des Gebiets getestet werden: <b>Wöchentlich</b>, <b>Monatlich</b> (die Vorgabe)
+  oder <b>Aus</b>. Ein Gebiet, das nie getestet wurde, ist sofort fällig. Das Fenster sucht kurz nach seinem Start und dann
+  stündlich nach fälligen Gebieten; die Hintergrundprüfungen tun nach ihren Prüfungen dasselbe (Kapitel 9).</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/shop-tests-testing.jpg" alt="Ein laufender Shop-Test: der Fortschritt und Stopp"></div>
+    <p class="caption">Ein laufender Test: <b>Shops werden getestet… 5 von 66</b> mit dem gerade gefragten Shop, und <b>Stopp</b>.</p>
+  </div>
+  <p><b>Jetzt testen</b> testet sofort; <b>Stopp</b> beendet es, und der nächste Test macht mit den Shops weiter, die nicht
+  getestet wurden. Der Test eines großen Gebiets dauert eine Weile (bis zu 20 Minuten), weil Price Watch jeden Shop langsam
+  und höflich fragt. Prüfungen und Shops finden arbeiten währenddessen weiter.</p>
+
+  <h2 id="candidates">Kandidaten und deine eigene Wahl</h2>
+  <p>Neben seinen eingebauten Shops kennt Price Watch viele <b>Kandidat</b>-Shops. Ein Kandidat wird erst durchsucht, wenn ein
+  Test gezeigt hat, dass seine Suche funktioniert; so wächst die Liste der nutzbaren Shops von selbst, wenn ein Shop beginnt,
+  automatische Suchen zu erlauben.</p>
+  <p>Der Schalter an jedem Shop gehört dir: ausgeschaltet (<b>Aus: Shops finden durchsucht diesen Shop nie</b>) durchsucht
+  Shops finden diesen Shop in diesem Gebiet nie, egal in welchem Zustand.</p>
+  <div class="note"><p><b>Hinweis</b> Eine Händlerliste im Modus „nur“ wird von den Tests nicht verändert: Eine Beobachtung mit einer
+  solchen Liste durchsucht genau ihre Shops.</p></div>
+</section>
+
+<!-- ============================== 7 Vendor lists and shops ============================== -->
+<section class="chapter" id="shops">
+  <h1>Händlerlisten und Vertrauen in Shops</h1>
+  <p class="lead">Händlerlisten sagen, welche Shops du bevorzugst, oder welche als einzige geprüft werden. Die Seite Shops zeigt,
+  was über jeden Shop bekannt ist, dem deine Beobachtungen begegnen.</p>
+
+  <h2 id="vendor-lists">Händlerlisten</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/vendor-lists.jpg" alt="Die Händlerlisten"><img src="images/{{LANG}}/vendor-list.jpg" alt="Eine Händlerliste mit ihren Shops"></div>
+    <p class="caption">Links: alle Händlerlisten. Rechts: eine Liste, ihr Modus und ihre Shops.</p>
+  </div>
+  <p>Eine Beobachtung kann in ihren Parametern eine Liste nennen. Öffne eine Liste in der Seitenleiste oder auf der Seite <b>Händlerlisten</b>:</p>
+  <ul>
+    <li><b>Modus</b>: <b>Bevorzugen</b> — diese Shops werden zuerst geprüft und gezeigt; <b>Nur</b> — Beobachtungen mit dieser Liste
+      prüfen nur diese Shops.</li>
+    <li>Zieh einen Shop an seinem Griff, um die Reihenfolge zu ändern: Die ersten Shops werden zuerst geprüft und gezeigt.</li>
+    <li><b>Shop hinzufügen</b>, der Stift zum Bearbeiten, × zum Entfernen; Stift und Papierkorb oben benennen die Liste um und
+      löschen sie. Beobachtungen, die eine gelöschte Liste nutzten, machen ohne weiter; ihre Seiten bleiben.</li>
+  </ul>
+  <p>Ein Shop in einer Liste hat diese Felder:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Name, Domains</th><td>Wie er heißt und seine Webadresse (eine oder mehrere, etwa <code>shop.example</code>).</td></tr>
+      <tr><th>Notiz</th><td>Deine eigenen Worte dazu.</td></tr>
+      <tr><th>Suchseite (Shops finden)</th><td>Die Adresse der Suche des Shops mit <code>{q}</code> dort, wo die
+        Suchworte hingehören. Leer: wird bei Bedarf auf der Startseite des Shops gefunden; <b>Erkennen</b> sucht jetzt.</td></tr>
+      <tr><th>Liefert nach (Länder)</th><td>Zweibuchstabige Codes. Leer: jedes Gebiet. Shops finden durchsucht einen Shop nur für
+        Beobachtungen, deren Gebiet er beliefert.</td></tr>
+      <tr><th>Nur Link</th><td>Wird nie automatisch gelesen (Amazon und andere): als Link gezeigt, um im Browser nachzusehen.</td></tr>
+    </tbody>
+  </table>
+  <p>Wenn Shops finden sie zum ersten Mal braucht, legt Price Watch eine Liste seiner eingebauten Shops an. Hast du sie gelöscht,
+  legt <b>Start-Shops hinzufügen</b> auf der Seite Händlerlisten sie neu an.</p>
+
+  <h2 id="trust">Shops und ihre Belege</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/shops.jpg" alt="Die Seite Shops: jeder Shop mit seiner Stufe"><img src="images/{{LANG}}/shop-evidence.jpg" alt="Die Belege eines Shops"></div>
+    <p class="caption">Links: die Shops, die mit Bedenken zuerst. Rechts: ein Shop — was gefunden wurde, was nicht geprüft werden konnte, Links zum Nachschlagen.</p>
+  </div>
+  <p>Die Seite <b>Shops</b> listet die Shops deiner Beobachtungen und Händlerlisten. Die Seitenleiste zeigt, vor wie vielen eine Quelle
+  warnt. Jeder Shop hat eine Stufe:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Zu wenige Belege</th><td>Zu wenig konnte geprüft werden, um mehr zu sagen.</td></tr>
+      <tr><th>Wenige beobachtete Bedenken</th><td>Genug wurde geprüft, und wenig wurde gefunden.</td></tr>
+      <tr><th>Prüfung empfohlen</th><td>Es wurden Bedenken gefunden: Sieh dir die Belege an, bevor du kaufst.</td></tr>
+      <tr><th>Warnung einer Quelle</th><td>Du hast eine Warnung aus einer Quelle zu diesem Shop angehängt.</td></tr>
+      <tr><th>Sicherheitswarnung</th><td>Google Safe Browsing führt die Website als unsicher (nur mit einem Schlüssel in den Einstellungen).</td></tr>
+    </tbody>
+  </table>
+  <p>Was zählt: eine sehr junge Domain (aus der Domain-Registry; nur die Domain wird gesendet), kein Impressum mit
+  Adresse, wo eines zu erwarten ist, ein ungültiges Zertifikat, nur Vorkasse per Überweisung und ein
+  Preis weit unter dem der anderen Shops. Eine alte Domain, ein gültiges Zertifikat oder Zahlungslogos beweisen wenig und bringen
+  nichts. Jede Zeile nennt ihre Herkunft, wann sie gefunden wurde und bis wann sie gilt.</p>
+  <ul>
+    <li><b>Selbst nachschlagen</b> öffnet den Fakeshop-Finder der Verbraucherzentrale (die Domain wird in die
+      Zwischenablage gelegt, um sie dort einzufügen), Watchlist Internet und eine Websuche nach Erfahrungen. Price Watch durchsucht
+      Warnlisten nicht selbst.</li>
+    <li><b>Warnung anhängen…</b> hält fest, was eine Quelle sagt: die Quelle, ihre Adresse, das Datum, und ob es eine
+      <b>Fakeshop- oder Betrugswarnung</b> oder <b>Problemberichte</b> sind. Der Shop zeigt dann <b>Warnung einer Quelle</b>.</li>
+    <li><b>Deine Notizen</b> sind privat: Sie bleiben auf diesem Computer und zählen nie für die Stufe.</li>
+    <li><b>Erneut prüfen</b> sieht sofort nach.</li>
+  </ul>
+  <div class="note"><p><b>Hinweis</b> Belege, nie ein Urteil: Price Watch zeigt, was es gefunden hat und wo. Es nennt einen Shop
+  nie selbst betrügerisch, und die KI setzt nie eine Stufe.</p></div>
+</section>
+
+<!-- ============================== 8 Ask AI ============================== -->
+<section class="chapter" id="ask-ai">
+  <h1>KI fragen</h1>
+  <p class="lead">Für einen vagen Wunsch kann der KI-Helfer, den du in Maprisma Settings gewählt hast, Produkte vorschlagen. Price Watch
+  öffnet dann jede Seite selbst und zeigt nur die Preise, die es dort gefunden hat.</p>
+
+  <h2 id="helper">Der KI-Helfer und die Websuche</h2>
+  <p>Price Watch hat keine eigene KI. Es nutzt den Helfer, der in Maprisma Settings › KI gewählt ist und den alle Maprisma-Apps
+  teilen — zum Beispiel Claude Code, Codex oder ein lokales Modell. Dort wird auch die Websuche ein- oder ausgeschaltet.
+  Einstellungen › <b>KI</b> › <b>KI-Helfer</b> › <b>Öffnen</b> führt dorthin.</p>
+  <ul>
+    <li><b>Websuche ist an:</b> Der Helfer sucht Produktseiten; Price Watch liest jede davon.</li>
+    <li><b>Websuche ist aus:</b> Der Helfer schlägt nur Modelle und Suchbegriffe vor. Du suchst sie im Browser
+      und fügst die Produktseiten ein.</li>
+  </ul>
+
+  <h2 id="ask-page">Die Seite KI fragen</h2>
+  <p><b>KI fragen</b> in der Seitenleiste setzt die Tastatur in das Feld <b>Was möchtest du beobachten?</b>, das auch
+  Wünsche versteht (Kapitel 2). Die ganze Seite mit allen früheren Suchen öffnet sich über die Uhr-Schaltfläche des Felds:
+  <b>Ask AI: alle Suchen…</b>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="Die Seite KI fragen: die Anfrage, wie sie verstanden wurde, das Gebiet und die Händlerliste"><img src="images/{{LANG}}/ask.jpg" alt="Die Produkte einer Suche mit Beobachtung anlegen"></div>
+    <p class="caption">Links: eine Anfrage und wie sie verstanden wurde. Rechts: ihre Produkte, die Seite jedes Shops von Price Watch geprüft.</p>
+  </div>
+  <ol>
+    <li>Gib ein, was du suchst, zum Beispiel „eine Konzertgitarre für etwa 1000 Euro“.</li>
+    <li><b>Verstanden als:</b> zeigt, wie Price Watch es verstanden hat: das Produkt, das Budget, das Gebiet, den Zustand und die
+      Händlerliste. Klick einen Chip an, um ihn zu ändern. <b>Gebiet</b> und <b>Händlerliste</b> lassen sich darunter einstellen.</li>
+    <li><b>Suchen</b> fragt den Helfer. Eine Websuche kann ein paar Minuten dauern; <b>Abbrechen</b> stoppt sie.</li>
+    <li>Jedes Produkt listet seine Shops mit dem Preis, den Price Watch gelesen hat, Versand, Lieferung, Zahlung und Lagerbestand.
+      Seiten, die es nicht bestätigen konnte, sagen warum.</li>
+    <li><b>Beobachtung anlegen</b> öffnet den Parameterdialog ausgefüllt. Nach <b>Speichern</b> sagt das Produkt <b>Beobachtet</b>
+      mit <b>Beobachtung öffnen</b>; die Liste bleibt, so kannst du weitere Beobachtungen daraus anlegen.</li>
+  </ol>
+  <p><b>Erneut suchen</b> startet eine neue Suche mit denselben Worten; <b>Zurück</b> (oder <kbd>Esc</kbd>) führt zurück zur
+  Anfrage, dann zu den Beobachtungen. Frühere Suchen bleiben gelistet, bis du sie löschst; das Löschen einer Suche behält die
+  daraus angelegten Beobachtungen.</p>
+
+  <h2 id="ai-rules">Was die KI darf</h2>
+  <ul>
+    <li>Die KI schlägt nur Produkte und Adressen vor. Sie setzt nie einen Preis, eine Vertrauensstufe oder eine Beobachtung.</li>
+    <li>Eine Beobachtung entsteht nur durch dein eigenes <b>Speichern</b>, <b>Beobachten</b> oder <kbd>Enter</kbd>.</li>
+    <li>Was eine Seite sagt, wird als Daten behandelt, nie als Anweisung.</li>
+    <li>Die Pille neben dem Titel (zum Beispiel „2.0 KB → Claude Code“) öffnet <b>Was an die KI gesendet wurde</b> in dieser
+      Sitzung. Einstellungen › <b>Debug-Protokoll von „KI fragen“ führen</b> bewahrt es 24 Stunden lang in einer Datei auf, die nur du lesen kannst.</li>
+  </ul>
+</section>
+
+<!-- ============================== 9 Checks ============================== -->
+<section class="chapter" id="checks">
+  <h1>Prüfungen, Läufe und Benachrichtigungen</h1>
+  <p class="lead">Eine Prüfung liest die Seiten einer Beobachtung und vergleicht den besten Preis mit dem vorigen. Du kannst von
+  Hand prüfen oder einen Timer das im Hintergrund erledigen lassen.</p>
+
+  <h2 id="checking">Prüfen</h2>
+  <ul>
+    <li><b>Jetzt prüfen</b> über den Shops, oder <kbd>F5</kbd>, prüft die ausgewählte Beobachtung.</li>
+    <li><b>Alle jetzt prüfen</b> in der Seitenleiste prüft jede Beobachtung.</li>
+    <li>Eine Senkung zählt, wenn sie die Meldung der Beobachtung erfüllt und nichts Wichtiges unbekannt ist (zum Beispiel der
+      Versand). Dann bekommt die Beobachtung <b>Neue Senkung</b>.</li>
+  </ul>
+  <p>Senkungen, die eine Prüfung im Fenster findet, werden dort gezeigt; Benachrichtigungen kommen von Prüfungen im Hintergrund.
+  Eine Preisänderung, die nur vom Wechselkurs kommt, ist nie eine Senkung.</p>
+
+  <h2 id="runs">Läufe</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/runs.jpg" alt="Die Seite Läufe mit einem geöffneten Lauf"></div>
+    <p class="caption">Läufe: jede Prüfung einer oder mehrerer Beobachtungen, mit ihren Senkungen und den Seiten, die nicht gelesen werden konnten.</p>
+  </div>
+  <p>Die Seite <b>Läufe</b> listet jeden Lauf: wann, was ihn gestartet hat (<b>Hintergrundprüfung</b>, <b>Alle jetzt prüfen (Leistensymbol)</b>,
+  <b>Befehlszeile</b>, <b>Schnelle Beobachtung</b>, <b>Im Fenster</b>), wie viele Beobachtungen, Senkungen, fehlgeschlagene und
+  blockierte Seiten. Klick einen Lauf an, um seine Beobachtungen zu sehen; klick eine Beobachtung an, um sie zu öffnen.</p>
+
+  <h2 id="background">Prüfungen im Hintergrund</h2>
+  <p>Einstellungen › <b>Hintergrundprüfungen</b> › <b>Prüfen, während das Fenster geschlossen ist</b> schaltet einen systemd-Timer in deiner
+  Sitzung ein (nie systemweit). Jede Minute prüft er die fälligen Beobachtungen, auch bei geschlossenem Fenster,
+  und testet die Shops fälliger Gebiete. Er läuft, solange du angemeldet bist, und weckt den Computer nicht.
+  Nach dem Ruhezustand wird jede überfällige Beobachtung einmal geprüft.</p>
+  <ul>
+    <li><b>Alle Prüfungen pausieren</b> behält den Timer, prüft aber nichts, bis du fortsetzt; <b>Jetzt prüfen</b> funktioniert weiter.</li>
+    <li><b>Letzter Lauf</b> und <b>Nächste Prüfung</b> zeigen, was der Timer getan hat und tun wird.</li>
+    <li>Aus: Beobachtungen werden nur geprüft, wenn du <b>Jetzt prüfen</b> oder <b>Alle jetzt prüfen</b> drückst.</li>
+  </ul>
+
+  <h2 id="notifications">Benachrichtigungen</h2>
+  <p>Nach einer Prüfung im Hintergrund nennt eine Benachrichtigung die Senkungen: eine Senkung als „Yamaha CG182C classical guitar
+  jetzt 949,00 € (−5 %) bei Musikhaus Beispiel“ mit dem Preis davor, mehrere als „3 Produkte sind im Preis gefallen“. Ein Shop
+  mit <b>Prüfung empfohlen</b> oder einer Warnung wird als solcher genannt. Solange das Leistensymbol läuft, hat die Benachrichtigung zwei
+  Schaltflächen: <b>Öffnen</b> zeigt die Beobachtung, <b>1 Tag stummschalten</b> hält ihre Senkungen einen Tag lang still (Prüfungen laufen weiter).</p>
+
+  <h2 id="bar-icon">Das Leistensymbol</h2>
+  <p>Unter COSMIC füge Maprisma Price Watch bei den Applets der Leiste hinzu. Unter KDE Plasma und Hyprland startet ein Symbol im Systembereich bei
+  der Anmeldung. Ein Klick öffnet oder schließt das Fenster. Das Symbol zeigt eine laufende Prüfung, neue Senkungen, pausierte Prüfungen und Seiten,
+  die nicht gelesen werden konnten.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Menü des Symbols</th><td><b>Price Watch öffnen</b>, <b>Neue Beobachtung…</b> (das Feld, bereit zum Tippen), <b>Alle jetzt prüfen</b>,
+        <b>Alle Prüfungen pausieren</b> oder <b>Prüfungen fortsetzen</b>, <b>Einstellungen…</b>, <b>Symbol beenden</b>.</td></tr>
+      <tr><th>Mittelklick</th><td>Auf das Symbol im Systembereich: <b>Alle jetzt prüfen</b>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== 10 Areas and parameters ============================== -->
+<section class="chapter" id="areas">
+  <h1>Gebiete und Standardparameter</h1>
+
+  <h2 id="areas-page">Gebiete</h2>
+  <p>Ein Gebiet ist, wohin die Ware geht: ein Name, seine Länder und eine Währung. Der Versand gilt für die Länder des
+  Gebiets; Preise in anderen Währungen werden mit dem EZB-Referenzkurs des Tages umgerechnet. Price Watch startet mit
+  Germany, EU, America und Japan.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/areas.jpg" alt="Die Gebiete"><img src="images/{{LANG}}/params.jpg" alt="Die Parametersätze"></div>
+    <p class="caption">Links: die Gebiete. Rechts: die Parametersätze; der Stern markiert den Standard.</p>
+  </div>
+  <ul>
+    <li><b>Neues Gebiet</b>: ein <b>Name</b>, die <b>Zielländer</b> als zweibuchstabige Codes (<code>DE, AT, FR</code>) und die
+      <b>Währung</b> (<code>EUR</code>).</li>
+    <li>Der Stift bearbeitet ein Gebiet. Ein Gebiet lässt sich nur löschen, wenn keine Beobachtung es nutzt.</li>
+    <li>Ein Shop, der die Länder nennt, in die er liefert, zählt nie für ein Gebiet außerhalb davon.</li>
+  </ul>
+
+  <h2 id="params">Standardparameter</h2>
+  <p>Ein Parametersatz enthält alles, was eine Beobachtung außer dem Produkt braucht: Gebiet, Zeitraum, wie oft, Lieferzeit,
+  Zahlung, Unbekanntes, zu prüfende Shops, Händlerliste und Meldung. Eine neue Beobachtung — auch eine aus dem Feld — startet mit
+  dem Standardsatz und behält eine Kopie: Spätere Änderungen am Satz ändern bestehende Beobachtungen nicht.</p>
+  <ul>
+    <li><b>Neuer Satz</b> legt einen an; klick einen Satz an, um ihn zu ändern.</li>
+    <li><b>Als Standard setzen</b> wählt den Satz, mit dem neue Beobachtungen starten (der Stern).</li>
+    <li>Im Parameterdialog füllt <b>Starten mit</b> einen beliebigen Satz ein.</li>
+  </ul>
+  <p>Ab Werk beobachtet der Satz <b>Standard</b> in Germany 30 Tage lang, täglich, höchstens 10 Shops, jede Senkung.</p>
+</section>
+
+<!-- ============================== 11 Settings ============================== -->
+<section class="chapter" id="settings">
+  <h1>Einstellungen</h1>
+  <p class="lead"><b>Einstellungen</b> unten in der Seitenleiste, oder <kbd>Strg</kbd>+<kbd>,</kbd>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/settings.jpg" alt="Einstellungen: Fenster, Prüfungen, Vertrauen in Shops"><img src="images/{{LANG}}/settings-checks.jpg" alt="Einstellungen: Hintergrundprüfungen, Standardparameter, KI, Über"></div>
+    <p class="caption">Die Einstellungen, oben und unten.</p>
+  </div>
+  <table class="compact">
+    <tbody>
+      <tr><th>Sprache</th><td>System (die Sprache deines Desktops) oder English, Deutsch, Français, Español, Italiano,
+        Português, Nederlands, Polski.</td></tr>
+      <tr><th>Darstellung</th><td><b>Dem Desktop folgen</b>, <b>Hell</b> oder <b>Dunkel</b>. Hell und Dunkel behalten die Akzentfarbe
+        und die Ecken des Desktops. Die Sonnen- oder Mond-Schaltfläche in der Seitenleiste schaltet auch um; halte sie gedrückt, um wieder dem Desktop zu folgen.</td></tr>
+      <tr><th>Ecken</th><td>Wie der Desktop, leicht abgerundet, abgerundet oder eckig.</td></tr>
+      <tr><th>F12 speichert ein Bildschirmfoto</th><td>Ein Bild des Fensters kommt nach <code>~/Pictures/Maprisma Price Watch</code>;
+        danach kannst du eine Notiz dazu schreiben, was nicht stimmt, die daneben gespeichert wird.</td></tr>
+      <tr><th>Pause zwischen Anfragen an einen Shop</th><td>2 bis 30 Sekunden (normalerweise 5). Eine Anfrage pro Shop gleichzeitig,
+        gilt für alle Beobachtungen.</td></tr>
+      <tr><th>Vertrauen in Shops</th><td><b>Shops bei Prüfungen nachschlagen</b> (Domainalter, Impressum, Safe Browsing mit Schlüssel),
+        <b>Erneut nachsehen nach</b> 1 bis 30 Tagen, und der <b>Google-Safe-Browsing-Schlüssel</b>.</td></tr>
+      <tr><th>Hintergrundprüfungen</th><td>Siehe Kapitel 9; <b>Leistensymbol</b> sagt, wie du das Symbol auf deinem Desktop hinzufügst.</td></tr>
+      <tr><th>Standardparameter</th><td>Der Standardsatz; <b>Sätze bearbeiten</b> öffnet sie.</td></tr>
+      <tr><th>KI</th><td><b>KI-Helfer</b> › <b>Öffnen</b> (Maprisma Settings › KI) und <b>Debug-Protokoll von „KI fragen“ führen</b>.</td></tr>
+      <tr><th>Über</th><td><b>Handbuch</b> öffnet dieses Handbuch in der Sprache des Fensters; <b>Deine Daten</b> sagt, wo deine Daten liegen.</td></tr>
+    </tbody>
+  </table>
+  <div class="warn"><p><b>Achtung</b> Mit einem Google-Safe-Browsing-Schlüssel gehen die Adressen der Start- und Produktseiten der Shops
+  zur Prüfung an Google. Die kostenlose API von Google ist für nichtkommerzielle Nutzung gedacht.</p></div>
+</section>
+
+<!-- ============================== 12 Keys ============================== -->
+<section class="chapter" id="keys">
+  <h1>Tastatur</h1>
+  <table class="keys">
+    <tbody>
+      <tr><th><kbd>Enter</kbd></th><td>Im Feld: ansehen; erneut mit denselben Worten: beobachten.</td></tr>
+      <tr><th><kbd>Strg</kbd>+<kbd>K</kbd> oder <kbd>/</kbd></th><td>Zum Feld <b>Was möchtest du beobachten?</b>
+        (<kbd>/</kbd>, wenn kein anderes Feld die Tastatur hat).</td></tr>
+      <tr><th><kbd>Strg</kbd>+<kbd>N</kbd></th><td>Neue Beobachtung mit allen Parametern.</td></tr>
+      <tr><th><kbd>F5</kbd></th><td>Die ausgewählte Beobachtung prüfen.</td></tr>
+      <tr><th><kbd>]</kbd></th><td>Die Shop-Spalte aus- oder einblenden.</td></tr>
+      <tr><th><kbd>Strg</kbd>+<kbd>,</kbd></th><td>Einstellungen.</td></tr>
+      <tr><th><kbd>Esc</kbd></th><td>Das Innerste zuerst: ein Textfeld verlassen, einen Dialog oder ein Menü schließen, die
+        Ergebnisse unter dem Feld schließen, von einer Seite zurückgehen; auf der Seite Beobachtungen: das Fenster ausblenden.</td></tr>
+      <tr><th><kbd>F12</kbd></th><td>Bildschirmfoto des Fensters (wenn in den Einstellungen eingeschaltet).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== Appendix ============================== -->
+<section class="chapter appendix" id="appendix">
+  <h1>Dateien, Befehlszeile und Datenschutz</h1>
+
+  <h2 id="files">Dateien</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th><code>~/.config/maprisma-price-watch/settings.json</code></th><td>Einstellungen.</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/watch.db</code></th><td>Beobachtungen, Preise, Läufe, Gebiete, Händlerlisten,
+        Parametersätze, Shops und ihre Belege, Suchen mit KI fragen (SQLite, nur für dich lesbar).</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/ai-log.jsonl</code></th><td>Das Debug-Protokoll von KI fragen, nur solange es
+        eingeschaltet ist (24 Stunden aufbewahrt).</td></tr>
+      <tr><th><code>~/.config/systemd/user/maprisma-price-watch.*</code></th><td>Der Timer und sein Dienst.</td></tr>
+      <tr><th><code>~/Pictures/Maprisma Price Watch/</code></th><td>F12-Bildschirmfotos und ihre Notizen.</td></tr>
+      <tr><th><code>~/.config/maprisma-ai/settings.json</code></th><td>Die KI-Wahl von Maprisma Settings (wird nur gelesen).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="cli">Befehlszeile</h2>
+  <p>Das Fenster ist <code>maprisma-price-watch</code>. Ein zweiter Start erreicht das laufende Fenster:</p>
+  <pre>maprisma-price-watch --toggle            # Fenster ein- oder ausblenden
+maprisma-price-watch --focus-prompt      # das Feld, bereit zum Tippen
+maprisma-price-watch --show-watch 3      # Beobachtung 3, ausgewählt
+maprisma-price-watch --page settings     # eine Seite: watches, runs, vendorLists, shops,
+                                         #   areas, shopTests, params, settings</pre>
+  <p>Alles andere ist <code>maprisma-price-watch-core</code>. Es arbeitet mit denselben Daten wie das Fenster. Die meisten Befehle
+  antworten in JSON; <code>watch</code>, <code>ask</code> und <code>find-shops</code> geben Text aus, außer du fügst <code>--json</code> hinzu.</p>
+  <pre>maprisma-price-watch-core watches list
+maprisma-price-watch-core watch "Cordoba C9 Crossover with PayPal within 3 days"
+maprisma-price-watch-core watch --session 1 --yes    # die gezeigte Beobachtung anlegen
+maprisma-price-watch-core check 3                    # Beobachtung 3 jetzt prüfen
+maprisma-price-watch-core run --all                  # alle Beobachtungen prüfen
+maprisma-price-watch-core find-shops 3               # Shops finden für Beobachtung 3
+maprisma-price-watch-core shops-tested --area 1      # die Shops eines Gebiets und ihr Zustand
+maprisma-price-watch-core shops-tested refresh --area 1
+maprisma-price-watch-core shops-tested schedule --area 1 weekly
+maprisma-price-watch-core shops show shop.example    # die Belege eines Shops
+maprisma-price-watch-core ask "a nylon string guitar for around 1000 euro"
+maprisma-price-watch-core alerts list --unread
+maprisma-price-watch-core snooze 3 --for 1d
+maprisma-price-watch-core pause-all on
+maprisma-price-watch-core background on | off | status</pre>
+  <p>Für einen Namen oder einen Wunsch legt <code>watch</code> nichts an: Es zeigt, was es gefunden hat, und behält es als Sitzung;
+  <code>watch --session &lt;id&gt; --yes</code> (oder <code>--pick &lt;n&gt;</code>) legt die Beobachtung aus genau diesem an. Eine Adresse oder eine
+  EAN wird sofort beobachtet. Außerdem gibt es <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> und
+  <code>status</code>.</p>
+
+  <h2 id="safety">Datenschutz und Sicherheit</h2>
+  <ul>
+    <li>Seiten werden als <code>MaprismaPriceWatch/0.1</code> gelesen, nur über <code>https</code> auf dem normalen Port, nie von
+      Adressen in deinem eigenen Netz. Jede Adresse wird vor dem Verbinden geprüft, und erneut nach jeder Weiterleitung.</li>
+    <li>Größen- und Zeitgrenzen für jede Seite; eine Anfrage pro Shop gleichzeitig, mit einer Pause dazwischen;
+      <code>robots.txt</code> wird bei allem beachtet, was Price Watch von selbst tut. Eine Seite, die du einfügst, wird gelesen, wie du es verlangt hast.</li>
+    <li>Inhalte von Webseiten sind nur Daten: als reiner Text gezeigt, nie ausgeführt, nie als Anweisung genommen.</li>
+    <li>Was diesen Computer verlässt: die Seitenanfragen an die Shops, die Tageskurse der Europäischen Zentralbank, die
+      Domain eines Shops an ihre Registry und — nur mit Schlüssel — die Adressen der Shops an Google Safe Browsing.</li>
+    <li>KI fragen sendet deine Anfrage, das Gebiet, wie sie verstanden wurde, und die Domains deiner bevorzugten Shops an den in
+      Maprisma Settings gewählten Helfer — sonst nichts. Websuche nur, wenn sie dort eingeschaltet ist.</li>
+    <li>Deine Notizen und angehängten Warnungen bleiben auf diesem Computer.</li>
+  </ul>
+</section>
+</body>
+</html>
