@@ -42,10 +42,11 @@ const _regions = <String, String>{
   'IE': 'ie-en', 'GB': 'uk-en', 'UK': 'uk-en', 'US': 'us-en', 'CA': 'ca-en', 'AU': 'au-en', 'JP': 'jp-jp',
 };
 
+/// One country: its region; several (the EU) or none: no region (never one member's market).
 String ddgRegion(Area? area) {
   final c = area?.countries ?? const <String>[];
   if (c.length == 1) return _regions[c.first.toUpperCase()] ?? 'wt-wt';
-  return c.contains('DE') ? 'de-de' : 'wt-wt';
+  return 'wt-wt';
 }
 
 String ddgAddress(String query, [Area? area]) => Uri.https(ddgHost, '/html/', {'q': query, 'kl': ddgRegion(area)}).toString();

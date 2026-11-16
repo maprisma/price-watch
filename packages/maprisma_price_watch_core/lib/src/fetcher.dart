@@ -356,6 +356,7 @@ final class Fetcher {
     }
 
     Future<void> wait(Future<void> f) => budget == null ? f : Future.any([f, budget.over]);
+    var sent = false;
     return () async {
       try {
         await wait(before);
@@ -382,10 +383,11 @@ final class Fetcher {
           if (left <= Duration.zero) throw FetchError('timeout', host);
           final t = budget == null || budget.left > left ? left : budget.left;
           try {
-            final sent = body == null
+            sent = true;
+            final request = body == null
                 ? transport.get(uri, address, headers, maxBytes: maxBytes, timeout: t, abort: budget?.over)
                 : transport.post(uri, address, headers, body, maxBytes: maxBytes, timeout: t, abort: budget?.over);
-            final bounded = sent.timeout(t + const Duration(seconds: 2));
+            final bounded = request.timeout(t + const Duration(seconds: 2));
             if (budget == null) return await bounded;
             // the budget ends a request the transport hasn't ended itself
             final r = await Future.any<TransportResponse?>([bounded, budget.over.then((_) => null)]);
@@ -414,8 +416,9 @@ final class Fetcher {
         throw lastFailure ?? FetchError('network', host);
       } finally {
         // robots.txt and the page right after it: one second apart, not the whole pause
+        // (only after a request went out: one that ended while waiting leaves the pause as it was)
         final now = _clock();
-        _hostDone[host] = short && gap > const Duration(seconds: 1) ? now.subtract(gap - const Duration(seconds: 1)) : now;
+        if (sent) _hostDone[host] = short && gap > const Duration(seconds: 1) ? now.subtract(gap - const Duration(seconds: 1)) : now;
         if (identical(_hostQueue[host], done.future)) _hostQueue.remove(host);
         done.complete();
       }

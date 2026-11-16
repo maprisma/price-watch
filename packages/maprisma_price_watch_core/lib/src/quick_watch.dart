@@ -156,8 +156,12 @@ final class QuickResult {
   void setDraft(String field, Object? value) => draft = withQuickValue(draft, field, value);
 
   /// The area the watch goes to (id 0: a single-country area to make with the watch).
-  final Area area;
-  final bool areaNew;
+  Area area;
+
+  /// The draft as the offers search read its pages (null: no such search): the pages' prices are
+  /// the first check only while the watch's area, condition, delivery, payment and unknowns match.
+  Watch? searched;
+  bool areaNew;
   final ParamSet? set;
 
   /// Whether the prompt's value of [field] differs from the parameter set's (its chip has ×).
@@ -761,15 +765,31 @@ final class QuickWatch {
     // every confirmed page again against the watch's final identity (its GTIN, model, variant):
     // one that doesn't fit is left out; the user's Include goes in, but is read by the check
     final included = {for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p.url};
-    for (final p in [for (final p in c.confirmed) if (everyPage || offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
-      if (pages.length >= w.sellerLimit) break;
-      if (pages.any((x) => x.url == p.url)) continue;
-      if (!shops.add(p.shopKeyOf) && !everyPage) continue;
-      pages.add(p);
+    if (everyPage) {
+      // the pages the user picked, every one (two of one shop, one without a price too): those
+      // not read with a usable result are read by the check
+      for (final p in c.pages) {
+        if (pages.length >= maxSellerLimit) break;
+        if (pages.any((x) => x.url == p.url)) continue;
+        pages.add(p);
+        if (!(p.confirmed && reusableOffer(p.offer))) included.add(p.url);
+      }
+      if (pages.length > w.sellerLimit) w = w.copyWith(sellerLimit: pages.length);
+    } else {
+      for (final p in [for (final p in c.confirmed) if (offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
+        if (pages.length >= w.sellerLimit) break;
+        if (pages.any((x) => x.url == p.url) || !shops.add(p.shopKeyOf)) continue;
+        pages.add(p);
+      }
     }
     w = w.copyWith(seedUrls: [for (final p in pages) p.url]);
-    // reused only when read for this destination and condition, and confirmed for this identity
-    final reuse = sameDestination && w.condition == r.searchCondition;
+    // reused only when read for this destination and condition, and confirmed for this identity;
+    // pages the offers search read: also with the same delivery, payment and unknowns (a page's
+    // offer is picked by what counts for them)
+    final sd = r.searched;
+    final reuse = sameDestination &&
+        w.condition == r.searchCondition &&
+        (sd == null || sd.maxDeliveryDays == w.maxDeliveryDays && sd.unknownHandling == w.unknownHandling && ([...sd.paymentMethods]..sort()).join(',') == ([...w.paymentMethods]..sort()).join(','));
     final saved = store.transaction(() {
       final s = store.addWatch(w, now: _clock());
       final set = r.set;

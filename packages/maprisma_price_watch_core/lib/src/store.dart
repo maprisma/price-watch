@@ -534,8 +534,37 @@ final class PriceStore {
         db.userVersion = v + 1;
         return false;
       });
-      if (done) return;
+      if (done) break;
     }
+    if (upTo == null && meta('simple_first') == null) transaction(_simpleFirst);
+  }
+
+  /// Once, after the simple-first rework (no Find shops any more):
+  /// - the starter shops' list goes when no watch or parameter set names it, else it becomes an
+  ///   ordinary list (so its "link only" shops are the user's to change);
+  /// - every vendor's search page is forgotten (nothing uses it; a stored one could block
+  ///   editing a shop's domains);
+  /// - the standard set still at the old defaults (30 days, 10 pages) gets 90 days and 50 pages.
+  void _simpleFirst() {
+    for (final r in db.select("SELECT id FROM vendor_lists WHERE kind = 'starter'")) {
+      final id = r['id'] as int;
+      final used = db.select('SELECT 1 FROM watches WHERE vendor_list_id = ? LIMIT 1', [id]).isNotEmpty ||
+          paramSets().any((s) => s.vendorListId == id);
+      if (used) {
+        db.execute("UPDATE vendor_lists SET kind = '' WHERE id = ?", [id]);
+      } else {
+        db.execute('DELETE FROM vendors WHERE list_id = ?', [id]);
+        db.execute('DELETE FROM vendor_lists WHERE id = ?', [id]);
+      }
+    }
+    db.execute("UPDATE vendors SET search_url = '', search_source = '', search_checked_at = NULL");
+    for (final r in db.select('SELECT id, params FROM param_sets')) {
+      final j = jsonDecode(r['params'] as String);
+      if (j is Map && j['period_days'] == 30 && j['seller_limit'] == 10) {
+        db.execute('UPDATE param_sets SET params = ? WHERE id = ?', [jsonEncode({...j, 'period_days': 90, 'seller_limit': maxSellerLimit}), r['id']]);
+      }
+    }
+    setMeta('simple_first', '1');
   }
 
   /// The moments step 1 stored, as columns.
@@ -994,12 +1023,12 @@ final class PriceStore {
     return out;
   }
 
-  /// A vendor's search template and countries as given: the template must be one
-  /// ([cleanSearchTemplate]: https on the vendor's domain with `{q}` once), the countries ISO codes.
+  /// A vendor's search template and countries as given. Nothing uses a search template since
+  /// simple first: one that doesn't fit the vendor's domain is dropped, never an error (it can't
+  /// be seen or changed in the window any more). The countries must be ISO codes.
   static (String, List<String>) _checkSearch(Vendor v, List<String> domains) {
-    final t = v.searchUrl.trim();
-    if (t.isNotEmpty && cleanSearchTemplate(t, domain: domains.first) == null)
-      throw StoreError('invalid', 'not a search address: $t');
+    var t = v.searchUrl.trim();
+    if (t.isNotEmpty && cleanSearchTemplate(t, domain: domains.first) == null) t = '';
     final countries = [
       for (final c in v.countries) c.trim().toUpperCase(),
     ].where((c) => c.isNotEmpty).toSet().toList();
@@ -1096,24 +1125,7 @@ final class PriceStore {
     });
   }
 
-  /// Records what looking for a vendor's search page found: [template] ('' with source 'none':
-  /// not found) at [at]. A template the user set is never replaced by a detected one.
-  void setVendorSearch(int id, String template, String source, DateTime at) {
-    db.execute(
-      "UPDATE vendors SET search_url = ?, search_source = ?, search_checked_at = ? WHERE id = ? AND NOT (search_source = 'user' AND search_url != '' AND ? != 'user')",
-      [template, source, stamp(at), id, source],
-    );
-  }
 
-  /// Every vendor of every list with one of [domain]'s hosts (by registrable domain).
-  List<Vendor> vendorsForDomain(String domain) {
-    final d = registrableDomain(domain);
-    return [
-      for (final l in vendorLists())
-        for (final v in l.vendors)
-          if (v.domains.any((x) => registrableDomain(x) == d)) v,
-    ];
-  }
 
   void removeVendor(int id) {
     db.execute('DELETE FROM vendors WHERE id = ?', [id]);
@@ -1515,70 +1527,9 @@ final class PriceStore {
 
   // --- shop searches (Find shops) --------------------------------------------------------
 
-  int startShopSearch(
-    int watchId, {
-    required String trigger,
-    required DateTime at,
-  }) {
-    db.execute(
-      'INSERT INTO shop_searches (watch_id, trigger, status, started_at) VALUES (?, ?, ?, ?)',
-      [watchId, trigger, 'running', stamp(at)],
-    );
-    final id = db.lastInsertRowId;
-    // the newest few are kept per watch
-    db.execute(
-      'DELETE FROM shop_searches WHERE watch_id = ? AND id NOT IN (SELECT id FROM shop_searches WHERE watch_id = ? ORDER BY id DESC LIMIT 5)',
-      [watchId, watchId],
-    );
-    return id;
-  }
 
-  void finishShopSearch(
-    int id, {
-    required String status,
-    required int added,
-    required Map<String, Object?> result,
-    required DateTime at,
-  }) => db.execute(
-    'UPDATE shop_searches SET status = ?, added = ?, result = ?, finished_at = ? WHERE id = ?',
-    [status, added, jsonEncode(result), stamp(at), id],
-  );
 
-  /// The newest shop search of [watchId] (null: never): id, trigger, status, times, result.
-  Map<String, Object?>? lastShopSearch(int watchId, {bool autoOnly = false}) {
-    final r = db.select(
-      'SELECT * FROM shop_searches WHERE watch_id = ?${autoOnly ? " AND trigger IN ('auto', 'timer')" : ''} ORDER BY id DESC LIMIT 1',
-      [watchId],
-    );
-    if (r.isEmpty) return null;
-    final row = r.first;
-    return {
-      'id': row['id'],
-      'trigger': row['trigger'],
-      'status': row['status'],
-      'started_at': _date(row['started_at']),
-      'finished_at': _date(row['finished_at']),
-      'added': row['added'],
-      'result': _json(row['result']),
-    };
-  }
 
-  /// Marks a candidate of a shop search as added (the result's "Add").
-  void markCandidateAdded(int searchId, String url) {
-    final r = db.select('SELECT result FROM shop_searches WHERE id = ?', [
-      searchId,
-    ]);
-    if (r.isEmpty) return;
-    final j = _json(r.first['result']);
-    if (j is! Map) return;
-    for (final c in (j['pages'] as List? ?? const [])) {
-      if (c is Map && c['url'] == url) c['added'] = true;
-    }
-    db.execute('UPDATE shop_searches SET result = ? WHERE id = ?', [
-      jsonEncode(j),
-      searchId,
-    ]);
-  }
 
   void setLastCheck(int watchId, DateTime at, String status) => db.execute(
     'UPDATE watches SET last_check_at = ?, last_check_status = ? WHERE id = ?',

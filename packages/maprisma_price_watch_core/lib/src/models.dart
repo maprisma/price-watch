@@ -73,6 +73,9 @@ final defaultAreas = <Area>[
   Area(name: 'Japan', countries: const ['JP'], currency: 'JPY', builtin: true),
 ];
 
+/// The most product pages a watch checks.
+const maxSellerLimit = 50;
+
 /// A shop in a vendor list. [linkOnly]: never fetched (Amazon and others that don't want bots):
 /// shown as a link to check in the browser and taken as pasted URLs.
 final class Vendor {
@@ -139,9 +142,6 @@ final class Vendor {
     'note': note,
     'link_only': linkOnly,
     'position': position,
-    'search_url': searchUrl,
-    'search_source': searchSource,
-    'search_checked_at': searchCheckedAt?.toUtc().toIso8601String(),
     'countries': countries,
   };
 }
@@ -364,12 +364,12 @@ final class Watch {
       areaId: pick<int>('area_id', b?.areaId ?? 1, (v) => v is int && v > 0),
       periodFrom: date('period_from', b?.periodFrom),
       periodTo: date('period_to', b?.periodTo),
-      periodDays: pick<int>('period_days', b?.periodDays ?? 30, (v) => v is int && v >= 1 && v <= 365),
+      periodDays: pick<int>('period_days', b?.periodDays ?? 90, (v) => v is int && v >= 1 && v <= 365),
       intervalMinutes: pick<int>('interval_minutes', b?.intervalMinutes ?? 1440, (v) => v is int && v >= 15 && v <= 10080),
       maxDeliveryDays: pick<int?>('max_delivery_days', b?.maxDeliveryDays, (v) => v == null || (v is int && v >= 0 && v <= 90)),
       paymentMethods: payment,
       unknownHandling: pick<String>('unknown_handling', b?.unknownHandling ?? 'flag', (v) => unknownHandlingIds.contains(v)),
-      sellerLimit: pick<int>('seller_limit', b?.sellerLimit ?? 10, (v) => v is int && v >= 1 && v <= 50),
+      sellerLimit: pick<int>('seller_limit', b?.sellerLimit ?? maxSellerLimit, (v) => v is int && v >= 1 && v <= 50),
       vendorListId: pick<int?>('vendor_list_id', b?.vendorListId, (v) => v == null || (v is int && v > 0)),
       dropRule: j.containsKey('drop_rule') ? DropRule.fromJson(j['drop_rule']) : (b?.dropRule ?? const DropRule.any()),
       notify: pick<bool>('notify', b?.notify ?? true, (v) => v is bool),
@@ -412,8 +412,6 @@ final class Watch {
     'updated_at': updatedAt.toUtc().toIso8601String(),
     'last_check_at': lastCheckAt?.toUtc().toIso8601String(),
     'last_check_status': lastCheckStatus,
-    'shops_found': shopsFound,
-    'shops_found_at': shopsFoundAt?.toUtc().toIso8601String(),
   };
 }
 

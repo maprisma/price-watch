@@ -296,7 +296,7 @@ final class PriceWatchCore {
 
   final DateTime Function() _clock;
 
-  /// Shop-list API for the app and CLI. Refresh uses refresh.lock, independently of checks.
+  /// Today's ECB rates (stored; fetched at most once a day).
   Future<FxRates?> rates() async {
     final now = _clock();
     final today =
@@ -514,6 +514,7 @@ final class PriceWatchCore {
     int watchId, {
     String trigger = 'manual',
     Map<String, Offer> prefetched = const {},
+    bool discovery = false,
   }) async {
     final w = store.watch(watchId);
     if (w == null) return CheckReport(watchId: watchId, status: 'not_found');
@@ -522,6 +523,7 @@ final class PriceWatchCore {
       trigger: trigger,
       still: (_, _) => true,
       prefetched: prefetched,
+      discovery: discovery,
     );
     if (r.status == 'busy')
       return CheckReport(watchId: watchId, status: 'busy');
@@ -541,6 +543,7 @@ final class PriceWatchCore {
     void Function(int watchId)? onWatch,
     required bool Function(Watch w, DateTime now) still,
     Map<String, Offer> prefetched = const {},
+    bool discovery = false,
   }) async {
     final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
     if (lockPath != null && lock == null) return RunSummary.busy();
@@ -551,6 +554,7 @@ final class PriceWatchCore {
         onWatch: onWatch,
         still: still,
         prefetched: prefetched,
+        discovery: discovery,
       );
     } finally {
       lock?.release();

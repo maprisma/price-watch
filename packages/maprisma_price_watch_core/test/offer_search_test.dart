@@ -95,7 +95,7 @@ void main() {
     });
     test('regions and addresses', () {
       expect(ddgRegion(Area(name: 'AT', countries: const ['AT'], currency: 'EUR')), 'at-de');
-      expect(ddgRegion(Area(name: 'EU', countries: euCountries, currency: 'EUR')), 'de-de');
+      expect(ddgRegion(Area(name: 'EU', countries: euCountries, currency: 'EUR')), 'wt-wt', reason: 'never one member\'s market');
       expect(ddgRegion(Area(name: 'X', countries: const ['ZZ'], currency: 'EUR')), 'wt-wt');
       expect(braveAddress('Cordoba C9', Area(name: 'UK', countries: const ['UK'], currency: 'GBP')), 'https://api.search.brave.com/res/v1/web/search?q=Cordoba+C9&count=12&country=GB');
     });
@@ -252,6 +252,95 @@ void main() {
       await w.core.checkAll();
       await w.core.check(id);
       expect(w.fetched.where((u) => !u.contains('ecb.europa.eu')), isEmpty);
+    });
+  });
+
+  group('Antigravity round 1', () {
+    test('H1: every picked page goes in — two of one shop, one without a price', () async {
+      final w = World(more: {
+        'https://www.thomann.example/de/cordoba_c9_b.htm': Canned(200, body: product('Cordoba C9 Cedar B-Stock', price: '699.00')),
+        'https://www.noprice.example/p/1': Canned(200, body: '<html><script type="application/ld+json">{"@type":"Product","name":"Cordoba C9"}</script></html>'),
+      });
+      final s = await w.offers.search('Cordoba C9');
+      final urls = ['https://www.thomann.example/de/cordoba_c9.htm', 'https://www.thomann.example/de/cordoba_c9_b.htm', 'https://www.noprice.example/p/1'];
+      final previews = {for (final u in urls) u: (await w.offers.preview(s, u)).offer};
+      expect(previews[urls[2]]!.status, 'no_price');
+      final id = await w.offers.watchSelected(s, urls, previews: previews);
+      expect(w.store.watch(id)!.seedUrls.toSet(), urls.toSet());
+    });
+
+    test('H2/M7: an upgraded database: the starter list goes (or becomes the user\'s), search pages are forgotten, the standard set gets 90 days and 50 pages', () {
+      final st = PriceStore.memoryAt(schemaVersion);
+      final starter = st.addVendorList('Starter shops', kind: 'starter');
+      st.addVendor(starter.id, Vendor(name: 'eBay', domains: ['ebay.de'], linkOnly: true));
+      final used = st.addVendorList('Starter shops', kind: 'starter');
+      st.addVendor(used.id, Vendor(name: 'Thomann', domains: ['thomann.de']));
+      st.addWatch(Watch(title: 'x', areaId: 1, vendorListId: used.id));
+      final mine = st.addVendorList('Mine');
+      final v = st.addVendor(mine.id, Vendor(name: 'Shop', domains: ['shop.de']));
+      st.db.execute("UPDATE vendors SET search_url = 'https://shop.de/s?q={q}', search_source = 'detected'");
+      final set = st.defaultParamSet();
+      st.db.execute('UPDATE param_sets SET params = ? WHERE id = ?', [jsonEncode({...set.toJson()['params'] as Map, 'period_days': 30, 'seller_limit': 10}), set.id]);
+      st.migrate();
+      expect(st.vendorList(starter.id), isNull);
+      expect(st.vendorList(used.id)!.starter, isFalse);
+      expect(st.vendorLists().expand((l) => l.vendors).every((x) => x.searchUrl.isEmpty), isTrue);
+      expect((st.defaultParamSet().periodDays, st.defaultParamSet().sellerLimit), (90, 50));
+      // a shop's domains can be changed again (no hidden template in the way)
+      st.db.execute("UPDATE vendors SET search_url = 'https://shop.de/s?q={q}' WHERE id = ?", [v.id]);
+      final changed = st.updateVendor(st.vendorList(mine.id)!.vendors.first.copyWith(domains: ['newshop.de']));
+      expect(changed.domains, ['newshop.de']);
+      // once only: a later set at 30 days stays
+      st.db.execute('UPDATE param_sets SET params = ? WHERE id = ?', [jsonEncode({...st.defaultParamSet().toJson()['params'] as Map, 'period_days': 30, 'seller_limit': 10}), set.id]);
+      st.migrate();
+      expect(st.defaultParamSet().periodDays, 30);
+    });
+
+    test('M4: Find more searches the watch\'s identity, never reads its title as a prompt', () async {
+      final w = World(more: {
+        'https://html.duckduckgo.com/html/?q=Konzertgitarre+C9+Crossover&kl=de-de': Canned(200, body: ddgPage),
+        'https://html.duckduckgo.com/html/?q=4006381333931&kl=de-de': Canned(200, body: ddgPage),
+        'https://html.duckduckgo.com/html/?q=Lego+10305123+in+Austria&kl=de-de': Canned(200, body: ddgPage),
+      });
+      final a = w.store.addWatch(Watch(title: 'Konzertgitarre', model: 'C9 Crossover', areaId: 1)).id;
+      expect((await w.offers.search('ignored', watchId: a)).query, 'Konzertgitarre C9 Crossover');
+      final b = w.store.addWatch(Watch(title: 'EAN 4006381333931', gtin: '4006381333931', areaId: 1)).id;
+      expect((await w.offers.search('', watchId: b)).query, '4006381333931');
+      final c = w.store.addWatch(Watch(title: 'Lego 10305123 in Austria', areaId: 1)).id;
+      final r = await w.offers.search('', watchId: c);
+      expect((r.status, r.query), ('ok', 'Lego 10305123 in Austria'));
+    });
+
+    test('M5: changed parameters after reading: read again — on a new watch and on Find more', () async {
+      final w = World();
+      final s = await w.offers.search('Cordoba C9');
+      const url = 'https://www.thomann.example/de/cordoba_c9.htm';
+      final p = await w.offers.preview(s, url);
+      s.quick.setDraft('payment', ['paypal']);
+      final before = w.fetched.where((u) => u == url).length;
+      final id = await w.offers.watchSelected(s, [url], previews: {url: p.offer});
+      expect(w.fetched.where((u) => u == url).length, before + 1, reason: 'read again with the new payment wish');
+      // Find more: the watch's area changed beside the results
+      final more = await w.offers.search('', watchId: id);
+      const other = 'https://www.other.example/p/1';
+      final po = await w.offers.preview(more, other);
+      w.store.updateWatch(w.store.watch(id)!.copyWith(areaId: 3));
+      final n = w.fetched.where((u) => u == other).length;
+      await w.offers.addSelected(more, [other], previews: {other: po.offer});
+      expect(w.fetched.where((u) => u == other).length, n + 1, reason: 'read again for the new area');
+    });
+
+    test('M6: a cheaper shop added with Find more is no drop ("any drop"); M7: at most 50 pages', () async {
+      final w = World();
+      const a = 'https://www.thomann.example/de/cordoba_c9.htm', b = 'https://www.other.example/p/1';
+      final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1, seedUrls: [a])).id;
+      await w.core.check(id);
+      final s = await w.offers.search('', watchId: id);
+      final r = await w.offers.addSelected(s, [b], previews: {b: (await w.offers.preview(s, b)).offer});
+      expect(r.drop, isNull);
+      expect(w.store.unreadCounts()[id] ?? 0, 0);
+      final many = [for (var i = 0; i < 49; i++) 'https://s$i.example/p'];
+      expect(() => w.offers.addSelected(s, many), throwsA(isA<StoreError>()));
     });
   });
 }

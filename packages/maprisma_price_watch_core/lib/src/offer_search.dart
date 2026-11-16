@@ -190,12 +190,15 @@ final class OfferSearch {
     if (watchId != null && w == null) throw StoreError('not_found', 'watch $watchId');
     QuickResult r;
     if (w != null) {
-      final input = quick.read(prompt);
+      // Find more offers: the watch's own words (its title is no prompt: no wishes read from it)
+      final words = [w.title, if (w.model.isNotEmpty && !w.title.toLowerCase().contains(w.model.toLowerCase())) w.model, if (w.variant.isNotEmpty && !w.title.toLowerCase().contains(w.variant.toLowerCase())) w.variant].join(' ').trim();
+      final input = QuickInput(kind: QuickKind.name, prompt: words, rest: words, gtin: w.gtin, params: QuickParams());
       r = QuickResult(input: input, draft: w, made: const [], area: store.area(w.areaId) ?? store.areas().first);
     } else {
       r = await quick.draftFor(prompt, country: country);
     }
     r.searchCondition = r.draft.condition;
+    r.searched = r.draft;
     final input = r.input;
     if (w == null && country == null && input.params.countryChoices.isNotEmpty) {
       return OfferSearchResult(quick: r, status: 'ask', query: '');
@@ -224,9 +227,10 @@ final class OfferSearch {
       return OfferSearchResult(quick: r, status: 'url', source: 'url', query: input.url,
           cards: [card(WebResult(title: host, url: input.url, domain: host), 'product', null, const [])]);
     }
-    if (input.badGtin.isNotEmpty) return OfferSearchResult(quick: r, status: 'invalid', query: input.badGtin);
-    final words = input.rest.trim();
-    final query = [if (input.gtin.isNotEmpty) input.gtin, if (words.isNotEmpty && words != input.gtin) words].join(' ').trim();
+    if (w == null && input.badGtin.isNotEmpty) return OfferSearchResult(quick: r, status: 'invalid', query: input.badGtin);
+    // the EAN alone when the words are only "EAN <it>" (a watch made from an EAN)
+    final words = input.rest.trim().replaceAll(RegExp('^EAN\\s+${RegExp.escape(input.gtin)}\$'), '').trim();
+    final query = input.gtin.isNotEmpty && words.isEmpty ? input.gtin : [if (input.gtin.isNotEmpty && w == null) input.gtin, if (words.isNotEmpty && words != input.gtin) words].join(' ').trim();
     final terms = query.isEmpty ? (w?.title ?? prompt).trim() : query;
     if (terms.isEmpty) return OfferSearchResult(quick: r, status: 'invalid', query: '');
     final found = await searchWeb(core, terms, area: r.area, budget: budget, key: braveKey);
@@ -297,13 +301,26 @@ final class OfferSearch {
 
   /// Find more offers: the picked pages join the watch and it is checked (the previews read with
   /// the watch's own parameters count as their first read).
+  ///
+  /// The prices read count only while the watch is as it was when they were read (its area,
+  /// condition, identity, delivery, payment, unknowns); a cheaper shop added now is no drop with
+  /// "any drop" (the new baseline), a target it meets alerts as usual.
   Future<CheckReport> addSelected(OfferSearchResult s, List<String> urls, {Map<String, Offer> previews = const {}}) async {
     final id = s.watchId;
     if (id == null) throw StateError('use watchSelected');
     final w = store.watch(id);
     if (w == null) throw StoreError('not_found', 'watch $id');
-    final seeds = [...w.seedUrls, for (final u in urls) if (!w.seedUrls.contains(u)) u];
+    final seeds = [...w.seedUrls, for (final u in {...urls}) if (!w.seedUrls.contains(u)) u];
+    if (seeds.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
     store.updateWatch(w.copyWith(seedUrls: seeds, sellerLimit: seeds.length > w.sellerLimit ? seeds.length : null));
-    return core.check(id, prefetched: {for (final e in previews.entries) if (urls.contains(e.key) && reusableOffer(e.value)) e.key: e.value});
+    final then = s.quick.searched ?? s.quick.draft;
+    final same = then.areaId == w.areaId && then.condition == w.condition && then.gtin == w.gtin && then.model == w.model &&
+        then.variant == w.variant && then.maxDeliveryDays == w.maxDeliveryDays && then.unknownHandling == w.unknownHandling &&
+        ([...then.paymentMethods]..sort()).join(',') == ([...w.paymentMethods]..sort()).join(',');
+    return core.check(
+      id,
+      prefetched: same ? {for (final e in previews.entries) if (urls.contains(e.key) && reusableOffer(e.value)) e.key: e.value} : const {},
+      discovery: true,
+    );
   }
 }

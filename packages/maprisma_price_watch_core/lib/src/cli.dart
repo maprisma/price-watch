@@ -26,7 +26,6 @@
 ///   watch "<prompt>" [--country XX] [--json] [--no-ai]   (Quick watch: one prompt → a watch; an
 ///         address or an EAN is watched at once; a name or a wish is kept as a session)
 ///   watch --session <id> (--pick <n> | --yes) [--json]   (watch one product of that session)
-///   vendors search-url <domain> [--set <template>|'']
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -92,7 +91,6 @@ final class Args {
                 'unread',
                 'no-notify',
                 'json',
-                'detect',
                 'no-ai',
                 'yes',
               }.contains(key) &&
@@ -919,58 +917,8 @@ Future<Map<String, Object?>> _command(
         case 'move':
           store.moveVendor(id(2, 'vendor id'), id(3, 'position'));
           return {};
-        case 'search-url':
-          if (w.length < 3)
-            throw UsageError("vendors search-url <domain> [--set <template>|'']");
-          final domain = registrableDomain(
-            Uri.tryParse(w[2])?.host.isNotEmpty == true
-                ? Uri.parse(w[2]).host
-                : w[2],
-          );
-          final vendors = store.vendorsForDomain(domain);
-          Map<String, Object?> out(Map<String, Object?> extra) => {
-            'domain': domain,
-            ...extra,
-            'vendors': [
-              for (final v in store.vendorsForDomain(domain))
-                {
-                  'id': v.id,
-                  'list_id': v.listId,
-                  'name': v.name,
-                  'search_url': v.searchUrl,
-                  'search_source': v.searchSource,
-                  'search_checked_at': v.searchCheckedAt
-                      ?.toUtc()
-                      .toIso8601String(),
-                },
-            ],
-          };
-          if (a.has('set')) {
-            // a missing value is no template ('' clears one explicitly)
-            if (a.one('set') == 'on')
-              throw UsageError(
-                "vendors search-url <domain> --set <template>|''",
-              );
-            final t = a.one('set')!.trim();
-            if (t.isNotEmpty && cleanSearchTemplate(t, domain: domain) == null)
-              throw StoreError(
-                'invalid',
-                'not a search address for $domain (https, {q} once): $t',
-              );
-            if (vendors.isEmpty)
-              throw StoreError('not_found', 'no vendor list has $domain');
-            for (final v in vendors) {
-              store.setVendorSearch(
-                v.id,
-                t,
-                t.isEmpty ? '' : 'user',
-                ctx.clock(),
-              );
-            }
-            return {'search_url': out({})};
-          }
-          return {'search_url': out({})};
       }
+      throw UsageError('vendors list|add|edit|remove|move');
     case 'params':
       switch (sub()) {
         case 'list':
