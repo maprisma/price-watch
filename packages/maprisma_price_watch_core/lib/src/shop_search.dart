@@ -2,7 +2,6 @@
 /// product ([linkNamesProduct], Quick watch's identity check).
 library;
 
-import 'domains.dart';
 import 'models.dart';
 
 /// Lower-case words of [s] (letters and digits).

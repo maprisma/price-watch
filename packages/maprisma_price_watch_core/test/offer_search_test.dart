@@ -215,7 +215,9 @@ void main() {
       final w = World();
       final s = await w.offers.search('Cordoba C9 Konzertgitarre');
       final a = 'https://www.thomann.example/de/cordoba_c9.htm', b = 'https://www.other.example/p/1';
-      final pa = await w.offers.preview(s, a), pb = await w.offers.preview(s, b);
+      for (final u in [a, b]) {
+        await w.offers.preview(s, u);
+      }
       final before = w.fetched.length;
       final id = await w.offers.watchSelected(s, [a, b]);
       expect(w.fetched.length, greaterThan(before), reason: 'previews are only shown: the first check reads the pages again');
@@ -239,7 +241,7 @@ void main() {
       final gig = s.cards.firstWhere((c) => c.url.contains('gigbag'));
       expect(gig.removedFrom, [id]);
       final url = 'https://www.thomann.example/de/cordoba_c9.htm';
-      final p = await w.offers.preview(s, url);
+      await w.offers.preview(s, url);
       final r = await w.offers.addSelected(s, [url]);
       expect(w.store.watch(id)!.seedUrls, contains(url));
       expect(r.status, isNot('busy'));
@@ -336,7 +338,7 @@ void main() {
       final s = await w.offers.search(url);
       final id = await w.offers.watchSelected(s, [url]);              // not previewed: named by the first check
       expect(w.store.watch(id)!.title, 'Cordoba C9 Cedar');
-      final p = await w.offers.preview(s, url);
+      await w.offers.preview(s, url);
       final id2 = await w.offers.watchSelected(s, [url]);
       expect(w.store.watch(id2)!.title, 'Cordoba C9 Cedar');
       expect((await w.offers.search('', watchId: id2)).query, 'Cordoba C9 Cedar');
@@ -375,6 +377,66 @@ void main() {
       await sink.close();
       expect(exit, 0, reason: file.readAsStringSync());
       expect(file.readAsStringSync(), contains('"query": "Cordoba C9"'));
+    });
+  });
+
+  group('Antigravity round 3', () {
+    test('M1: Find more never searches a placeholder; the EAN joins the words; words typed with a page name the watch', () async {
+      final w = World(more: {
+        'https://html.duckduckgo.com/html/?q=4006381333931+Classical+guitar&kl=de-de': Canned(200, body: ddgPage),
+      });
+      final a = w.store.addWatch(Watch(title: 'https://shop.example/p/123?token=abc', areaId: 1)).id;
+      final before = w.fetched.length;
+      final r = await w.offers.search('', watchId: a);
+      expect(r.status, 'no_words');
+      expect(w.fetched.length, before, reason: 'nothing sent anywhere');
+      final b = w.store.addWatch(Watch(title: 'Classical guitar', gtin: '4006381333931', areaId: 1)).id;
+      expect((await w.offers.search('', watchId: b)).query, '4006381333931 Classical guitar');
+      const url = 'https://www.thomann.example/de/cordoba_c9.htm';
+      final s = await w.offers.search('Cordoba C9 $url');
+      final id = await w.offers.watchSelected(s, [url]);
+      expect(w.store.watch(id)!.title, 'Cordoba C9');
+    });
+
+    test('M2: with an "only" list, pages outside it are never picked, even when sent', () async {
+      final w = World();
+      final list = w.store.addVendorList('Only Thomann', mode: 'only');
+      w.store.addVendor(list.id, Vendor(name: 'Thomann', domains: ['thomann.example']));
+      final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1, vendorListId: list.id, seedUrls: ['https://www.thomann.example/de/cordoba_c9.htm'])).id;
+      final s = await w.offers.search('', watchId: id);
+      expect(w.offers.mayPick(s, 'https://www.shop.example/de/cordoba-c9-gigbag.htm'), isFalse);
+      expect(w.offers.mayPick(s, 'https://www.thomann.example/x'), isTrue);
+      await w.offers.addSelected(s, ['https://www.shop.example/de/cordoba-c9-gigbag.htm']);
+      expect(w.store.watch(id)!.seedUrls, ['https://www.thomann.example/de/cordoba_c9.htm']);
+    });
+
+    test('M3: a preview never fetches exchange rates; L6: a budget that runs out is a timeout', () async {
+      final w = World();
+      final s = await w.offers.search('Cordoba C9');
+      w.transport.requests.clear();
+      await w.offers.preview(s, 'https://www.thomann.example/de/cordoba_c9.htm');
+      expect(w.fetched.where((u) => u.contains('ecb.europa.eu')), isEmpty);
+      var t = w.now;
+      final over = FetchBudget(w.now.add(const Duration(seconds: 1)), clock: () => t);
+      t = t.add(const Duration(seconds: 2));
+      await expectLater(w.offers.preview(s, 'https://www.other.example/p/1', budget: over),
+          throwsA(isA<FetchError>().having((e) => e.code, 'code', 'aborted').having((e) => e.message, 'message', 'time')));
+      over.cancel();
+    });
+
+    test('M4: a below-target never keeps its number in another currency', () async {
+      final w = World();
+      w.store.putRates('2026-11-13', {'USD': 1.08, 'JPY': 165.0});
+      final set = w.store.defaultParamSet();
+      w.store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: 1, dropRule: const DropRule.below(50000)));
+      final japan = w.store.areas().firstWhere((a) => a.currency == 'JPY');
+      final r = await w.quick.draftFor('Cordoba C9 in Japan');
+      expect(r.draft.areaId, japan.id);
+      expect(r.draft.dropRule.value, 82500, reason: '€500.00 → ¥82,500');
+      // a created watch's area chip: converted too
+      final id = w.store.addWatch(Watch(title: 'x', areaId: 1, dropRule: const DropRule.below(50000))).id;
+      w.quick.setField(id, 'area', japan.id);
+      expect(w.store.watch(id)!.dropRule.value, 82500);
     });
   });
 }

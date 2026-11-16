@@ -296,6 +296,12 @@ final class PriceWatchCore {
 
   final DateTime Function() _clock;
 
+  /// The stored ECB rates, nothing fetched (null: none yet).
+  FxRates? storedRates() {
+    final latest = store.latestRates();
+    return latest == null ? null : FxRates(latest.$1, latest.$2);
+  }
+
   /// Today's ECB rates (stored; fetched at most once a day).
   Future<FxRates?> rates() async {
     final now = _clock();

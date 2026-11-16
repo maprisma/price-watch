@@ -1,7 +1,7 @@
 /// Simple first (Shop Watch 0.6's concept, docs/concept-simple-first.md): the field's words become a
 /// web search whose links show at once; each link's price is read card by card with the search's
 /// area and parameters; the user picks the pages that show the product and the watch is made from
-/// them, its first check taken from what was just read (no second fetch).
+/// them; its first check reads them (the cards' prices are only shown).
 ///
 /// Nothing here runs in the background or on the timer: every search starts with the user's
 /// click, and nothing is added to a watch without the user picking it. Web results are not stored.
@@ -194,9 +194,9 @@ final class OfferSearch {
       // a placeholder name (a pasted page's address, "EAN <n>" of a bare EAN) is no search word;
       // the EAN in it is (picked pages carry no EAN filter: the watch itself has none)
       final placeholder = RegExp(r'^EAN (\d{8,14})$').firstMatch(w.title);
-      final title = w.title.startsWith('https://') || placeholder != null ? '' : w.title;
+      final title = w.title.contains('://') || placeholder != null ? '' : w.title;
       final ean = w.gtin.isNotEmpty ? w.gtin : (placeholder?.group(1) ?? '');
-      final words = [title, if (w.model.isNotEmpty && !w.title.toLowerCase().contains(w.model.toLowerCase())) w.model, if (w.variant.isNotEmpty && !w.title.toLowerCase().contains(w.variant.toLowerCase())) w.variant].join(' ').trim();
+      final words = [title, if (w.model.isNotEmpty && !title.toLowerCase().contains(w.model.toLowerCase())) w.model, if (w.variant.isNotEmpty && !title.toLowerCase().contains(w.variant.toLowerCase())) w.variant].join(' ').trim();
       final input = QuickInput(kind: QuickKind.name, prompt: words, rest: words, gtin: ean, params: QuickParams());
       r = QuickResult(input: input, draft: w, made: const [], area: store.area(w.areaId) ?? store.areas().first);
     } else {
@@ -234,9 +234,9 @@ final class OfferSearch {
     if (w == null && input.badGtin.isNotEmpty) return OfferSearchResult(quick: r, status: 'invalid', query: input.badGtin);
     // the EAN alone when the words are only "EAN <it>" (a watch made from an EAN)
     final words = input.rest.trim().replaceAll(RegExp('^EAN\\s+${RegExp.escape(input.gtin)}\$'), '').trim();
-    final query = input.gtin.isNotEmpty && words.isEmpty ? input.gtin : [if (input.gtin.isNotEmpty && w == null) input.gtin, if (words.isNotEmpty && words != input.gtin) words].join(' ').trim();
-    final terms = query.isEmpty ? (w?.title ?? prompt).trim() : query;
-    if (terms.isEmpty) return OfferSearchResult(quick: r, status: 'invalid', query: '');
+    // the EAN and the product's words; a watch with neither (a placeholder name) searches nothing
+    final terms = [if (input.gtin.isNotEmpty) input.gtin, if (words.isNotEmpty && words != input.gtin) words].join(' ').trim();
+    if (terms.isEmpty) return OfferSearchResult(quick: r, status: w == null ? 'invalid' : 'no_words', query: '', watchId: w?.id);
     final found = await searchWeb(core, terms, area: r.area, budget: budget, key: braveKey);
     final cards = [
       for (final x in found.results)
@@ -262,20 +262,32 @@ final class OfferSearch {
     );
   }
 
+  /// The vendor list in "only" mode the search's watch (or draft) names, null: none.
+  VendorList? onlyList(OfferSearchResult s) {
+    final id = s.quick.draft.vendorListId;
+    final list = id == null ? null : store.vendorList(id);
+    return list != null && list.mode == 'only' ? list : null;
+  }
+
+  /// Whether [url] may be picked: with an "only" list, only its shops (a check would never read
+  /// the others).
+  bool mayPick(OfferSearchResult s, String url) {
+    final only = onlyList(s);
+    final host = Uri.tryParse(url)?.host.toLowerCase();
+    return only == null || host != null && only.vendorFor(host) != null;
+  }
+
   /// Reads one result page like a watched page (robots.txt honoured, nothing cached) with the
-  /// search's area and parameters. A cancel ends it with FetchError `aborted`.
+  /// search's area and parameters, at the exchange rates [fx] the search fetched once (null: none;
+  /// nothing is fetched here). A budget that ends (cancel or time) ends it with FetchError `aborted`.
   Future<OfferPreview> preview(OfferSearchResult s, String url, {FetchBudget? budget, FxRates? fx}) async {
-    // a vendor list in "only" mode: its shops alone (a check would never read the others)
-    final listId = s.quick.draft.vendorListId;
-    final list = listId == null ? null : store.vendorList(listId);
-    final only = list != null && list.mode == 'only' ? list : null;
+    final only = onlyList(s);
     final uri = Uri.tryParse(url);
-    if (only != null && (uri == null || only.vendorFor(uri.host.toLowerCase()) == null)) {
+    if (!mayPick(s, url)) {
       return OfferPreview(offer: Offer(watchId: 0, url: url, domain: uri?.host ?? '', status: 'blocked', error: 'not_in_list'), hints: const []);
     }
-    final rates = fx ?? await core.rates();
-    final read = await core.readProductPage(url, identities: [s.identity], area: s.quick.area, fx: rates, automated: true, budget: budget, useCache: false, allow: only == null ? null : (u) => only.vendorFor(u.host.toLowerCase()) != null);
-    if (read.offer.error == 'aborted' && budget != null && budget.cancelled) throw FetchError('aborted', 'cancelled');
+    final read = await core.readProductPage(url, identities: [s.identity], area: s.quick.area, fx: fx, automated: true, budget: budget, useCache: false, allow: only == null ? null : (u) => only.vendorFor(u.host.toLowerCase()) != null);
+    if (read.offer.error == 'aborted') throw FetchError('aborted', budget != null && budget.cancelled ? 'cancelled' : 'time');
     final o = read.offer;
     final terms = s.query;
     return OfferPreview(
@@ -289,13 +301,14 @@ final class OfferSearch {
   /// cards were only shown: Uwe, 2026-11-16, no reuse). The watch's id.
   Future<int> watchSelected(OfferSearchResult s, List<String> urls) async {
     if (s.watchId != null) throw StateError('use addSelected');
-    final picked = [for (final u in {...urls}) u];
+    final picked = [for (final u in {...urls}) if (mayPick(s, u)) u];
     if (picked.isEmpty) throw StoreError('invalid', 'pick at least one page');
     if (picked.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
     final r = s.quick;
-    // a pasted page or a bare EAN names no product: a placeholder the first check replaces
-    final placeholder = r.input.kind == QuickKind.url || r.input.rest.isEmpty;
-    final title = !placeholder ? r.input.rest : (r.input.gtin.isNotEmpty ? trf('EAN {0}', [r.input.gtin]) : (Uri.tryParse(s.query)?.host ?? s.query));
+    // words typed (also with a pasted page) name the watch; a bare page or EAN gets a placeholder
+    // the first check replaces (the page's address; "EAN <n>"), which Find more never searches for
+    final placeholder = r.input.rest.trim().isEmpty;
+    final title = !placeholder ? r.input.rest : (r.input.gtin.isNotEmpty ? trf('EAN {0}', [r.input.gtin]) : (r.input.kind == QuickKind.url ? r.input.url : s.query));
     // every picked page goes in: no identity filter, the seller limit at least the pages picked
     r.draft = r.draft.copyWith(sellerLimit: picked.length > r.draft.sellerLimit ? picked.length : null);
     final c = QuickCandidate(
@@ -306,7 +319,7 @@ final class OfferSearch {
           QuickPage(url: u, status: 'possible', offer: Offer(watchId: 0, url: u, domain: Uri.tryParse(u)?.host ?? ''), source: 'page'),
       ],
     );
-    final id = await quick.createWatch(r, c, include: {for (final p in c.pages) p.url}, everyPage: true, titlePending: placeholder);
+    final id = await quick.createWatch(r, c, include: {for (final p in c.pages) p.url}, everyPage: true);
     // a placeholder: the first check's product name becomes the watch's name
     final w = store.watch(id);
     if (w != null && placeholder) {
@@ -324,7 +337,7 @@ final class OfferSearch {
     if (id == null) throw StateError('use watchSelected');
     final w = store.watch(id);
     if (w == null) throw StoreError('not_found', 'watch $id');
-    final seeds = [...w.seedUrls, for (final u in {...urls}) if (!w.seedUrls.contains(u)) u];
+    final seeds = [...w.seedUrls, for (final u in {...urls}) if (!w.seedUrls.contains(u) && mayPick(s, u)) u];
     if (seeds.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
     store.updateWatch(w.copyWith(seedUrls: seeds, sellerLimit: seeds.length > w.sellerLimit ? seeds.length : null));
     return core.check(id, discovery: true);

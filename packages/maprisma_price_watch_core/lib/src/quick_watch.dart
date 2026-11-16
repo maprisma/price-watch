@@ -23,6 +23,7 @@ import 'dart:convert';
 
 import 'domains.dart';
 import 'drops.dart';
+import 'fx.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'quick_prompt.dart';
@@ -383,7 +384,14 @@ final class QuickWatch {
         countryChoices: params.countryChoices,
       );
     }
-    final (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, params, area: code == null ? null : area, now: _clock());
+    var (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, params, area: code == null ? null : area, now: _clock());
+    // the set's target in another currency than the prompt's area: converted, never carried as
+    // the same number (no rate: no target, said so)
+    if (!made.contains('drop') && draft.dropRule.kind == 'below' && parsedIn != area.currency) {
+      final moved = targetIn(draft.dropRule, parsedIn, area.currency, core.storedRates());
+      draft = draft.copyWith(dropRule: moved);
+      if (moved.kind != 'below') targetLost = true;
+    }
     final r = QuickResult(input: input, draft: draft, made: made, area: area, areaNew: areaNew, set: set)
       ..searchCondition = draft.condition
       ..suggestedTarget = input.kind == QuickKind.wish ? inArea(input.params.underMinor, input.params.underCurrency) : null;
@@ -419,7 +427,7 @@ final class QuickWatch {
           if (create) {
             job.phase = 'creating';
             _changed();
-            final id = await createWatch(r, c, titlePending: input.rest.isEmpty);
+            final id = await createWatch(r, c);
             r.createdWatchId = id;
           }
         case QuickKind.name:
@@ -723,7 +731,7 @@ final class QuickWatch {
   /// [everyPage]: the pages the user picked from the offers search: all of them go in (no
   /// identity filter, not one per shop), the first check reads them, and nothing is searched
   /// afterwards.
-  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false, bool everyPage = false}) async {
+  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool everyPage = false}) async {
     if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
     // The final destination first: the draft's area (a chip may have changed it), or the new
     // single-country area the prompt named. The pages read during the search are reused only
@@ -795,7 +803,6 @@ final class QuickWatch {
         'base': base,
         'made': {for (final f in made) f: values[f]},
         'area_created': areaCreated ? area.id : null,
-        'title_pending': titlePending,
         'session_id': r.sessionId,
         'created_at': _clock().toUtc().toIso8601String(),
       });
@@ -849,22 +856,38 @@ final class QuickWatch {
     final w = store.watch(watchId);
     if (q == null || w == null || base is! Map || !base.containsKey(field)) return w;
     final made = Map<String, Object?>.from(q['made'] is Map ? q['made'] as Map : const {})..remove(field);
-    final saved = store.updateWatch(withQuickValue(w, field, base[field]), now: _clock());
+    final saved = store.updateWatch(_movedTarget(w, withQuickValue(w, field, base[field])), now: _clock());
     store.setWatchQuick(watchId, {...q, 'made': made});
     store.reassessLatest(saved);
     _changed();
     return saved;
   }
 
+  /// [after] (a chip's edit of [before]) in another area's currency: its target converted.
+  Watch _movedTarget(Watch before, Watch after) {
+    if (before.areaId == after.areaId) return after;
+    final from = store.area(before.areaId)?.currency, to = store.area(after.areaId)?.currency;
+    if (from == null || to == null) return after;
+    return after.copyWith(dropRule: targetIn(after.dropRule, from, to, core.storedRates()));
+  }
+
   /// A chip's popover: [field] set to [value] (as [quickValues] writes it); judged again at once.
   Watch? setField(int watchId, String field, Object? value) {
     final w = store.watch(watchId);
     if (w == null) return null;
-    final saved = store.updateWatch(withQuickValue(w, field, value), now: _clock());
+    final saved = store.updateWatch(_movedTarget(w, withQuickValue(w, field, value)), now: _clock());
     store.reassessLatest(saved);
     _changed();
     return saved;
   }
+}
+
+/// [d] moved from currency [from] to [to]: a below-target converted at [fx] (stored rates; none:
+/// no target, `any`), never carried as the same number of minor units (€500 is no ¥500).
+DropRule targetIn(DropRule d, String from, String to, FxRates? fx) {
+  if (d.kind != 'below' || from == to || d.value == null) return d;
+  final v = fx?.convert(d.value!, from, to);
+  return v == null ? const DropRule.any() : DropRule.below(v);
 }
 
 /// A page's product name as a watch's title (one line, at most 160 characters).
