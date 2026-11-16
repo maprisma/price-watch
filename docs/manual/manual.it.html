@@ -33,11 +33,10 @@
   <h2 class="front-title">Informazioni su questo manuale</h2>
   <p>Maprisma Price Watch è un'app desktop della famiglia Maprisma per Linux (COSMIC, KDE Plasma e
   Hyprland). Osserva il prezzo di un prodotto in diversi negozi per tutto il tempo che vuoi e ti avvisa
-  quando scende. Questo manuale spiega tutto ciò che la finestra sa fare, dal primo monitoraggio ai
-  test dei negozi che si eseguono da soli.</p>
+  quando scende. Questo manuale spiega tutto ciò che la finestra sa fare, dalla prima ricerca ai
+  controlli che si eseguono da soli.</p>
   <p>Le immagini mostrano dati dimostrativi: i negozi che vi compaiono sono inventati (i loro indirizzi finiscono in
-  <code>.example</code>), e così i loro prezzi. Solo l'elenco dei negozi integrati nella pagina Test dei negozi
-  è l'elenco reale dell'app.</p>
+  <code>.example</code>), e così i loro prezzi.</p>
 
   <h3>Convenzioni</h3>
   <table class="conventions">
@@ -73,23 +72,23 @@
 
   <h2 id="what-it-does">Cosa fa</h2>
   <ul>
-    <li><b>Monitorare scrivendo.</b> Scrivi un prodotto, incolla la pagina prodotto di un negozio o un EAN nel campo
-      <b>Cosa vorresti osservare?</b> e di' come lo vuoi: “con PayPal”, “consegna entro 3 giorni”,
-      “avvisami sotto 300 €”. Price Watch lo capisce in otto lingue.</li>
-    <li><b>Trova i negozi.</b> Per un prodotto indicato con il modello o l'EAN, Price Watch usa le pagine di
-      ricerca dei negozi stessi e aggiunge le pagine che mostrano sicuramente quel prodotto (capitolo 5).</li>
+    <li><b>Cerca, guarda, scegli.</b> Scrivi un prodotto, incolla la pagina prodotto di un negozio o un EAN nel campo
+      <b>Cosa cerchi?</b>. Price Watch cerca nel web e mostra insieme le offerte di molti negozi,
+      ciascuna con il suo prezzo consegnato. Spunti le pagine che mostrano il tuo prodotto e premi
+      <b>Monitora la selezione</b> (capitolo 2). I desideri a parole sono facoltativi: “con PayPal”, “consegna entro 3 giorni”,
+      “avvisami sotto 300 €” — in otto lingue.</li>
     <li><b>Legge le pagine.</b> Prezzo, spedizione, tempi di consegna, metodi di pagamento e disponibilità provengono dai
       dati strutturati che i negozi inseriscono nelle loro pagine (schema.org). Nulla viene dedotto dal testo.</li>
     <li><b>Confronta in modo equo.</b> Ogni offerta viene convertita nella valuta della tua area con il tasso di
       riferimento giornaliero della Banca centrale europea e confrontata come prezzo <i>consegnato</i>.</li>
-    <li><b>Testa i negozi.</b> Molti negozi non rispondono alle ricerche automatiche. Price Watch testa periodicamente i negozi
-      di ogni area e cerca solo in quelli che funzionano (capitolo 6).</li>
     <li><b>Mostra ciò che si sa di un negozio.</b> L'età del dominio, il suo Impressum, i metodi di pagamento
-      e i prezzi, e gli avvisi che alleghi — elementi, mai un verdetto (capitolo 7).</li>
+      e i prezzi, e gli avvisi che alleghi — elementi, mai un verdetto (capitolo 6).</li>
     <li><b>Chiedi all'IA, se vuoi.</b> L'assistente IA che hai scelto in Maprisma Settings può proporre prodotti per un
-      desiderio vago. Price Watch apre ogni pagina da sé; l'IA non stabilisce mai un prezzo (capitolo 8).</li>
+      desiderio vago. Price Watch apre ogni pagina da sé; l'IA non stabilisce mai un prezzo (capitolo 7).</li>
     <li><b>Ti avvisa.</b> Dopo un controllo in background, una notifica del desktop nomina i prodotti
-      il cui prezzo è sceso (capitolo 9).</li>
+      il cui prezzo è sceso (capitolo 8).</li>
+    <li><b>Nulla da sé.</b> Price Watch cerca solo quando lo chiedi, e aggiunge una pagina solo quando la scegli tu.
+      In background controlla solo le pagine che hai.</li>
   </ul>
 
   <h2 id="window">La finestra</h2>
@@ -97,10 +96,10 @@
   <dl>
     <dt>Barra laterale</dt><dd>Le azioni <b>Nuovo monitoraggio</b> e <b>Controlla tutto ora</b>, poi le pagine: <b>Chiedi all'IA</b>,
       <b>Monitoraggi</b>, <b>Esecuzioni</b>, <b>Elenchi di negozi</b> (con ogni elenco sotto e <b>Nuovo elenco…</b>),
-      <b>Negozi</b>, <b>Aree</b>, <b>Test dei negozi</b> (con ogni area sotto) e <b>Parametri predefiniti</b>.
+      <b>Negozi</b>, <b>Aree</b> e <b>Parametri predefiniti</b>.
       In basso il pulsante sole o luna per l'aspetto chiaro o scuro, e <b>Impostazioni</b>.
       <b>Nascondi la barra laterale</b> in alto la riduce a una stretta striscia di icone.</dd>
-    <dt>Monitoraggi</dt><dd>Il campo <b>Cosa vorresti osservare?</b> e una scheda per ogni monitoraggio.</dd>
+    <dt>Monitoraggi</dt><dd>Il campo <b>Cosa cerchi?</b>, i suoi risultati e una scheda per ogni monitoraggio.</dd>
     <dt>Negozi</dt><dd>I negozi del monitoraggio selezionato, una scheda ciascuno. Trascina la linea tra le colonne per
       allargarle o restringerle; <kbd>]</kbd> nasconde o mostra la colonna dei negozi.</dd>
   </dl>
@@ -112,7 +111,7 @@
   <ul>
     <li>Non compra nulla e non richiede alcun account. Non accede mai a un negozio.</li>
     <li>Legge solo pagine pubbliche dei negozi tramite <code>https</code>, una richiesta per negozio alla volta, e rispetta
-      il <code>robots.txt</code> di ogni negozio per tutto ciò che fa da sé.</li>
+      il <code>robots.txt</code> di ogni negozio per tutto ciò che fa da sé, comprese le pagine della ricerca.</li>
     <li>I tuoi monitoraggi e prezzi restano su questo computer. L'appendice elenca esattamente cosa ne esce.</li>
     <li>Non definisce mai da sé un negozio falso o una truffa, e l'IA non decide mai su un negozio.</li>
   </ul>
@@ -122,7 +121,8 @@
 <section class="chapter" id="quick-watch">
   <h1>Monitorare un prodotto</h1>
   <p class="lead">La via più rapida per un nuovo monitoraggio è il campo in cima alla colonna Monitoraggi:
-  <b>Cosa vorresti osservare?</b> Scrivi, premi <kbd>Enter</kbd>, guarda, premi di nuovo <kbd>Enter</kbd>.</p>
+  <b>Cosa cerchi?</b> Scrivi, premi <kbd>Enter</kbd>, spunta le pagine che mostrano il tuo prodotto,
+  premi <b>Monitora la selezione</b>.</p>
 
   <div class="figure popup wide">
     <div class="imgs"><img src="images/{{LANG}}/first-start.jpg" alt="Il primo avvio: ancora nessun monitoraggio, il campo al centro"></div>
@@ -132,102 +132,83 @@
   <h2 id="what-to-type">Cosa puoi scrivere</h2>
   <table class="compact">
     <tbody>
-      <tr><th>La pagina prodotto di un negozio</th><td>Un indirizzo che inizia con <code>https://</code>. Price Watch legge la pagina
-        e crea subito il monitoraggio; poi cerca altri negozi in background. Le parti di tracciamento
-        dell'indirizzo vengono eliminate.</td></tr>
-      <tr><th>Un EAN</th><td>Un numero di 8, 12, 13 o 14 cifre con una cifra di controllo valida. Il monitoraggio viene creato
-        subito e Price Watch cerca i negozi; il nome del prodotto viene preso dalla prima pagina trovata.
-        Una cifra di controllo sbagliata viene segnalata e non si cerca nulla.</td></tr>
-      <tr><th>Il nome di un prodotto</th><td>Una marca e un modello, come <code>Cordoba C9 Crossover</code> o
-        <code>Sony WH-1000XM5</code>. Price Watch cerca nei negozi e mostra ciò che ha trovato prima di creare
-        qualcosa.</td></tr>
-      <tr><th>Un desiderio</th><td>Parole senza modello, come <code>una buona chitarra classica a meno di 1100 €</code>.
-        L'IA propone prodotti tra cui scegliere (solo se la sua ricerca web è attiva, capitolo 8).</td></tr>
+      <tr><th>Un prodotto</th><td>Una marca e un modello, come <code>Cordoba C9 Crossover</code> o
+        <code>Sony WH-1000XM5</code> — o semplicemente ciò che cerchi. Price Watch lo cerca nel web.</td></tr>
+      <tr><th>Un EAN</th><td>Un numero di 8, 12, 13 o 14 cifre con una cifra di controllo valida; viene cercato come un
+        prodotto. Una cifra di controllo sbagliata viene segnalata e non si cerca nulla.</td></tr>
+      <tr><th>La pagina prodotto di un negozio</th><td>Un indirizzo che inizia con <code>https://</code>: diventa una scheda,
+        spuntata, pronta per <b>Monitora la selezione</b>. Le parti di tracciamento dell'indirizzo vengono eliminate.</td></tr>
     </tbody>
   </table>
-  <p>Il pulsante con l'orologio alla fine del campo elenca le tue ricerche precedenti di Chiedi all'IA e porta alla pagina Chiedi all'IA.
-  Quando la dettatura di Maprisma è installata e pronta, lì compare anche un pulsante con il microfono: cliccalo, parla,
-  clicca di nuovo per inserire ciò che hai detto.</p>
+  <p>Il pulsante con l'orologio alla fine del campo elenca le tue ricerche precedenti di Chiedi all'IA e porta alla pagina Chiedi all'IA
+  (capitolo 7). Quando la dettatura di Maprisma è installata e pronta, lì compare anche un pulsante con il microfono:
+  cliccalo, parla, clicca di nuovo per inserire ciò che hai detto.</p>
 
   <h2 id="wishes">I tuoi desideri nella stessa riga</h2>
-  <p>Scrivi le condizioni subito dopo il prodotto. Ciò che Price Watch riconosce diventa un parametro del
-  monitoraggio; tutto il resto è il nome del prodotto.</p>
+  <p>I desideri sono facoltativi. Scrivili subito dopo il prodotto; ciò che Price Watch riconosce diventa un parametro del
+  monitoraggio, tutto il resto è ciò che viene cercato.</p>
   <table class="compact">
     <tbody>
       <tr><th>Tempi di consegna</th><td>“consegna entro 3 giorni”</td></tr>
       <tr><th>Pagamento</th><td>“con PayPal”, “con carta di credito”, “con fattura”</td></tr>
-      <tr><th>Per quanto tempo</th><td>“per due settimane”, “per 3 mesi”, “fino al 24.12.”</td></tr>
-      <tr><th>Con che frequenza</th><td>“ogni giorno”, “ogni ora”, “ogni 6 ore”, “ogni settimana”</td></tr>
+      <tr><th>Per quanto tempo</th><td>“per due settimane”, “per 3 mesi”, “fino al 24.12.” (senza: 90 giorni)</td></tr>
+      <tr><th>Con che frequenza</th><td>“ogni giorno”, “ogni ora”, “ogni 6 ore”, “ogni settimana” (senza: ogni giorno)</td></tr>
       <tr><th>Dove va la merce</th><td>“in Austria” — un solo paese. Se non hai un'area con solo quel paese,
         Price Watch ne crea una (nome, paese, la sua valuta) e la rimuove di nuovo quando nessun monitoraggio la usa.</td></tr>
-      <tr><th>Avviso</th><td>“avvisami sotto 300 €”, “10 % più economico”, “almeno 15 % di sconto”</td></tr>
-      <tr><th>Un limite di prezzo</th><td>“meno di 900 €”: per un prodotto che hai nominato, il monitoraggio avvisa sotto quel prezzo; per un
-        desiderio è solo il budget della ricerca.</td></tr>
+      <tr><th>Avviso</th><td>“avvisami sotto 300 €”, “10 % più economico”, “almeno 15 % di sconto” (senza: qualsiasi ribasso)</td></tr>
     </tbody>
   </table>
   <p>I numeri contano solo con le loro parole: in “chitarra a 12 corde” non c'è alcun parametro. Tutto ciò che non
-  dici viene dal tuo set di parametri predefinito (capitolo 10).</p>
+  dici viene dal tuo set di parametri predefinito (capitolo 9).</p>
   <div class="note"><p><b>Nota</b> Price Watch legge queste parole da sé, su questo computer, senza l'IA.
-  Se le parole nominano due paesi, chiede <b>Dove va consegnato? Le tue parole nominano più di un paese.</b>
-  e cerca solo dopo che ne hai scelto uno.</p></div>
+  Se le parole nominano due paesi, ti chiede di indicarne uno e di cercare di nuovo.</p></div>
 
-  <h2 id="ready">La scheda Pronto e i suoi chip</h2>
-  <p>Per il nome di un prodotto Price Watch cerca nei negozi (e, con la ricerca web attiva, chiede anche all'IA). Poi
-  mostra una scheda, <b>Pronto da osservare</b>: il prodotto, il suo modello ed EAN, il miglior prezzo consegnato verificato
-  che rispetta i tuoi desideri, quanti negozi sono stati controllati e il badge di fiducia di ogni negozio.</p>
+  <h2 id="results">I risultati</h2>
+  <p>I risultati della ricerca web compaiono subito come schede sotto il campo: il titolo della pagina, il suo negozio e una breve
+  descrizione. Sopra di essi i chip: quelli colorati sono ciò che hai scritto (la loro × li toglie), gli altri
+  vengono dai tuoi parametri predefiniti (cliccane uno per altri valori).</p>
   <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="La scheda Pronto con i suoi chip sotto il campo"></div>
-    <p class="caption">“Cordoba C9 Crossover con PayPal consegna entro 3 giorni”: la scheda Pronto. I due chip colorati vengono dalle parole.</p>
+    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="I risultati: schede con i loro prezzi, un'indicazione, i chip"></div>
+    <p class="caption">“Cordoba C9 Crossover con PayPal consegna entro 3 giorni”: i risultati con i loro prezzi; la custodia è segnata come <b>Probabilmente un accessorio</b>.</p>
   </div>
   <ul>
-    <li>I <b>chip colorati</b> sono ciò che hai scritto. La loro × ripristina il valore dei tuoi parametri predefiniti.</li>
-    <li>Gli <b>altri chip</b> vengono dai parametri predefiniti: area, periodo, frequenza, avviso. Cliccane uno
-      per un breve elenco di altri valori.</li>
-    <li>L'ingranaggio apre la finestra completa dei parametri, già compilata (capitolo 3).</li>
-    <li><b>Osserva (Invio)</b> crea il monitoraggio. Premere di nuovo <kbd>Enter</kbd> nel campo sulle stesse parole
-      fa lo stesso.</li>
+    <li><b>Prezzi scheda per scheda.</b> Price Watch poi apre le pagine, pochi negozi alla volta e una richiesta per negozio,
+      per al massimo un minuto e mezzo: <b>899,00 € consegnato</b>, <b>879,00 € + spedizione sconosciuta</b>, o perché non c'è
+      un prezzo (<b>Nessun prezzo sulla pagina</b>, <b>Il negozio chiede di non essere letto automaticamente</b> …). Il prezzo viene
+      letto per la tua area e i tuoi desideri. <b>Interrompi la lettura</b> smette di leggere i prezzi; i risultati restano.</li>
+    <li><b>Indicazioni.</b> Una pagina che sembra <b>Probabilmente un accessorio</b>, <b>Seconda scelta o demo</b>, <b>Usato</b> o
+      <b>Ricondizionato</b> viene segnata — a meno che le tue parole non lo chiedano.</li>
+    <li><b>Altri risultati.</b> Pagine di ricerca e di categoria, enciclopedie, annunci e comparatori di prezzi vengono raccolti
+      in <b>N altri risultati</b>.</li>
+    <li><b>Nulla viene spuntato al posto tuo.</b> Spunta le pagine che mostrano il tuo prodotto. <b>Apri</b> mostra una pagina nel browser.</li>
+    <li>Un altro chip dell'area rilegge i prezzi per quell'area.</li>
   </ul>
-  <p>Il prezzo mostrato è il migliore che rispetta i tuoi desideri. Se solo un'offerta al di fuori di essi ha un prezzo, la
-  scheda indica <b>fuori dai parametri</b>; se il prodotto non è disponibile, lo indica anche.</p>
+  <p>La ricerca va a ogni motore di ricerca che hai attivato in Impostazioni › Ricerca web: DuckDuckGo (senza chiave) e, con
+  le tue chiavi gratuite, Brave Search e Google, o il tuo server SearXNG. I loro risultati vengono mostrati insieme, ogni pagina
+  una volta sola. Quando DuckDuckGo rifiuta (a volte lo fa con i programmi), gli altri rispondono comunque (vedi
+  <a href="#search-keys">Ottenere chiavi di ricerca gratuite</a>).</p>
 
-  <h2 id="watching">Monitorare e Annulla</h2>
-  <p>Il nuovo monitoraggio viene selezionato subito. Il suo primo controllo è già fatto — le pagine lette durante la ricerca
-  valgono come quel controllo, quindi nulla viene scaricato due volte.</p>
+  <h2 id="watching">Monitora la selezione e Annulla</h2>
+  <p><b>Monitora N pagine selezionate</b> crea il monitoraggio esattamente con quelle pagine e lo seleziona. Il suo primo controllo
+  le legge subito (i prezzi sulle schede erano solo mostrati). Un monitoraggio creato da una pagina incollata o da un semplice EAN
+  prende il nome del prodotto trovato da quel controllo.</p>
   <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="La riga Osservo con Annulla, e i chip del nuovo monitoraggio sopra i suoi negozi"></div>
-    <p class="caption">Il nuovo monitoraggio: la riga <b>Osservo …</b> con <b>Annulla</b>, e i chip sopra i suoi negozi.</p>
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="La riga Osservo con Annulla"></div>
+    <p class="caption">Il nuovo monitoraggio: la riga <b>Osservo …</b> con <b>Annulla</b>.</p>
   </div>
   <ul>
     <li><b>Osservo …</b> nomina i suoi negozi, <b>controllato ora</b> e il prossimo controllo.</li>
     <li><b>Annulla</b> resta per dieci secondi. Rimuove il monitoraggio con tutto ciò che ha letto.</li>
     <li>Quando i controlli in background sono disattivati, la riga indica <b>I controlli con l’app chiusa sono disattivati</b>,
-      e <b>Attivali</b> li attiva (capitolo 9).</li>
+      e <b>Attivali</b> li attiva (capitolo 8).</li>
     <li>Un monitoraggio creato così mantiene i suoi chip sopra i suoi negozi. Cambiare lì un chip cambia subito il monitoraggio,
       e il suo prezzo migliore viene rivalutato senza rileggere le pagine.</li>
   </ul>
 
-  <h2 id="choices">Scelte, possibili corrispondenze e desideri</h2>
-  <ul>
-    <li><b>Più prodotti corrispondono: quale?</b> — i negozi mostrano EAN diversi, per esempio varianti
-      diverse. Ognuno ha il suo <b>Osserva</b>.</li>
-    <li><b>Possibili corrispondenze — controlla la variante</b> — pagine che potrebbero essere il prodotto ma non sono sicure (un altro EAN,
-      la variante non indicata, solo il nome corrisponde). Apri l'elenco, guardale e spunta quelle
-      giuste prima di premere <b>Osserva</b>.</li>
-    <li><b>Nessun prezzo verificato ancora</b> — nulla è stato confermato. <b>Osserva comunque (continua a cercare)</b> crea il monitoraggio
-      senza pagine; cercherà di nuovo i negozi più tardi (al massimo una volta al giorno).</li>
-  </ul>
-  <p>Un desiderio mostra prodotti in ordine di rilevanza, ciascuno con <b>Osserva</b>. L'elenco resta dopo che ne hai osservato uno, così puoi
-  osservarne altri. Se hai indicato un budget, <b>Imposta obiettivo ≤ …</b> fa sì che i monitoraggi successivi avvisino sotto quel valore.</p>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/quick-wish.jpg" alt="Un desiderio: tre prodotti tra cui scegliere, ciascuno con Osserva"></div>
-    <p class="caption">Un desiderio: prodotti tra cui scegliere, con <b>Imposta obiettivo ≤ €1,100.00</b> in alto.</p>
-  </div>
-
-  <h2 id="nothing-found">Quando non si trova nulla</h2>
-  <p>Allora i risultati offrono link <b>Cerca nel browser</b> alle ricerche dei negozi stessi, e un campo
-  <b>Trovato in un negozio? Incolla qui la pagina del prodotto</b>: una pagina incollata lì viene monitorata subito. Con la
-  ricerca web dell'IA disattivata, una nota lo indica e <b>Apri Maprisma Settings</b> porta dove si attiva.
-  Una ricerca di Chiedi all'IA interrotta può proseguire con <b>Continua a verificare</b>. <kbd>Esc</kbd> chiude i risultati.</p>
+  <h2 id="nothing-found">Quando non torna nulla</h2>
+  <p>Allora i risultati indicano <b>La ricerca web non ha risposto o non ha trovato nulla.</b> <b>Cerca nel browser</b> apre
+  la stessa ricerca sul sito di DuckDuckGo; incolla nel campo la pagina prodotto che ti piace. <kbd>Esc</kbd>,
+  un'altra pagina o la chiusura della finestra terminano una ricerca.</p>
 </section>
 
 <!-- ============================== 3 The dialog ============================== -->
@@ -246,11 +227,10 @@
       <tr><th>Parti da</th><td><b>Set di parametri</b> compila i parametri sottostanti da uno dei tuoi set; il prodotto resta.</td></tr>
       <tr><th>Pagine prodotto</th><td>Un indirizzo per riga. Amazon e gli altri negozi solo link non vengono mai letti
         automaticamente. <b>Anteprima</b> legge subito le pagine e mostra ciò che dicono del prodotto;
-        <b>Trova negozi</b> cerca le pagine per te (capitolo 5) e le inserisce in questo campo — nulla viene salvato prima di
-        <b>Salva</b>.</td></tr>
+        nulla viene salvato prima di <b>Salva</b>. Ogni pagina nel campo viene controllata (al massimo 50).</td></tr>
       <tr><th>Nome</th><td>Come l'elenco chiama il monitoraggio.</td></tr>
       <tr><th>EAN / GTIN, Modello, Variante (colore, taglia …)</th><td>Contano solo le offerte del prodotto con questo numero,
-        modello e variante. Permettono anche a Trova negozi di essere sicuro di una pagina.</td></tr>
+        modello e variante; anche <b>Trova altre offerte</b> li cerca.</td></tr>
       <tr><th>Condizione</th><td>Nuovo, Usato, Ricondizionato o Qualsiasi condizione.</td></tr>
     </tbody>
   </table>
@@ -272,9 +252,9 @@
         qualsiasi. Sono indicazioni dei negozi, mai verificate alla cassa.</td></tr>
       <tr><th>Offerte con spedizione, consegna o pagamento sconosciuti</th><td><b>Mostrarle segnalate</b> (contate, contrassegnate),
         <b>Escluderle</b> o <b>Considerarle valide</b>.</td></tr>
-      <tr><th>Negozi da controllare</th><td>Al massimo questo numero di pagine prodotto per controllo (da 1 a 50, di solito 10).</td></tr>
+      <tr><th>Negozi da controllare</th><td>Al massimo questo numero di pagine prodotto per controllo (da 1 a 50, di solito 50). Le pagine che aggiungi lo aumentano.</td></tr>
       <tr><th>Elenco di negozi</th><td>Un elenco di negozi per questo monitoraggio: con “solo”, vengono controllati solo i suoi negozi; con
-        “preferisci”, i suoi negozi vengono controllati e mostrati per primi (capitolo 7).</td></tr>
+        “preferisci”, i suoi negozi vengono controllati e mostrati per primi (capitolo 6).</td></tr>
     </tbody>
   </table>
 
@@ -315,17 +295,17 @@
       <tr><th>Nessun avviso</th><td><b>Avvisami</b> è disattivato.</td></tr>
       <tr><th>Terminato</th><td>Il suo periodo è finito.</td></tr>
       <tr><th>Non letta: N</th><td>N delle sue pagine non si sono potute leggere all'ultimo controllo.</td></tr>
-      <tr><th>Nessuna pagina prodotto</th><td>Non ha ancora pagine; Trova negozi può cercarle.</td></tr>
-      <tr><th>Ricerca di negozi…, Controllo in corso…</th><td>Per esso è in corso una ricerca o un controllo.</td></tr>
+      <tr><th>Nessuna pagina prodotto</th><td>Non ha ancora pagine; <b>Trova offerte</b> le cerca (capitolo 5).</td></tr>
+      <tr><th>Controllo in corso…</th><td>Per esso è in corso un controllo.</td></tr>
     </tbody>
   </table>
 
   <h2 id="shops-column">La colonna dei negozi</h2>
-  <p>Sopra i negozi ci sono il nome del monitoraggio, quanti negozi ha e quando è stato controllato, una nota come
-  <b>1 negozio trovato automaticamente il …</b>, e i pulsanti <b>Trova negozi</b> (la lente), <b>Controlla ora</b>
+  <p>Sopra i negozi ci sono il nome del monitoraggio, quanti negozi ha e quando è stato controllato, e i pulsanti
+  <b>Trova altre offerte</b> (la lente), <b>Controlla ora</b>
   e la freccia che nasconde la colonna. Sotto, una scheda per negozio:</p>
   <ul>
-    <li>Il nome del negozio, il suo badge di fiducia (cliccalo per gli elementi, capitolo 7), gli elenchi di negozi in cui è fissato,
+    <li>Il nome del negozio, il suo badge di fiducia (cliccalo per gli elementi, capitolo 6), gli elenchi di negozi in cui è fissato,
       e il prezzo consegnato.</li>
     <li>Il prodotto come lo nomina la pagina, il suo prezzo con la spedizione (<b>spedizione gratuita</b>, <b>+ €5.90 di spedizione</b> o
       <b>spedizione sconosciuta</b>), e per le altre valute la conversione <b>… al tasso BCE del …</b> con la sua data.</li>
@@ -346,121 +326,36 @@
   da sola (capitolo 5).</p>
 </section>
 
-<!-- ============================== 5 Find shops ============================== -->
+<!-- ============================== 5 Find more offers ============================== -->
 <section class="chapter" id="find-shops">
-  <h1>Trova negozi e pagine gestite</h1>
-  <p class="lead">Non devi raccogliere da te le pagine prodotto. Price Watch le cerca nelle pagine di ricerca
-  dei negozi stessi, aggiunge quelle che mostrano sicuramente il tuo prodotto e tiene in ordine l'elenco.</p>
+  <h1>Trova altre offerte e pagine gestite</h1>
+  <p class="lead">Un monitoraggio conserva le pagine che hai scelto. Altri negozi arrivano solo quando lo chiedi, e le pagine che smettono
+  di funzionare se ne vanno da sole.</p>
 
   <div class="figure popup">
-    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Un monitoraggio senza pagine prodotto: Trova negozi"><img src="images/{{LANG}}/find-searching.jpg" alt="Trova negozi in corso"></div>
-    <p class="caption">A sinistra: un monitoraggio senza pagine prodotto. A destra: <b>Ricerca di negozi…</b> con il suo avanzamento e <b>Annulla</b>.</p>
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Un monitoraggio senza pagine prodotto: Trova offerte e il campo per incollare"></div>
+    <p class="caption">Un monitoraggio senza pagine prodotto: <b>Trova offerte</b>, e un campo per incollare una pagina prodotto.</p>
   </div>
 
-  <h2 id="how-it-searches">Come funziona Trova negozi</h2>
-  <ol>
-    <li>Prende i negozi del monitoraggio: il suo elenco di negozi e, senza elenco (o con un elenco “preferisci”), i
-      negozi integrati della sua area che funzionano (capitolo 6).</li>
-    <li>In ogni negozio usa la ricerca del negozio stesso, prima con l'EAN, poi con il modello e la variante,
-      poi con il nome.</li>
-    <li>Legge i migliori risultati sul sito del negozio stesso, come qualsiasi pagina prodotto.</li>
-    <li>Una pagina viene <b>aggiunta</b> solo quando mostra davvero il prodotto: lo stesso EAN, o lo stesso modello e
-      la stessa variante, con un prezzo. Una pagina per negozio, fino a <b>Negozi da controllare</b> del monitoraggio.</li>
-  </ol>
-  <p>Quando la ricerca web dell'IA è consentita in Maprisma Settings, l'IA propone allo stesso tempo altre pagine.
-  Price Watch le legge e le valuta esattamente come i risultati dei negozi stessi.</p>
-  <div class="note"><p><b>Nota</b> Un monitoraggio con solo un nome non conferma mai una pagina da sé: le pagine vengono proposte
-  da aggiungere, mai aggiunte. Un EAN o un modello nei suoi parametri permette di confermarle.</p></div>
-
-  <h2 id="results">Il risultato</h2>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/find-results.jpg" alt="Il risultato di Trova negozi: un negozio aggiunto e controllato, una pagina proposta con Aggiungi"></div>
-    <p class="caption">Una pagina aggiunta e controllata subito; sotto, una pagina che <b>Potrebbe essere il prodotto</b>, con <b>Aggiungi</b>.</p>
-  </div>
-  <ul>
-    <li>Le pagine aggiunte vengono controllate subito e compaiono come schede dei negozi.</li>
-    <li><b>Potrebbe essere il prodotto</b> elenca le pagine non sicure, ciascuna con il motivo — per esempio
-      <b>La pagina non indica la variante: potrebbe essere un’altra — controllala.</b> Guardala e premi
-      <b>Aggiungi</b> se è giusta.</li>
-    <li>Quando non è stato confermato nulla, il risultato indica cosa è stato cercato e ogni negozio con ciò che è successo lì:
-      <b>Il negozio chiede di non essere cercato automaticamente.</b>, <b>Nessuna pagina di ricerca nota: aggiungine una nell’elenco di negozi.</b>,
-      <b>Solo link: cerca lì nel browser.</b>, <b>Non raggiunto: il tempo è scaduto.</b> e così via.</li>
-    <li>I link <b>Cerca nel browser</b> aprono le ricerche dei negozi in cui non si può cercare automaticamente,
-      più una ricerca DuckDuckGo.</li>
-    <li><b>Incolla una pagina prodotto</b> aggiunge una pagina che hai trovato tu.</li>
-  </ul>
-  <p>Una ricerca dura al massimo quattro minuti (tre quando Price Watch la avvia da sé) e si interrompe con
-  <b>Annulla</b>. Puoi ripeterla in qualsiasi momento con <b>Trova negozi</b> sopra i negozi, o nella finestra
-  dei parametri.</p>
+  <h2 id="how-it-searches">Trova altre offerte</h2>
+  <p><b>Trova altre offerte</b> sopra i negozi di un monitoraggio (o <b>Trova offerte</b> su un monitoraggio senza pagine) esegue la stessa
+  ricerca del campo per il prodotto del monitoraggio — il suo nome, modello, variante ed EAN — con l'area e i
+  parametri del monitoraggio. I risultati compaiono sotto il campo: le sue pagine indicano <b>In questo monitoraggio</b>, le pagine che hai rimosso
+  <b>L’hai rimossa da questo monitoraggio</b>. Spunta quelle nuove e premi <b>Aggiungi N pagine a questo monitoraggio</b>: vengono
+  aggiunte e controllate subito. Un negozio più economico aggiunto così non è un ribasso (è il nuovo punto di partenza del monitoraggio); un
+  prezzo obiettivo che rispetta avvisa come al solito. Un monitoraggio controlla al massimo 50 pagine.</p>
 
   <h2 id="managed">Pagine che si curano da sole</h2>
   <table class="compact">
     <tbody>
-      <tr><th>Ancora nessuna pagina</th><td>Il monitoraggio cerca prima del suo controllo, al massimo una volta al giorno.</td></tr>
-      <tr><th>Meno pagine di quelle consentite</th><td>Cerca altri negozi al massimo una volta alla settimana.</td></tr>
       <tr><th>Una pagina non c'è più</th><td>Una pagina che ha risposto “non trovato”, mostra un altro prodotto o non si è potuta leggere
         per tre controlli di fila viene rimossa. È elencata sotto <b>Pagine rimosse</b> (<b>Pagina non più disponibile</b>,
         <b>Altro prodotto</b>, <b>Pagina non funzionante</b>).</td></tr>
       <tr><th>Rimossa da te</th><td><b>Rimuovi da questo monitoraggio</b> sulla scheda di un negozio fa lo stesso a mano.</td></tr>
     </tbody>
   </table>
-  <p>Una pagina rimossa non viene mai riaggiunta da sola. Se la vuoi di nuovo, incolla il suo indirizzo o premi
-  <b>Aggiungi</b> su di essa.</p>
-</section>
-
-<!-- ============================== 6 Shop tests ============================== -->
-<section class="chapter" id="shop-tests">
-  <h1>Test dei negozi per area</h1>
-  <p class="lead">Molti negozi non rispondono alle ricerche automatiche: alcuni le vietano nel loro
-  <code>robots.txt</code>, altri le bloccano. Price Watch perciò testa periodicamente i negozi di ogni area,
-  e Trova negozi cerca solo in quelli che funzionano.</p>
-
-  <h2 id="tests-page">La pagina Test dei negozi</h2>
-  <p>Nella barra laterale, <b>Test dei negozi</b> ha una voce per area. La parolina accanto è la pianificazione
-  dell'area; un indicatore gira mentre i suoi negozi vengono testati.</p>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/shop-tests.jpg" alt="La pagina Test dei negozi dell'area Germania: la pianificazione e i negozi integrati"></div>
-    <p class="caption">I test dei negozi di un'area: la pianificazione in alto, sotto ogni negozio con il suo stato e il suo interruttore.</p>
-  </div>
-  <p>La riga sotto <b>Testa i negozi</b> dice in quanti negozi si cerca, quanti funzionano, quando i negozi sono stati
-  testati e quando verranno testati di nuovo. Ogni negozio mostra il suo nome, il suo indirizzo, se è <b>integrato</b>
-  o un <b>candidato</b>, quando è stato testato, e il suo stato:</p>
-  <table class="compact">
-    <tbody>
-      <tr><th>La ricerca funziona</th><td>La sua ricerca ha risposto e ha mostrato un prodotto con un prezzo. Si cerca in esso.</td></tr>
-      <tr><th>Risponde, prodotto di prova non trovato</th><td>Ha risposto, ma il prodotto di prova non era tra i risultati.
-        In un negozio integrato si cerca comunque; in un candidato no.</td></tr>
-      <tr><th>Blocca le richieste automatiche</th><td>Ha rifiutato la richiesta. Diventa un link per il browser.</td></tr>
-      <tr><th>robots.txt vieta la sua ricerca</th><td>Il negozio chiede ai programmi di non usare la sua ricerca. Price Watch
-        lo rispetta; diventa un link per il browser.</td></tr>
-      <tr><th>Nessuna pagina di ricerca trovata</th><td>Price Watch non ha trovato alcuna ricerca utilizzabile.</td></tr>
-      <tr><th>Non raggiungibile</th><td>Un timeout o un altro errore; verrà testato di nuovo la prossima volta.</td></tr>
-      <tr><th>Solo link nel browser</th><td>I grandi marketplace non vengono mai letti, solo collegati.</td></tr>
-      <tr><th>Non ancora testato</th><td>In un negozio integrato si cerca comunque; un candidato attende il suo test.</td></tr>
-    </tbody>
-  </table>
-  <p>Tieni il puntatore su un negozio per vedere il motivo del suo stato. I negozi in cui non si cerca sono disegnati più chiari.</p>
-
-  <h2 id="schedule">Test pianificati</h2>
-  <p><b>Testa i negozi</b> stabilisce con che frequenza vengono testati i negozi dell'area: <b>Ogni settimana</b>, <b>Mensile</b> (predefinito)
-  o <b>Spento</b>. Un'area mai testata è subito in scadenza. La finestra cerca le aree in scadenza poco dopo
-  l'avvio e poi ogni ora; i controlli in background fanno lo stesso dopo i loro controlli (capitolo 9).</p>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/shop-tests-testing.jpg" alt="Un test dei negozi in corso: l'avanzamento e Ferma"></div>
-    <p class="caption">Un test in corso: <b>Test dei negozi… 5 di 66</b> con il negozio interrogato, e <b>Ferma</b>.</p>
-  </div>
-  <p><b>Testa ora</b> testa subito; <b>Ferma</b> lo interrompe, e il test successivo prosegue con i negozi non ancora
-  testati. Il test di un'area grande richiede un po' di tempo (fino a 20 minuti), perché Price Watch interroga ogni negozio lentamente
-  e con garbo. Nel frattempo i controlli e Trova negozi continuano a funzionare.</p>
-
-  <h2 id="candidates">Candidati e la tua scelta</h2>
-  <p>Oltre ai negozi integrati, Price Watch conosce molti negozi <b>candidato</b>. In un candidato si cerca solo dopo che un
-  test ha dimostrato che la sua ricerca funziona; così l'elenco dei negozi utilizzabili cresce da solo quando un negozio inizia a
-  consentire le ricerche automatiche.</p>
-  <p>L'interruttore su ogni negozio è tuo: spento (<b>Spento: Trova negozi non cerca mai in questo negozio</b>), Trova negozi
-  non cerca mai in quel negozio in quest'area, qualunque sia il suo stato.</p>
-  <div class="note"><p><b>Nota</b> Un elenco di negozi in modalità “solo” non viene modificato dai test: un monitoraggio con un tale
-  elenco cerca esattamente nei suoi negozi.</p></div>
+  <p>Una pagina rimossa non viene mai riaggiunta da sola. Se la vuoi di nuovo, sceglila in <b>Trova altre offerte</b> o incolla
+  il suo indirizzo.</p>
 </section>
 
 <!-- ============================== 7 Vendor lists and shops ============================== -->
@@ -487,15 +382,9 @@
     <tbody>
       <tr><th>Nome, Domini</th><td>Come si chiama e il suo indirizzo web (uno o più, come <code>shop.example</code>).</td></tr>
       <tr><th>Nota</th><td>Le tue parole su di esso.</td></tr>
-      <tr><th>Pagina di ricerca (Trova negozi)</th><td>L'indirizzo della ricerca del negozio con <code>{q}</code> dove vanno
-        le parole cercate. Vuoto: trovato sulla home page del negozio quando serve; <b>Rileva</b> cerca subito.</td></tr>
-      <tr><th>Consegna in (paesi)</th><td>Codici di due lettere. Vuoto: qualsiasi area. Trova negozi cerca in un negozio solo per
-        i monitoraggi la cui area esso serve.</td></tr>
       <tr><th>Solo link</th><td>Mai letto automaticamente (Amazon e altri): mostrato come link da controllare nel browser.</td></tr>
     </tbody>
   </table>
-  <p>La prima volta che Trova negozi ne ha bisogno, Price Watch crea un elenco dei suoi negozi integrati. Se l'hai eliminato,
-  <b>Aggiungi i negozi iniziali</b> nella pagina Elenchi di negozi lo ricrea.</p>
 
   <h2 id="trust">I negozi e i loro elementi</h2>
   <div class="figure popup">
@@ -547,12 +436,11 @@
   </ul>
 
   <h2 id="ask-page">La pagina Chiedi all'IA</h2>
-  <p><b>Chiedi all'IA</b> nella barra laterale porta la tastiera nel campo <b>Cosa vorresti osservare?</b>, che
-  gestisce anche i desideri (capitolo 2). La pagina completa con tutte le ricerche precedenti si apre dal pulsante con l'orologio del campo:
-  <b>Ask AI: tutte le ricerche…</b>.</p>
+  <p><b>Chiedi all'IA</b> nella barra laterale porta la tastiera nel campo <b>Cosa cerchi?</b> (capitolo 2).
+  La pagina Chiedi all'IA, per un desiderio vago, si apre dal pulsante con l'orologio del campo: <b>Ask AI: tutte le ricerche…</b>.</p>
   <div class="figure popup">
-    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="La pagina Chiedi all'IA: la richiesta, come è stata intesa, l'area e l'elenco di negozi"><img src="images/{{LANG}}/ask.jpg" alt="I prodotti di una ricerca con Definisci osservazione"></div>
-    <p class="caption">A sinistra: una richiesta e come è stata intesa. A destra: i suoi prodotti, con la pagina di ogni negozio controllata da Price Watch.</p>
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="La pagina Chiedi all'IA: la richiesta, come è stata intesa, l'area e l'elenco di negozi"></div>
+    <p class="caption">Una richiesta e come è stata intesa; i suoi prodotti arrivano poi con la pagina di ogni negozio controllata da Price Watch.</p>
   </div>
   <ol>
     <li>Scrivi cosa cerchi, per esempio “una chitarra classica per circa 1000 euro”.</li>
@@ -571,7 +459,7 @@
   <h2 id="ai-rules">Cosa può fare l'IA</h2>
   <ul>
     <li>L'IA propone solo prodotti e indirizzi. Non stabilisce mai un prezzo, un livello di fiducia o un monitoraggio.</li>
-    <li>Un monitoraggio viene creato solo dal tuo <b>Salva</b>, <b>Osserva</b> o <kbd>Enter</kbd>.</li>
+    <li>Un monitoraggio viene creato solo dal tuo <b>Salva</b> o <b>Monitora la selezione</b>.</li>
     <li>Ciò che dice una pagina è trattato come dati, mai come istruzioni.</li>
     <li>L'etichetta accanto al titolo (per esempio “2.0 KB → Claude Code”) apre <b>Cosa è stato inviato all'IA</b> in questa
       sessione. Impostazioni › <b>Tieni un registro di debug di «Chiedi all'IA»</b> lo conserva per 24 ore in un file che solo tu puoi leggere.</li>
@@ -605,8 +493,8 @@
 
   <h2 id="background">Controlli in background</h2>
   <p>Impostazioni › <b>Controlli in background</b> › <b>Controlla anche a finestra chiusa</b> attiva un timer systemd nella tua
-  sessione (mai a livello di sistema). Ogni minuto controlla i monitoraggi in scadenza, anche mentre la finestra è chiusa,
-  e testa i negozi delle aree in scadenza. Funziona mentre hai effettuato l'accesso e non risveglia il computer.
+  sessione (mai a livello di sistema). Ogni minuto controlla i monitoraggi in scadenza, anche mentre la finestra è chiusa;
+  non cerca mai nuovi negozi. Funziona mentre hai effettuato l'accesso e non risveglia il computer.
   Dopo la sospensione, ogni monitoraggio in ritardo viene controllato una volta.</p>
   <ul>
     <li><b>Metti in pausa tutti i controlli</b> mantiene il timer ma non controlla nulla finché non riprendi; <b>Controlla ora</b> funziona comunque.</li>
@@ -661,7 +549,8 @@
     <li><b>Rendi predefinito</b> sceglie il set da cui partono i nuovi monitoraggi (la stella).</li>
     <li>Nella finestra dei parametri, <b>Parti da</b> compila con qualsiasi set.</li>
   </ul>
-  <p>Di serie, il set <b>Standard</b> monitora in Germania per 30 giorni, ogni giorno, al massimo 10 negozi, qualsiasi ribasso.</p>
+  <p>Di serie, il set <b>Standard</b> monitora nell'area del tuo paese (dal tuo fuso orario, altrimenti dalle tue
+  impostazioni di lingua; la Germania quando nessuno dei due indica una delle aree integrate) per 90 giorni, ogni giorno, fino a 50 pagine, qualsiasi ribasso.</p>
 </section>
 
 <!-- ============================== 11 Settings ============================== -->
@@ -683,9 +572,17 @@
         poi puoi aggiungere una nota su cosa non va, salvata accanto.</td></tr>
       <tr><th>Pausa tra le richieste a un negozio</th><td>Da 2 a 30 secondi (di solito 5). Una richiesta per negozio alla volta,
         condivisa da tutti i monitoraggi.</td></tr>
+      <tr><th>Ricerca web</th><td><b>Area per ricerche e nuovi monitoraggi</b> (consegna e valuta dei prezzi), e un
+        interruttore per motore di ricerca: <b>DuckDuckGo</b>, <b>Brave Search</b>, <b>Google</b>, <b>SearXNG</b>. Viene interrogato ogni motore
+        attivato e configurato; la sua riga indica <b>Pronto</b>, <b>Spento</b> o <b>Attivato, ma manca la chiave</b>.
+        <b>Imposta…</b> inserisce una chiave (nascosta; lasciarla vuota mantiene quella salvata; <b>Rimuovi</b> la elimina; Google richiede
+        sia la sua chiave sia il suo ID motore di ricerca, e non si salva nulla finché ne manca uno),
+        e una chiave salvata attiva il suo motore. <b>Come ottenere una chiave gratuita</b> mostra i passaggi qui sotto con pulsanti verso le
+        pagine giuste. Price Watch non include alcuna chiave: le chiavi sono tue, conservate nel database privato e ciascuna inviata solo
+        al proprio servizio.</td></tr>
       <tr><th>Fiducia nei negozi</th><td><b>Verifica i negozi durante i controlli</b> (età del dominio, Impressum, Safe Browsing con una chiave),
         <b>Ricontrolla dopo</b> da 1 a 30 giorni, e la <b>Chiave Google Safe Browsing</b>.</td></tr>
-      <tr><th>Controlli in background</th><td>Vedi il capitolo 9; <b>Icona della barra</b> spiega come aggiungere l'icona sul tuo desktop.</td></tr>
+      <tr><th>Controlli in background</th><td>Vedi il capitolo 8; <b>Icona della barra</b> spiega come aggiungere l'icona sul tuo desktop.</td></tr>
       <tr><th>Parametri predefiniti</th><td>Il set predefinito; <b>Modifica i set</b> li apre.</td></tr>
       <tr><th>IA</th><td><b>Assistente IA</b> › <b>Apri</b> (Maprisma Settings › IA) e <b>Tieni un registro di debug di «Chiedi all'IA»</b>.</td></tr>
       <tr><th>Informazioni</th><td><b>Manuale</b> apre questo manuale nella lingua della finestra; <b>I tuoi dati</b> dice dove si trovano i tuoi dati.</td></tr>
@@ -693,6 +590,30 @@
   </table>
   <div class="warn"><p><b>Attenzione</b> Con una chiave Google Safe Browsing, gli indirizzi delle home page e delle pagine prodotto dei negozi
   vengono inviati a Google per essere verificati. L'API gratuita di Google è per uso non commerciale.</p></div>
+
+  <h2 id="search-keys">Ottenere chiavi di ricerca gratuite</h2>
+  <p>DuckDuckGo non richiede nulla, ma risponde ai programmi solo a volte. Un secondo motore con una tua chiave gratuita rende
+  la ricerca affidabile. Apri Impostazioni › Ricerca web, premi <b>Come ottenere una chiave gratuita</b> accanto al motore, poi
+  <b>Imposta…</b>.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Brave Search</th><td>1. Apri la dashboard API di Brave (api-dashboard.search.brave.com) e crea un account.
+        2. Scegli il piano «Free» della Search API — circa 2.000 ricerche al mese; Brave può chiedere una carta per evitare
+        abusi, il piano gratuito non costa nulla. 3. Sotto <b>API Keys</b> crea una chiave e copiala. 4. Premi <b>Imposta…</b>,
+        incollala e premi <b>Salva</b>.</td></tr>
+      <tr><th>Google</th><td>L'API ufficiale Programmable Search di Google: risultati Google reali, 100 ricerche al giorno gratis.
+        1. Crea un motore di ricerca su Google Programmable Search, scegli <b>Search the entire web</b> e copia il suo
+        <b>ID motore di ricerca</b>. 2. Nella pagina della Custom Search JSON API premi <b>Get a Key</b>, scegli o crea un progetto
+        e copia la chiave. 3. Premi <b>Imposta…</b>, incolla entrambi e premi <b>Salva</b>. Google potrebbe non offrirlo più ai nuovi
+        progetti; allora usa Brave.</td></tr>
+      <tr><th>SearXNG</th><td>Combina molti motori di ricerca e non richiede alcuna chiave: inserisci l'indirizzo https del tuo server
+        SearXNG; deve essere raggiungibile da internet (Price Watch legge solo indirizzi pubblici, mai uno della tua
+        rete domestica). Le sue impostazioni devono consentire il formato JSON (<code>search: formats: [html, json]</code>); i server pubblici
+        di solito non lo fanno.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Nota</b> Ogni chiave viene inviata solo al proprio servizio (quella di Google in un'intestazione, mai in un
+  indirizzo), mai memorizzata in cache, registrata o inviata in un reindirizzamento. I risultati di ricerca non vengono conservati.</p></div>
 </section>
 
 <!-- ============================== 12 Keys ============================== -->
@@ -700,8 +621,8 @@
   <h1>Tastiera</h1>
   <table class="keys">
     <tbody>
-      <tr><th><kbd>Enter</kbd></th><td>Nel campo: cerca; di nuovo sulle stesse parole: monitora.</td></tr>
-      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> o <kbd>/</kbd></th><td>Al campo <b>Cosa vorresti osservare?</b>
+      <tr><th><kbd>Enter</kbd></th><td>Nel campo: cerca.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> o <kbd>/</kbd></th><td>Al campo <b>Cosa cerchi?</b>
         (<kbd>/</kbd> quando nessun altro campo ha la tastiera).</td></tr>
       <tr><th><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>Nuovo monitoraggio con tutti i parametri.</td></tr>
       <tr><th><kbd>F5</kbd></th><td>Controlla il monitoraggio selezionato.</td></tr>
@@ -738,27 +659,22 @@
 maprisma-price-watch --focus-prompt      # il campo, pronto per scrivere
 maprisma-price-watch --show-watch 3      # il monitoraggio 3, selezionato
 maprisma-price-watch --page settings     # una pagina: watches, runs, vendorLists, shops,
-                                         #   areas, shopTests, params, settings</pre>
+                                         #   areas, params, settings</pre>
   <p>Tutto il resto è <code>maprisma-price-watch-core</code>. Lavora sugli stessi dati della finestra. La maggior parte dei comandi
-  risponde in JSON; <code>watch</code>, <code>ask</code> e <code>find-shops</code> stampano testo a meno che tu non aggiunga <code>--json</code>.</p>
+  risponde in JSON; <code>search</code>, <code>watch</code> e <code>ask</code> stampano testo a meno che tu non aggiunga <code>--json</code>.</p>
   <pre>maprisma-price-watch-core watches list
-maprisma-price-watch-core watch "Cordoba C9 Crossover con PayPal consegna entro 3 giorni"
-maprisma-price-watch-core watch --session 1 --yes    # crea il monitoraggio mostrato
+maprisma-price-watch-core search "Cordoba C9 Crossover"   # i link della ricerca web (nessun prezzo, nulla viene creato)
+maprisma-price-watch-core search --watch 3                # Trova altre offerte per il monitoraggio 3
 maprisma-price-watch-core check 3                    # controlla ora il monitoraggio 3
 maprisma-price-watch-core run --all                  # controlla tutti i monitoraggi
-maprisma-price-watch-core find-shops 3               # Trova negozi per il monitoraggio 3
-maprisma-price-watch-core shops-tested --area 1      # i negozi di un'area e il loro stato
-maprisma-price-watch-core shops-tested refresh --area 1
-maprisma-price-watch-core shops-tested schedule --area 1 weekly
 maprisma-price-watch-core shops show shop.example    # gli elementi di un negozio
 maprisma-price-watch-core ask "una chitarra classica per circa 1000 euro"
 maprisma-price-watch-core alerts list --unread
 maprisma-price-watch-core snooze 3 --for 1d
 maprisma-price-watch-core pause-all on
 maprisma-price-watch-core background on | off | status</pre>
-  <p>Per un nome o un desiderio, <code>watch</code> non crea nulla: mostra ciò che ha trovato e lo conserva come sessione;
-  <code>watch --session &lt;id&gt; --yes</code> (o <code>--pick &lt;n&gt;</code>) crea il monitoraggio esattamente da quella. Un indirizzo o un
-  EAN viene monitorato subito. Ci sono anche <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> e
+  <p><code>watch "&lt;prompt&gt;"</code> è il modo precedente (la ricerca di Chiedi all'IA per un nome o un desiderio, conservata come sessione;
+  <code>watch --session &lt;id&gt; --yes</code> crea il monitoraggio). Un indirizzo o un EAN viene monitorato subito. Ci sono anche <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> e
   <code>status</code>.</p>
 
   <h2 id="safety">Privacy e sicurezza</h2>
@@ -768,8 +684,11 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Limiti di dimensione e di tempo per ogni pagina; una richiesta per negozio alla volta, con una pausa tra l'una e l'altra;
       <code>robots.txt</code> rispettato per tutto ciò che Price Watch fa da sé. Una pagina che incolli viene letta come hai chiesto.</li>
     <li>Il contenuto delle pagine web è solo dati: mostrato come testo semplice, mai eseguito, mai preso come istruzioni.</li>
-    <li>Cosa esce da questo computer: le richieste di pagine ai negozi, i tassi giornalieri della Banca centrale europea, il dominio di un
-      negozio al suo registro e — solo con una chiave — gli indirizzi dei negozi a Google Safe Browsing.</li>
+    <li>Cosa esce da questo computer: le richieste di pagine ai negozi, le tue parole di ricerca ai motori di ricerca che hai attivato
+      (DuckDuckGo; solo con le tue chiavi Brave Search e Google; il tuo server SearXNG — ogni chiave va solo al proprio
+      servizio), i tassi giornalieri della Banca centrale europea, il dominio di un
+      negozio al suo registro e — solo con una chiave — gli indirizzi dei negozi a Google Safe Browsing. I risultati di ricerca
+      non vengono conservati.</li>
     <li>Chiedi all'IA invia la tua richiesta, l'area, come è stata intesa e i domini dei tuoi negozi preferiti all'assistente scelto
       in Maprisma Settings — nient'altro. La ricerca web solo quando lì è attivata.</li>
     <li>Le tue note e gli avvisi allegati restano su questo computer.</li>

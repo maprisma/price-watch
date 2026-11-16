@@ -33,11 +33,10 @@
   <h2 class="front-title">O tej instrukcji</h2>
   <p>Maprisma Price Watch to aplikacja na pulpit z rodziny Maprisma dla Linuksa (COSMIC, KDE Plasma i
   Hyprland). Obserwuje cenę produktu w kilku sklepach tak długo, jak chcesz, i daje ci znać, gdy
-  spadnie. Ta instrukcja opisuje wszystko, co potrafi okno — od pierwszej obserwacji po testy sklepów,
-  które działają samodzielnie.</p>
+  spadnie. Ta instrukcja opisuje wszystko, co potrafi okno — od pierwszego wyszukiwania po sprawdzanie,
+  które działa samodzielnie.</p>
   <p>Ilustracje pokazują dane demonstracyjne: widoczne na nich sklepy są zmyślone (ich adresy kończą się na
-  <code>.example</code>), podobnie jak ich ceny. Tylko lista wbudowanych sklepów na stronie Testy sklepów
-  jest prawdziwą listą aplikacji.</p>
+  <code>.example</code>), podobnie jak ich ceny.</p>
 
   <h3>Konwencje</h3>
   <table class="conventions">
@@ -73,23 +72,23 @@
 
   <h2 id="what-it-does">Co robi</h2>
   <ul>
-    <li><b>Obserwacja przez wpisanie.</b> Wpisz produkt, wklej stronę produktu ze sklepu albo EAN w pole
-      <b>Co chcesz obserwować?</b> i powiedz, jak ma być: „z PayPal”, „w ciągu 3 dni”,
-      „powiadom mnie poniżej 300 €”. Price Watch rozumie to w ośmiu językach.</li>
-    <li><b>Znajduje sklepy.</b> Dla produktu podanego przez model lub EAN Price Watch korzysta z wyszukiwarek
-      samych sklepów i dodaje strony, które na pewno pokazują ten produkt (rozdział 5).</li>
+    <li><b>Szukaj, zobacz, wybierz.</b> Wpisz produkt, wklej stronę produktu ze sklepu albo EAN w pole
+      <b>Czego szukasz?</b>. Price Watch przeszukuje sieć i od razu pokazuje oferty wielu sklepów, każdą
+      z jej ceną z dostawą. Zaznaczasz strony, które pokazują twój produkt, i naciskasz
+      <b>Obserwuj wybrane</b> (rozdział 2). Życzenia słowami są opcjonalne: „z PayPal”, „w ciągu 3 dni”,
+      „powiadom mnie poniżej 300 €” — w ośmiu językach.</li>
     <li><b>Odczytuje strony.</b> Cena, wysyłka, czas dostawy, metody płatności i dostępność pochodzą z
       danych strukturalnych, które sklepy umieszczają na swoich stronach (schema.org). Nic nie jest zgadywane z tekstu.</li>
     <li><b>Porównuje uczciwie.</b> Każda oferta jest przeliczana na walutę twojego obszaru według dziennego kursu
       referencyjnego Europejskiego Banku Centralnego i porównywana jako cena <i>z dostawą</i>.</li>
-    <li><b>Testuje sklepy.</b> Wiele sklepów nie odpowiada na automatyczne wyszukiwania. Price Watch testuje sklepy
-      każdego obszaru według harmonogramu i przeszukuje tylko te, które działają (rozdział 6).</li>
     <li><b>Pokazuje, co wiadomo o sklepie.</b> Wiek domeny, jego Impressum, metody płatności
-      i ceny oraz ostrzeżenia, które dołączysz — dowody, nigdy werdykt (rozdział 7).</li>
+      i ceny oraz ostrzeżenia, które dołączysz — dowody, nigdy werdykt (rozdział 6).</li>
     <li><b>Zapytaj AI, jeśli chcesz.</b> Asystent AI wybrany w Maprisma Settings może zaproponować produkty
-      dla mglistego życzenia. Price Watch sam otwiera każdą stronę; AI nigdy nie ustala ceny (rozdział 8).</li>
+      dla mglistego życzenia. Price Watch sam otwiera każdą stronę; AI nigdy nie ustala ceny (rozdział 7).</li>
     <li><b>Daje ci znać.</b> Po sprawdzaniu w tle jedno powiadomienie na pulpicie wymienia produkty,
-      które potaniały (rozdział 9).</li>
+      które potaniały (rozdział 8).</li>
+    <li><b>Nic samo z siebie.</b> Price Watch szuka tylko wtedy, gdy o to poprosisz, i dodaje stronę tylko wtedy, gdy ją wybierzesz.
+      W tle sprawdza tylko strony, które masz.</li>
   </ul>
 
   <h2 id="window">Okno</h2>
@@ -97,10 +96,10 @@
   <dl>
     <dt>Panel boczny</dt><dd>Akcje <b>Nowa obserwacja</b> i <b>Sprawdź wszystko teraz</b>, potem strony: <b>Zapytaj AI</b>,
       <b>Obserwacje</b>, <b>Uruchomienia</b>, <b>Listy sprzedawców</b> (z każdą listą pod spodem i <b>Nowa lista…</b>),
-      <b>Sklepy</b>, <b>Obszary</b>, <b>Testy sklepów</b> (z każdym obszarem pod spodem) i <b>Parametry domyślne</b>.
+      <b>Sklepy</b>, <b>Obszary</b> i <b>Parametry domyślne</b>.
       Na dole przycisk słońca lub księżyca do jasnego lub ciemnego wyglądu oraz <b>Ustawienia</b>.
       <b>Ukryj panel boczny</b> u góry zwęża go do paska ikon.</dd>
-    <dt>Obserwacje</dt><dd>Pole <b>Co chcesz obserwować?</b> i po jednej karcie na obserwację.</dd>
+    <dt>Obserwacje</dt><dd>Pole <b>Czego szukasz?</b>, jego wyniki i po jednej karcie na obserwację.</dd>
     <dt>Sklepy</dt><dd>Sklepy wybranej obserwacji, każdy na osobnej karcie. Przeciągnij linię między kolumnami, aby
       je poszerzyć lub zwęzić; <kbd>]</kbd> ukrywa lub pokazuje kolumnę sklepów.</dd>
   </dl>
@@ -112,7 +111,7 @@
   <ul>
     <li>Niczego nie kupuje i nie potrzebuje konta. Nigdy nie loguje się do sklepu.</li>
     <li>Odczytuje tylko publiczne strony sklepów przez <code>https</code>, po jednym żądaniu na sklep naraz, i przestrzega
-      pliku <code>robots.txt</code> każdego sklepu we wszystkim, co robi samodzielnie.</li>
+      pliku <code>robots.txt</code> każdego sklepu we wszystkim, co robi samodzielnie, także przy stronach z wyszukiwania.</li>
     <li>Twoje obserwacje i ceny zostają na tym komputerze. Dodatek wymienia dokładnie, co go opuszcza.</li>
     <li>Nigdy sam nie nazywa sklepu fałszywym ani oszukańczym, a AI nigdy nie decyduje o sklepie.</li>
   </ul>
@@ -122,7 +121,8 @@
 <section class="chapter" id="quick-watch">
   <h1>Obserwowanie produktu</h1>
   <p class="lead">Najszybsza droga do nowej obserwacji to pole u góry kolumny Obserwacje:
-  <b>Co chcesz obserwować?</b> Wpisz, naciśnij <kbd>Enter</kbd>, obejrzyj wynik, naciśnij <kbd>Enter</kbd> jeszcze raz.</p>
+  <b>Czego szukasz?</b> Wpisz, naciśnij <kbd>Enter</kbd>, zaznacz strony, które pokazują twój produkt,
+  naciśnij <b>Obserwuj wybrane</b>.</p>
 
   <div class="figure popup wide">
     <div class="imgs"><img src="images/{{LANG}}/first-start.jpg" alt="Pierwsze uruchomienie: jeszcze bez obserwacji, pole pośrodku"></div>
@@ -132,102 +132,83 @@
   <h2 id="what-to-type">Co możesz wpisać</h2>
   <table class="compact">
     <tbody>
-      <tr><th>Stronę produktu ze sklepu</th><td>Adres zaczynający się od <code>https://</code>. Price Watch odczytuje stronę
-        i od razu tworzy obserwację; potem w tle szuka kolejnych sklepów. Części adresu służące do śledzenia
-        są usuwane.</td></tr>
-      <tr><th>EAN</th><td>Liczbę z 8, 12, 13 lub 14 cyfr z prawidłową cyfrą kontrolną. Obserwacja powstaje
-        od razu, a Price Watch szuka sklepów; nazwa produktu jest uzupełniana z pierwszej znalezionej strony.
-        Błędna cyfra kontrolna zostaje zgłoszona i nic nie jest wyszukiwane.</td></tr>
-      <tr><th>Nazwę produktu</th><td>Markę i model, np. <code>Cordoba C9 Crossover</code> albo
-        <code>Sony WH-1000XM5</code>. Price Watch szuka w sklepach i pokazuje, co znalazł, zanim cokolwiek
-        utworzy.</td></tr>
-      <tr><th>Życzenie</th><td>Słowa bez modelu, np. <code>dobra gitara klasyczna poniżej 1100 €</code>.
-        AI proponuje produkty do wyboru (tylko gdy jego wyszukiwanie w sieci jest włączone, rozdział 8).</td></tr>
+      <tr><th>Produkt</th><td>Markę i model, np. <code>Cordoba C9 Crossover</code> albo
+        <code>Sony WH-1000XM5</code> — albo po prostu to, czego szukasz. Price Watch szuka tego w sieci.</td></tr>
+      <tr><th>EAN</th><td>Liczbę z 8, 12, 13 lub 14 cyfr z prawidłową cyfrą kontrolną; jest wyszukiwana jak
+        produkt. Błędna cyfra kontrolna zostaje zgłoszona i nic nie jest wyszukiwane.</td></tr>
+      <tr><th>Stronę produktu ze sklepu</th><td>Adres zaczynający się od <code>https://</code>: staje się jedną kartą,
+        zaznaczoną, gotową do <b>Obserwuj wybrane</b>. Części adresu służące do śledzenia są usuwane.</td></tr>
     </tbody>
   </table>
-  <p>Przycisk zegara na końcu pola wyświetla twoje wcześniejsze wyszukiwania Zapytaj AI i prowadzi do strony Zapytaj AI.
-  Gdy dyktowanie Maprisma jest zainstalowane i gotowe, pojawia się tam także przycisk mikrofonu: kliknij, mów,
-  kliknij ponownie, aby wstawić to, co powiedziałeś.</p>
+  <p>Przycisk zegara na końcu pola wyświetla twoje wcześniejsze wyszukiwania Zapytaj AI i prowadzi do strony Zapytaj AI
+  (rozdział 7). Gdy dyktowanie Maprisma jest zainstalowane i gotowe, pojawia się tam także przycisk mikrofonu:
+  kliknij, mów, kliknij ponownie, aby wstawić to, co powiedziałeś.</p>
 
   <h2 id="wishes">Twoje życzenia w tej samej linii</h2>
-  <p>Wpisz warunki zaraz po produkcie. To, co Price Watch rozpozna, staje się parametrem
-  obserwacji; cała reszta to nazwa produktu.</p>
+  <p>Życzenia są opcjonalne. Wpisz je zaraz po produkcie; to, co Price Watch rozpozna, staje się parametrem
+  obserwacji, cała reszta jest wyszukiwana.</p>
   <table class="compact">
     <tbody>
       <tr><th>Czas dostawy</th><td>„w ciągu 3 dni”</td></tr>
       <tr><th>Płatność</th><td>„z PayPal”, „kartą kredytową”, „płatność fakturą”</td></tr>
-      <tr><th>Jak długo</th><td>„przez dwa tygodnie”, „przez 3 miesiące”, „do 24.12.”</td></tr>
-      <tr><th>Jak często</th><td>„codziennie”, „co godzinę”, „co 6 godzin”, „co tydzień”</td></tr>
+      <tr><th>Jak długo</th><td>„przez dwa tygodnie”, „przez 3 miesiące”, „do 24.12.” (bez tego: 90 dni)</td></tr>
+      <tr><th>Jak często</th><td>„codziennie”, „co godzinę”, „co 6 godzin”, „co tydzień” (bez tego: codziennie)</td></tr>
       <tr><th>Dokąd dostawa</th><td>„w Austrii” — jeden kraj. Jeśli nie masz obszaru z samym tym krajem,
         Price Watch go utworzy (nazwa, kraj, jego waluta) i usunie, gdy żadna obserwacja nie będzie z niego korzystać.</td></tr>
-      <tr><th>Alert</th><td>„powiadom mnie poniżej 300 €”, „10 % taniej”, „co najmniej 15 % zniżki”</td></tr>
-      <tr><th>Limit ceny</th><td>„poniżej 900 €”: dla produktu, który podałeś, obserwacja alarmuje poniżej tej kwoty; dla
-        życzenia to tylko budżet wyszukiwania.</td></tr>
+      <tr><th>Alert</th><td>„powiadom mnie poniżej 300 €”, „10 % taniej”, „co najmniej 15 % zniżki” (bez tego: każdy spadek)</td></tr>
     </tbody>
   </table>
   <p>Liczby liczą się tylko ze swoimi słowami: w „gitara 12-strunowa” nie ma żadnego parametru. Wszystko, czego nie
-  podasz, pochodzi z twojego domyślnego zestawu parametrów (rozdział 10).</p>
+  podasz, pochodzi z twojego domyślnego zestawu parametrów (rozdział 9).</p>
   <div class="note"><p><b>Uwaga</b> Price Watch sam odczytuje te słowa, na tym komputerze, bez AI.
-  Jeśli słowa wymieniają dwa kraje, pyta <b>Dokąd ma być dostawa? Twoje słowa wymieniają więcej niż jeden kraj.</b>
-  i szuka dopiero, gdy wybierzesz jeden.</p></div>
+  Jeśli słowa wymieniają dwa kraje, prosi cię, abyś podał jeden i wyszukał ponownie.</p></div>
 
-  <h2 id="ready">Karta Gotowe i jej etykiety</h2>
-  <p>Dla nazwy produktu Price Watch przeszukuje sklepy (a przy włączonym wyszukiwaniu w sieci pyta też AI). Potem
-  pokazuje jedną kartę, <b>Gotowe do obserwacji</b>: produkt, jego model i EAN, najlepszą sprawdzoną cenę z dostawą
-  w ramach twoich życzeń, liczbę sprawdzonych sklepów i znaczek zaufania każdego sklepu.</p>
+  <h2 id="results">Wyniki</h2>
+  <p>Wyniki wyszukiwania w sieci pojawiają się od razu jako karty pod polem: tytuł strony, jej sklep i krótki
+  opis. Nad nimi etykiety: zabarwione to to, co napisałeś (ich × je usuwa), pozostałe
+  pochodzą z twoich parametrów domyślnych (kliknij jedną, aby zobaczyć inne wartości).</p>
   <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="Karta Gotowe z etykietami pod polem"></div>
-    <p class="caption">„Cordoba C9 Crossover z PayPal w ciągu 3 dni”: karta Gotowe. Dwie zabarwione etykiety pochodzą ze słów.</p>
+    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="Wyniki: karty z cenami, wskazówka, etykiety"></div>
+    <p class="caption">„Cordoba C9 Crossover z PayPal w ciągu 3 dni”: wyniki z ich cenami; pokrowiec jest oznaczony jako <b>Prawdopodobnie akcesorium</b>.</p>
   </div>
   <ul>
-    <li><b>Zabarwione etykiety</b> to to, co napisałeś. Ich × przywraca wartość z twoich parametrów domyślnych.</li>
-    <li><b>Pozostałe etykiety</b> pochodzą z parametrów domyślnych: obszar, okres, częstotliwość, alert. Kliknij jedną,
-      aby zobaczyć krótką listę innych wartości.</li>
-    <li>Koło zębate otwiera pełne okno parametrów, już wypełnione (rozdział 3).</li>
-    <li><b>Obserwuj (Enter)</b> tworzy obserwację. Ponowne naciśnięcie <kbd>Enter</kbd> w polu przy tych samych słowach
-      działa tak samo.</li>
+    <li><b>Ceny karta po karcie.</b> Price Watch otwiera następnie strony, po kilka sklepów naraz i po jednym żądaniu na sklep,
+      najwyżej przez półtorej minuty: <b>899,00 € z dostawą</b>, <b>879,00 € + wysyłka nieznana</b> albo powód, dla którego
+      nie ma ceny (<b>Brak ceny na stronie</b>, <b>Sklep prosi, aby nie odczytywać go automatycznie</b> …). Cena jest
+      odczytywana dla twojego obszaru i życzeń. <b>Zatrzymaj odczyt</b> przestaje odczytywać ceny; wyniki zostają.</li>
+    <li><b>Wskazówki.</b> Strona, która wygląda na <b>Prawdopodobnie akcesorium</b>, <b>Towar B-stock lub demo</b>, <b>Używany</b> lub
+      <b>Odnowiony</b>, jest oznaczana — chyba że twoje słowa o to proszą.</li>
+    <li><b>Inne wyniki.</b> Strony wyszukiwania i kategorii, encyklopedie, ogłoszenia i porównywarki cen są zwijane
+      w <b>Inne wyniki: N</b>.</li>
+    <li><b>Nic nie jest zaznaczane za ciebie.</b> Zaznacz strony, które pokazują twój produkt. <b>Otwórz</b> pokazuje stronę w przeglądarce.</li>
+    <li>Inna etykieta obszaru odczytuje ceny ponownie dla tego obszaru.</li>
   </ul>
-  <p>Pokazana cena to najlepsza cena zgodna z twoimi życzeniami. Jeśli cenę ma tylko oferta spoza nich,
-  karta podaje <b>poza parametrami</b>; jeśli produktu nie ma na stanie, to też podaje.</p>
+  <p>Wyszukiwanie trafia do każdej wyszukiwarki, którą włączyłeś w Ustawienia › Wyszukiwanie w sieci: DuckDuckGo (bez klucza), a z
+  twoimi własnymi darmowymi kluczami Brave Search i Google albo twój własny serwer SearXNG. Ich wyniki są pokazywane razem, każda strona
+  raz. Gdy DuckDuckGo odmawia (czasami robi tak wobec programów), pozostałe nadal odpowiadają (patrz
+  <a href="#search-keys">Jak zdobyć darmowe klucze wyszukiwania</a>).</p>
 
-  <h2 id="watching">Obserwowanie i Cofnij</h2>
-  <p>Nowa obserwacja jest od razu wybrana. Jej pierwsze sprawdzenie jest już zrobione — strony odczytane podczas wyszukiwania
-  liczą się jako to sprawdzenie, więc nic nie jest pobierane dwa razy.</p>
+  <h2 id="watching">Obserwuj wybrane i Cofnij</h2>
+  <p><b>Obserwuj wybrane strony (N)</b> tworzy obserwację dokładnie z tymi stronami i ją wybiera. Jej pierwsze sprawdzenie
+  odczytuje je od razu (ceny na kartach były tylko pokazane). Obserwacja utworzona z wklejonej strony albo samego EAN
+  dostaje nazwę produktu, który znajdzie to sprawdzenie.</p>
   <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="Linia Obserwuję z Cofnij i etykiety nowej obserwacji nad jej sklepami"></div>
-    <p class="caption">Nowa obserwacja: linia <b>Obserwuję …</b> z <b>Cofnij</b> oraz etykiety nad jej sklepami.</p>
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="Linia Obserwuję z Cofnij"></div>
+    <p class="caption">Nowa obserwacja: linia <b>Obserwuję …</b> z <b>Cofnij</b>.</p>
   </div>
   <ul>
     <li><b>Obserwuję …</b> wymienia jej sklepy, <b>sprawdzono teraz</b> i następne sprawdzenie.</li>
     <li><b>Cofnij</b> jest dostępne przez dziesięć sekund. Usuwa obserwację razem ze wszystkim, co odczytała.</li>
     <li>Gdy sprawdzanie w tle jest wyłączone, linia podaje <b>Sprawdzanie przy zamkniętej aplikacji jest wyłączone</b>,
-      a <b>Włącz je</b> je włącza (rozdział 9).</li>
+      a <b>Włącz je</b> je włącza (rozdział 8).</li>
     <li>Obserwacja utworzona w ten sposób zachowuje swoje etykiety nad sklepami. Zmiana etykiety tam od razu zmienia
       obserwację, a jej najlepsza cena jest oceniana na nowo bez ponownego odczytywania stron.</li>
   </ul>
 
-  <h2 id="choices">Wybory, możliwe dopasowania i życzenia</h2>
-  <ul>
-    <li><b>Pasuje kilka produktów: który?</b> — sklepy pokazują różne numery EAN, na przykład różnych
-      wariantów. Każdy ma własne <b>Obserwuj</b>.</li>
-    <li><b>Możliwe dopasowania — sprawdź wariant</b> — strony, które mogą być tym produktem, ale nie na pewno (inny EAN,
-      wariant niepodany, zgadza się tylko nazwa). Otwórz listę, obejrzyj je i zaznacz te, które są
-      właściwe, zanim naciśniesz <b>Obserwuj</b>.</li>
-    <li><b>Jeszcze brak sprawdzonej ceny</b> — nic nie zostało potwierdzone. <b>Obserwuj mimo to (szukaj dalej)</b> tworzy obserwację
-      bez stron; później ponownie szuka sklepów (najwyżej raz dziennie).</li>
-  </ul>
-  <p>Życzenie pokazuje uszeregowane produkty, każdy z <b>Obserwuj</b>. Lista zostaje po obserwowaniu jednego z nich, więc możesz
-  obserwować kolejne. Jeśli podałeś budżet, <b>Ustaw cel ≤ …</b> sprawia, że następne obserwacje alarmują poniżej niego.</p>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/quick-wish.jpg" alt="Życzenie: trzy produkty do wyboru, każdy z Obserwuj"></div>
-    <p class="caption">Życzenie: produkty do wyboru, z <b>Ustaw cel ≤ 1 100,00 €</b> u góry.</p>
-  </div>
-
-  <h2 id="nothing-found">Gdy nic nie zostanie znalezione</h2>
-  <p>Wtedy wyniki oferują linki <b>Szukaj w przeglądarce</b> do wyszukiwarek samych sklepów oraz pole
-  <b>Znalazłeś w sklepie? Wklej tutaj stronę produktu</b>: wklejona tam strona jest od razu obserwowana. Przy
-  wyłączonym wyszukiwaniu w sieci AI informuje o tym notatka, a <b>Otwórz Maprisma Settings</b> prowadzi tam, gdzie się je włącza.
-  Zatrzymane wyszukiwanie Zapytaj AI można kontynuować przyciskiem <b>Kontynuuj sprawdzanie</b>. <kbd>Esc</kbd> zamyka wyniki.</p>
+  <h2 id="nothing-found">Gdy nic nie wraca</h2>
+  <p>Wtedy wyniki podają <b>Wyszukiwanie w sieci nie odpowiedziało lub nic nie znalazło.</b> <b>Szukaj w przeglądarce</b> otwiera
+  to samo wyszukiwanie na stronie DuckDuckGo; wklej w pole stronę produktu, która ci się podoba. <kbd>Esc</kbd>,
+  inna strona albo zamknięcie okna kończy wyszukiwanie.</p>
 </section>
 
 <!-- ============================== 3 The dialog ============================== -->
@@ -246,11 +227,10 @@
       <tr><th>Zacznij od</th><td><b>Zestaw parametrów</b> wypełnia poniższe parametry jednym z twoich zestawów; produkt zostaje.</td></tr>
       <tr><th>Strony produktów</th><td>Jeden adres w każdej linii. Amazon i inne sklepy typu „tylko link” nigdy nie są odczytywane
         automatycznie. <b>Podgląd</b> odczytuje strony teraz i pokazuje, co mówią o produkcie;
-        <b>Znajdź sklepy</b> szuka stron za ciebie (rozdział 5) i wstawia je w to pole — nic nie jest zapisywane przed
-        <b>Zapisz</b>.</td></tr>
+        nic nie jest zapisywane przed <b>Zapisz</b>. Każda strona w polu jest sprawdzana (najwyżej 50).</td></tr>
       <tr><th>Nazwa</th><td>Jak lista nazywa obserwację.</td></tr>
       <tr><th>EAN / GTIN, Model, Wariant (kolor, rozmiar …)</th><td>Liczą się tylko oferty produktu z tym numerem,
-        modelem i wariantem. Pozwalają też funkcji Znajdź sklepy mieć pewność co do strony.</td></tr>
+        modelem i wariantem; <b>Znajdź więcej ofert</b> też ich szuka.</td></tr>
       <tr><th>Stan</th><td>Nowy, Używany, Odnowiony lub Dowolny stan.</td></tr>
     </tbody>
   </table>
@@ -272,9 +252,9 @@
         dowolne. To deklaracje sklepów, nigdy nie sprawdzane przy kasie.</td></tr>
       <tr><th>Oferty z nieznaną wysyłką, dostawą lub płatnością</th><td><b>Pokaż je z oznaczeniem</b> (liczone, oznaczone),
         <b>Pomiń je</b> lub <b>Uznaj je za dobre</b>.</td></tr>
-      <tr><th>Sklepy do sprawdzenia</th><td>Najwyżej tyle stron produktów na sprawdzenie (1 do 50, zwykle 10).</td></tr>
+      <tr><th>Sklepy do sprawdzenia</th><td>Najwyżej tyle stron produktów na sprawdzenie (1 do 50, zwykle 50). Dodawane przez ciebie strony go podnoszą.</td></tr>
       <tr><th>Lista sprzedawców</th><td>Lista sklepów dla tej obserwacji: w trybie „tylko” sprawdzane są tylko jej sklepy; w trybie
-        „preferuj” jej sklepy są sprawdzane i pokazywane jako pierwsze (rozdział 7).</td></tr>
+        „preferuj” jej sklepy są sprawdzane i pokazywane jako pierwsze (rozdział 6).</td></tr>
     </tbody>
   </table>
 
@@ -315,17 +295,17 @@
       <tr><th>Brak alertów</th><td><b>Powiadom mnie</b> jest wyłączone.</td></tr>
       <tr><th>Zakończona</th><td>Jej okres się skończył.</td></tr>
       <tr><th>Nie odczytano: N</th><td>N jej stron nie udało się odczytać przy ostatnim sprawdzeniu.</td></tr>
-      <tr><th>Brak stron produktów</th><td>Nie ma jeszcze stron; Znajdź sklepy może ich poszukać.</td></tr>
-      <tr><th>Szukam sklepów…, Sprawdzanie…</th><td>Trwa dla niej wyszukiwanie lub sprawdzanie.</td></tr>
+      <tr><th>Brak stron produktów</th><td>Nie ma jeszcze stron; <b>Znajdź oferty</b> ich szuka (rozdział 5).</td></tr>
+      <tr><th>Sprawdzanie…</th><td>Trwa dla niej sprawdzanie.</td></tr>
     </tbody>
   </table>
 
   <h2 id="shops-column">Kolumna sklepów</h2>
-  <p>Nad sklepami są nazwa obserwacji, liczba jej sklepów i czas sprawdzenia, notatka taka jak
-  <b>1 sklep znaleziony automatycznie …</b> oraz przyciski <b>Znajdź sklepy</b> (lupa), <b>Sprawdź teraz</b>
+  <p>Nad sklepami są nazwa obserwacji, liczba jej sklepów i czas sprawdzenia oraz przyciski
+  <b>Znajdź więcej ofert</b> (lupa), <b>Sprawdź teraz</b>
   i strzałka, która ukrywa kolumnę. Pod nimi po jednej karcie na sklep:</p>
   <ul>
-    <li>Nazwa sklepu, jego znaczek zaufania (kliknij go, aby zobaczyć dowody, rozdział 7), listy sprzedawców, do których jest
+    <li>Nazwa sklepu, jego znaczek zaufania (kliknij go, aby zobaczyć dowody, rozdział 6), listy sprzedawców, do których jest
       przypięty, i cena z dostawą.</li>
     <li>Produkt tak, jak nazywa go strona, jego cena z wysyłką (<b>darmowa wysyłka</b>, <b>+ 5,90 € za wysyłkę</b> lub
       <b>wysyłka nieznana</b>), a dla innych walut przeliczenie <b>… po kursie EBC z dnia …</b> z jego datą.</li>
@@ -346,121 +326,36 @@
   sama dodana z powrotem (rozdział 5).</p>
 </section>
 
-<!-- ============================== 5 Find shops ============================== -->
+<!-- ============================== 5 Find more offers ============================== -->
 <section class="chapter" id="find-shops">
-  <h1>Znajdź sklepy i zarządzane strony</h1>
-  <p class="lead">Nie musisz sam zbierać stron produktów. Price Watch szuka ich w wyszukiwarkach samych
-  sklepów, dodaje te, które na pewno pokazują twój produkt, i utrzymuje listę w porządku.</p>
+  <h1>Znajdź więcej ofert i zarządzane strony</h1>
+  <p class="lead">Obserwacja zachowuje strony, które wybrałeś. Kolejne sklepy pojawiają się tylko wtedy, gdy o to poprosisz, a strony,
+  które przestają działać, odchodzą same.</p>
 
   <div class="figure popup">
-    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Obserwacja bez stron produktów: Znajdź sklepy"><img src="images/{{LANG}}/find-searching.jpg" alt="Trwa Znajdź sklepy"></div>
-    <p class="caption">Po lewej: obserwacja bez stron produktów. Po prawej: <b>Szukam sklepów…</b> z postępem i <b>Anuluj</b>.</p>
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Obserwacja bez stron produktów: Znajdź oferty i pole do wklejenia"></div>
+    <p class="caption">Obserwacja bez stron produktów: <b>Znajdź oferty</b> i pole do wklejenia strony produktu.</p>
   </div>
 
-  <h2 id="how-it-searches">Jak działa Znajdź sklepy</h2>
-  <ol>
-    <li>Bierze sklepy obserwacji: jej listę sprzedawców, a bez listy (lub z listą „preferuj”) działające
-      wbudowane sklepy jej obszaru (rozdział 6).</li>
-    <li>W każdym sklepie korzysta z jego własnej wyszukiwarki, najpierw z EAN, potem z modelem i wariantem,
-      potem z nazwą.</li>
-    <li>Odczytuje najlepsze wyniki na stronie samego sklepu, jak każdą stronę produktu.</li>
-    <li>Strona zostaje <b>dodana</b> tylko wtedy, gdy naprawdę pokazuje produkt: ten sam EAN albo ten sam model i
-      wariant, z ceną. Jedna strona na sklep, aż do wartości <b>Sklepy do sprawdzenia</b> obserwacji.</li>
-  </ol>
-  <p>Gdy wyszukiwanie w sieci przez AI jest dozwolone w Maprisma Settings, AI jednocześnie proponuje kolejne strony.
-  Price Watch odczytuje je i ocenia dokładnie tak samo jak wyniki samych sklepów.</p>
-  <div class="note"><p><b>Uwaga</b> Obserwacja z samą nazwą nigdy sama nie potwierdza strony: strony są proponowane
-  do dodania, nigdy dodawane. EAN lub model w jej parametrach pozwala je potwierdzić.</p></div>
-
-  <h2 id="results">Wynik</h2>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/find-results.jpg" alt="Wynik Znajdź sklepy: jeden sklep dodany i sprawdzony, jedna strona zaproponowana z Dodaj"></div>
-    <p class="caption">Jedna strona dodana i od razu sprawdzona; pod nią strona, która <b>Może być tym produktem</b>, z <b>Dodaj</b>.</p>
-  </div>
-  <ul>
-    <li>Dodane strony są od razu sprawdzane i pojawiają się jako karty sklepów.</li>
-    <li><b>Może być tym produktem</b> wymienia niepewne strony, każdą z powodem — na przykład
-      <b>Strona nie podaje wariantu: może to być inny — sprawdź.</b> Obejrzyj ją i naciśnij
-      <b>Dodaj</b>, jeśli jest właściwa.</li>
-    <li>Gdy nic nie zostało potwierdzone, wynik podaje, czego szukano, i każdy sklep z tym, co się w nim stało:
-      <b>Sklep prosi, by nie przeszukiwać go automatycznie.</b>, <b>Nie znam strony wyszukiwania: dodaj ją na liście sprzedawców.</b>,
-      <b>Tylko link: szukaj tam w przeglądarce.</b>, <b>Nie dotarto: skończył się czas.</b> i tak dalej.</li>
-    <li>Linki <b>Szukaj w przeglądarce</b> otwierają wyszukiwarki sklepów, których nie można przeszukiwać automatycznie,
-      oraz wyszukiwanie w DuckDuckGo.</li>
-    <li><b>Wklej stronę produktu</b> dodaje stronę, którą znalazłeś sam.</li>
-  </ul>
-  <p>Wyszukiwanie trwa najwyżej cztery minuty (trzy, gdy Price Watch uruchamia je sam) i zatrzymuje się przyciskiem
-  <b>Anuluj</b>. W każdej chwili możesz je powtórzyć przyciskiem <b>Znajdź sklepy</b> nad sklepami albo w oknie
-  parametrów.</p>
+  <h2 id="how-it-searches">Znajdź więcej ofert</h2>
+  <p><b>Znajdź więcej ofert</b> nad sklepami obserwacji (albo <b>Znajdź oferty</b> przy obserwacji bez stron) uruchamia to samo
+  wyszukiwanie co pole dla produktu obserwacji — jego nazwy, modelu, wariantu i EAN — z obszarem i
+  parametrami obserwacji. Wyniki pojawiają się pod polem: jej własne strony podają <b>W tej obserwacji</b>, strony, które usunąłeś,
+  podają <b>Usunięto ją z tej obserwacji</b>. Zaznacz nowe i naciśnij <b>Dodaj strony (N) do tej obserwacji</b>: zostają
+  dodane i od razu sprawdzone. Tańszy sklep dodany w ten sposób nie jest spadkiem ceny (to nowy punkt startowy obserwacji);
+  cena docelowa, którą spełnia, alarmuje jak zwykle. Obserwacja sprawdza najwyżej 50 stron.</p>
 
   <h2 id="managed">Strony, które dbają o siebie same</h2>
   <table class="compact">
     <tbody>
-      <tr><th>Jeszcze brak stron</th><td>Obserwacja szuka przed swoim sprawdzeniem, najwyżej raz dziennie.</td></tr>
-      <tr><th>Mniej stron niż dozwolone</th><td>Szuka kolejnych sklepów najwyżej raz w tygodniu.</td></tr>
       <tr><th>Strona zniknęła</th><td>Strona, która odpowiedziała „nie znaleziono”, pokazuje inny produkt albo nie dała się odczytać
         przy trzech sprawdzeniach z rzędu, jest usuwana. Pojawia się w <b>Usunięte strony</b> (<b>Strona niedostępna</b>,
         <b>Inny produkt</b>, <b>Strona nie działa</b>).</td></tr>
       <tr><th>Usunięte przez ciebie</th><td><b>Usuń z tej obserwacji</b> na karcie sklepu robi to samo ręcznie.</td></tr>
     </tbody>
   </table>
-  <p>Usunięta strona nigdy nie zostanie sama dodana z powrotem. Jeśli chcesz ją znowu, wklej jej adres albo naciśnij
-  przy niej <b>Dodaj</b>.</p>
-</section>
-
-<!-- ============================== 6 Shop tests ============================== -->
-<section class="chapter" id="shop-tests">
-  <h1>Testy sklepów dla każdego obszaru</h1>
-  <p class="lead">Wiele sklepów nie odpowiada na automatyczne wyszukiwania: niektóre zabraniają ich w swoim
-  <code>robots.txt</code>, inne je blokują. Dlatego Price Watch testuje sklepy każdego obszaru według
-  harmonogramu, a Znajdź sklepy przeszukuje tylko te, które działają.</p>
-
-  <h2 id="tests-page">Strona Testy sklepów</h2>
-  <p>W panelu bocznym <b>Testy sklepów</b> ma po jednej pozycji na obszar. Małe słowo obok to harmonogram
-  obszaru; wskaźnik kręci się, gdy jego sklepy są testowane.</p>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/shop-tests.jpg" alt="Strona Testy sklepów obszaru Germany: harmonogram i wbudowane sklepy"></div>
-    <p class="caption">Testy sklepów obszaru: harmonogram u góry, poniżej każdy sklep z jego stanem i przełącznikiem.</p>
-  </div>
-  <p>Linia pod <b>Testuj sklepy</b> mówi, ile sklepów jest przeszukiwanych, ile działa, kiedy sklepy były
-  testowane i kiedy zostaną przetestowane następnym razem. Każdy sklep pokazuje swoją nazwę, adres, czy jest <b>wbudowany</b>
-  czy jest <b>kandydatem</b>, kiedy był testowany, oraz swój stan:</p>
-  <table class="compact">
-    <tbody>
-      <tr><th>Wyszukiwanie działa</th><td>Jego wyszukiwarka odpowiedziała i pokazała produkt z ceną. Jest przeszukiwany.</td></tr>
-      <tr><th>Odpowiada, produkt testowy nie znaleziony</th><td>Odpowiedział, ale produktu testowego nie było wśród wyników.
-        Sklep wbudowany jest nadal przeszukiwany; kandydat nie.</td></tr>
-      <tr><th>Blokuje automatyczne zapytania</th><td>Odrzucił żądanie. Staje się linkiem do przeglądarki.</td></tr>
-      <tr><th>robots.txt zabrania wyszukiwania</th><td>Sklep prosi programy, by nie korzystały z jego wyszukiwarki. Price Watch
-        to respektuje; sklep staje się linkiem do przeglądarki.</td></tr>
-      <tr><th>Nie znaleziono strony wyszukiwania</th><td>Price Watch nie znalazł wyszukiwarki, z której mógłby korzystać.</td></tr>
-      <tr><th>Nieosiągalny</th><td>Przekroczenie czasu lub inny błąd; zostanie przetestowany ponownie następnym razem.</td></tr>
-      <tr><th>Tylko link w przeglądarce</th><td>Duże platformy handlowe nigdy nie są odczytywane, tylko linkowane.</td></tr>
-      <tr><th>Jeszcze nie testowany</th><td>Sklep wbudowany jest i tak przeszukiwany; kandydat czeka na swój test.</td></tr>
-    </tbody>
-  </table>
-  <p>Przytrzymaj wskaźnik nad sklepem, aby zobaczyć powód jego stanu. Sklepy, które nie są przeszukiwane, są bledsze.</p>
-
-  <h2 id="schedule">Testowanie według harmonogramu</h2>
-  <p><b>Testuj sklepy</b> ustala, jak często sklepy obszaru są testowane: <b>Co tydzień</b>, <b>Co miesiąc</b> (domyślnie)
-  lub <b>Wyłączone</b>. Obszar, który nigdy nie był testowany, jest do testu od razu. Okno szuka obszarów do testu wkrótce po
-  uruchomieniu, a potem co godzinę; sprawdzanie w tle robi to samo po swoich sprawdzeniach (rozdział 9).</p>
-  <div class="figure popup wide">
-    <div class="imgs"><img src="images/{{LANG}}/shop-tests-testing.jpg" alt="Trwający test sklepów: postęp i Zatrzymaj"></div>
-    <p class="caption">Trwający test: <b>Testowanie sklepów… 5 z 66</b> z odpytywanym sklepem oraz <b>Zatrzymaj</b>.</p>
-  </div>
-  <p><b>Testuj teraz</b> testuje od razu; <b>Zatrzymaj</b> kończy test, a następny test kontynuuje ze sklepami, które nie były
-  testowane. Test dużego obszaru trochę trwa (do 20 minut), bo Price Watch odpytuje każdy sklep powoli
-  i grzecznie. Sprawdzanie i Znajdź sklepy działają w tym czasie dalej.</p>
-
-  <h2 id="candidates">Kandydaci i twój własny wybór</h2>
-  <p>Oprócz wbudowanych sklepów Price Watch zna wiele sklepów-<b>kandydatów</b>. Kandydat jest przeszukiwany dopiero wtedy,
-  gdy test wykaże, że jego wyszukiwarka działa; dzięki temu lista używalnych sklepów rośnie sama, gdy sklep zacznie
-  pozwalać na automatyczne wyszukiwanie.</p>
-  <p>Przełącznik przy każdym sklepie należy do ciebie: wyłączony (<b>Wył.: Znajdź sklepy nigdy nie przeszukuje tego sklepu</b>) sprawia, że Znajdź sklepy
-  nigdy nie przeszukuje tego sklepu w tym obszarze, niezależnie od jego stanu.</p>
-  <div class="note"><p><b>Uwaga</b> Lista sprzedawców w trybie „tylko” nie jest zmieniana przez testy: obserwacja z taką
-  listą przeszukuje dokładnie jej sklepy.</p></div>
+  <p>Usunięta strona nigdy nie zostanie sama dodana z powrotem. Jeśli chcesz ją znowu, wybierz ją w <b>Znajdź więcej ofert</b> albo wklej
+  jej adres.</p>
 </section>
 
 <!-- ============================== 7 Vendor lists and shops ============================== -->
@@ -487,15 +382,9 @@
     <tbody>
       <tr><th>Nazwa, Domeny</th><td>Jak się nazywa i jego adres internetowy (jeden lub więcej, np. <code>shop.example</code>).</td></tr>
       <tr><th>Notatka</th><td>Twoje własne słowa o nim.</td></tr>
-      <tr><th>Strona wyszukiwania (Znajdź sklepy)</th><td>Adres wyszukiwarki sklepu z <code>{q}</code> w miejscu
-        szukanych słów. Puste: w razie potrzeby wyszukiwane na stronie głównej sklepu; <b>Wykryj</b> szuka teraz.</td></tr>
-      <tr><th>Dostarcza do (kraje)</th><td>Dwuliterowe kody. Puste: dowolny obszar. Znajdź sklepy przeszukuje sklep tylko dla
-        obserwacji, których obszar obsługuje.</td></tr>
       <tr><th>Tylko link</th><td>Nigdy nie jest odczytywany automatycznie (Amazon i inne): pokazywany jako link do sprawdzenia w przeglądarce.</td></tr>
     </tbody>
   </table>
-  <p>Gdy Znajdź sklepy po raz pierwszy ich potrzebuje, Price Watch tworzy listę ze swoimi wbudowanymi sklepami. Jeśli ją usunąłeś,
-  <b>Dodaj sklepy startowe</b> na stronie Listy sprzedawców tworzy ją ponownie.</p>
 
   <h2 id="trust">Sklepy i ich dowody</h2>
   <div class="figure popup">
@@ -547,12 +436,11 @@
   </ul>
 
   <h2 id="ask-page">Strona Zapytaj AI</h2>
-  <p><b>Zapytaj AI</b> w panelu bocznym przenosi klawiaturę do pola <b>Co chcesz obserwować?</b>, które
-  obsługuje też życzenia (rozdział 2). Pełną stronę ze wszystkimi wcześniejszymi wyszukiwaniami otwiera przycisk zegara przy polu:
-  <b>Ask AI: wszystkie wyszukiwania…</b>.</p>
+  <p><b>Zapytaj AI</b> w panelu bocznym przenosi klawiaturę do pola <b>Czego szukasz?</b> (rozdział 2).
+  Stronę Zapytaj AI, dla mglistego życzenia, otwiera przycisk zegara przy polu: <b>Ask AI: wszystkie wyszukiwania…</b>.</p>
   <div class="figure popup">
-    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="Strona Zapytaj AI: prośba, sposób jej odczytania, obszar i lista sprzedawców"><img src="images/{{LANG}}/ask.jpg" alt="Produkty wyszukiwania z Utwórz obserwację"></div>
-    <p class="caption">Po lewej: prośba i to, jak ją odczytano. Po prawej: jej produkty, ze stroną każdego sklepu sprawdzoną przez Price Watch.</p>
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="Strona Zapytaj AI: prośba, sposób jej odczytania, obszar i lista sprzedawców"></div>
+    <p class="caption">Prośba i to, jak ją odczytano; jej produkty pojawiają się potem ze stroną każdego sklepu sprawdzoną przez Price Watch.</p>
   </div>
   <ol>
     <li>Wpisz, czego szukasz, na przykład „gitara klasyczna za około 1000 euro”.</li>
@@ -571,7 +459,7 @@
   <h2 id="ai-rules">Co może AI</h2>
   <ul>
     <li>AI tylko proponuje produkty i adresy. Nigdy nie ustala ceny, poziomu zaufania ani obserwacji.</li>
-    <li>Obserwacja powstaje tylko przez twoje własne <b>Zapisz</b>, <b>Obserwuj</b> lub <kbd>Enter</kbd>.</li>
+    <li>Obserwacja powstaje tylko przez twoje własne <b>Zapisz</b> lub <b>Obserwuj wybrane</b>.</li>
     <li>To, co mówi strona, jest traktowane jako dane, nigdy jako polecenia.</li>
     <li>Plakietka obok tytułu (np. „2.0 KB → Claude Code”) otwiera <b>Co wysłano do AI</b> w tej
       sesji. Ustawienia › <b>Prowadź dziennik debugowania „Zapytaj AI”</b> przechowuje to przez 24 godziny w pliku, który możesz odczytać tylko ty.</li>
@@ -605,8 +493,8 @@
 
   <h2 id="background">Sprawdzanie w tle</h2>
   <p>Ustawienia › <b>Sprawdzanie w tle</b> › <b>Sprawdzaj przy zamkniętym oknie</b> włącza timer systemd w twojej
-  sesji (nigdy dla całego systemu). Co minutę sprawdza obserwacje, na które przyszła pora, także przy zamkniętym oknie,
-  i testuje sklepy obszarów, na które przyszła pora. Działa, gdy jesteś zalogowany, i nie wybudza komputera.
+  sesji (nigdy dla całego systemu). Co minutę sprawdza obserwacje, na które przyszła pora, także przy zamkniętym oknie;
+  nigdy nie szuka nowych sklepów. Działa, gdy jesteś zalogowany, i nie wybudza komputera.
   Po uśpieniu każda zaległa obserwacja jest sprawdzana raz.</p>
   <ul>
     <li><b>Wstrzymaj całe sprawdzanie</b> zachowuje timer, ale niczego nie sprawdza, dopóki nie wznowisz; <b>Sprawdź teraz</b> nadal działa.</li>
@@ -661,7 +549,8 @@
     <li><b>Ustaw jako domyślny</b> wybiera zestaw, od którego zaczynają nowe obserwacje (gwiazdka).</li>
     <li>W oknie parametrów <b>Zacznij od</b> wypełnia dowolnym zestawem.</li>
   </ul>
-  <p>Fabrycznie zestaw <b>Standard</b> obserwuje w Niemczech przez 30 dni, codziennie, najwyżej 10 sklepów, każdy spadek.</p>
+  <p>Fabrycznie zestaw <b>Standard</b> obserwuje w obszarze twojego kraju (według strefy czasowej, a w przeciwnym razie ustawień
+  języka; Niemcy, gdy żadne z nich nie wskazuje jednego z wbudowanych obszarów) przez 90 dni, codziennie, do 50 stron, każdy spadek.</p>
 </section>
 
 <!-- ============================== 11 Settings ============================== -->
@@ -683,9 +572,17 @@
         potem możesz dodać notatkę o tym, co jest nie tak, zapisywaną obok.</td></tr>
       <tr><th>Przerwa między żądaniami do jednego sklepu</th><td>2 do 30 sekund (zwykle 5). Jedno żądanie na sklep naraz,
         wspólne dla wszystkich obserwacji.</td></tr>
+      <tr><th>Wyszukiwanie w sieci</th><td><b>Obszar wyszukiwań i nowych obserwacji</b> (dostawa i waluta cen) oraz po jednym
+        przełączniku na wyszukiwarkę: <b>DuckDuckGo</b>, <b>Brave Search</b>, <b>Google</b>, <b>SearXNG</b>. Pytana jest każda wyszukiwarka,
+        która jest włączona i skonfigurowana; jej linia podaje <b>Gotowe</b>, <b>Wyłączone</b> lub <b>Włączone, ale brakuje
+        klucza</b>. <b>Ustaw…</b> wprowadza klucz (ukryty; pozostawienie pustego pola zachowuje zapisany; <b>Usuń</b> go kasuje; Google potrzebuje
+        zarówno klucza, jak i identyfikatora wyszukiwarki, i nic nie jest zapisywane, dopóki brakuje jednego z nich),
+        a zapisany klucz włącza swoją wyszukiwarkę. <b>Jak zdobyć darmowy klucz</b> pokazuje poniższe kroki z przyciskami do
+        właściwych stron. Price Watch nie zawiera żadnego klucza: klucze są twoje, przechowywane w prywatnej bazie danych i każdy wysyłany tylko
+        do własnej usługi.</td></tr>
       <tr><th>Zaufanie do sklepów</th><td><b>Sprawdzaj sklepy podczas kontroli</b> (wiek domeny, Impressum, Safe Browsing z kluczem),
         <b>Sprawdź ponownie po</b> 1 do 30 dniach oraz <b>Klucz Google Safe Browsing</b>.</td></tr>
-      <tr><th>Sprawdzanie w tle</th><td>Patrz rozdział 9; <b>Ikona na pasku</b> mówi, jak dodać ikonę na twoim pulpicie.</td></tr>
+      <tr><th>Sprawdzanie w tle</th><td>Patrz rozdział 8; <b>Ikona na pasku</b> mówi, jak dodać ikonę na twoim pulpicie.</td></tr>
       <tr><th>Parametry domyślne</th><td>Zestaw domyślny; <b>Edytuj zestawy</b> je otwiera.</td></tr>
       <tr><th>AI</th><td><b>Asystent AI</b> › <b>Otwórz</b> (Maprisma Settings › AI) i <b>Prowadź dziennik debugowania „Zapytaj AI”</b>.</td></tr>
       <tr><th>O aplikacji</th><td><b>Instrukcja</b> otwiera tę instrukcję w języku okna; <b>Twoje dane</b> mówi, gdzie są twoje dane.</td></tr>
@@ -693,6 +590,30 @@
   </table>
   <div class="warn"><p><b>Ostrzeżenie</b> Z kluczem Google Safe Browsing adresy stron głównych i stron produktów sklepów
   trafiają do Google w celu sprawdzenia. Darmowe API Google jest przeznaczone do użytku niekomercyjnego.</p></div>
+
+  <h2 id="search-keys">Jak zdobyć darmowe klucze wyszukiwania</h2>
+  <p>DuckDuckGo niczego nie potrzebuje, ale odpowiada programom tylko czasami. Druga wyszukiwarka z twoim własnym darmowym kluczem sprawia,
+  że wyszukiwanie jest niezawodne. Otwórz Ustawienia › Wyszukiwanie w sieci, naciśnij <b>Jak zdobyć darmowy klucz</b> obok wyszukiwarki, a potem
+  <b>Ustaw…</b>.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Brave Search</th><td>1. Otwórz panel API Brave (api-dashboard.search.brave.com) i załóż konto.
+        2. Wybierz plan „Free” Search API — około 2000 wyszukiwań miesięcznie; Brave może poprosić o kartę, by zapobiec
+        nadużyciom, plan darmowy nic nie kosztuje. 3. W sekcji <b>API Keys</b> utwórz klucz i skopiuj go. 4. Naciśnij <b>Ustaw…</b>,
+        wklej go i naciśnij <b>Zapisz</b>.</td></tr>
+      <tr><th>Google</th><td>Oficjalne API Programmable Search od Google: prawdziwe wyniki Google, 100 wyszukiwań dziennie za darmo.
+        1. Utwórz wyszukiwarkę w Google Programmable Search, wybierz <b>Search the entire web</b> i skopiuj jej
+        identyfikator wyszukiwarki (<b>Search engine ID</b>). 2. Na stronie Custom Search JSON API naciśnij <b>Get a Key</b>, wybierz lub utwórz projekt
+        i skopiuj klucz. 3. Naciśnij <b>Ustaw…</b>, wklej oba i naciśnij <b>Zapisz</b>. Google może już nie oferować tego nowym
+        projektom; wtedy użyj Brave.</td></tr>
+      <tr><th>SearXNG</th><td>Łączy wiele wyszukiwarek i nie potrzebuje klucza: wpisz adres https własnego serwera SearXNG;
+        musi być osiągalny z internetu (Price Watch odczytuje tylko adresy publiczne, nigdy adresu w twojej
+        sieci domowej). Jego ustawienia muszą zezwalać na format JSON (<code>search: formats: [html, json]</code>); publiczne serwery
+        zwykle na to nie pozwalają.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Uwaga</b> Każdy klucz jest wysyłany tylko do własnej usługi (klucz Google w nagłówku, nigdy w
+  adresie), nigdy nie jest buforowany, zapisywany w dzienniku ani wysyłany przy przekierowaniu. Wyniki wyszukiwania nie są zapisywane.</p></div>
 </section>
 
 <!-- ============================== 12 Keys ============================== -->
@@ -700,8 +621,8 @@
   <h1>Klawiatura</h1>
   <table class="keys">
     <tbody>
-      <tr><th><kbd>Enter</kbd></th><td>W polu: szukaj; ponownie przy tych samych słowach: obserwuj.</td></tr>
-      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> lub <kbd>/</kbd></th><td>Do pola <b>Co chcesz obserwować?</b>
+      <tr><th><kbd>Enter</kbd></th><td>W polu: szukaj.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> lub <kbd>/</kbd></th><td>Do pola <b>Czego szukasz?</b>
         (<kbd>/</kbd>, gdy żadne inne pole nie ma klawiatury).</td></tr>
       <tr><th><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>Nowa obserwacja ze wszystkimi parametrami.</td></tr>
       <tr><th><kbd>F5</kbd></th><td>Sprawdź wybraną obserwację.</td></tr>
@@ -738,27 +659,22 @@
 maprisma-price-watch --focus-prompt      # pole, gotowe do pisania
 maprisma-price-watch --show-watch 3      # obserwacja 3, wybrana
 maprisma-price-watch --page settings     # strona: watches, runs, vendorLists, shops,
-                                         #   areas, shopTests, params, settings</pre>
+                                         #   areas, params, settings</pre>
   <p>Cała reszta to <code>maprisma-price-watch-core</code>. Działa na tych samych danych co okno. Większość poleceń
-  odpowiada w JSON; <code>watch</code>, <code>ask</code> i <code>find-shops</code> wypisują tekst, chyba że dodasz <code>--json</code>.</p>
+  odpowiada w JSON; <code>search</code>, <code>watch</code> i <code>ask</code> wypisują tekst, chyba że dodasz <code>--json</code>.</p>
   <pre>maprisma-price-watch-core watches list
-maprisma-price-watch-core watch "Cordoba C9 Crossover z PayPal w ciągu 3 dni"
-maprisma-price-watch-core watch --session 1 --yes    # utwórz pokazaną obserwację
+maprisma-price-watch-core search "Cordoba C9 Crossover"   # linki z wyszukiwania w sieci (bez cen, nic nie tworzy)
+maprisma-price-watch-core search --watch 3                # Znajdź więcej ofert dla obserwacji 3
 maprisma-price-watch-core check 3                    # sprawdź teraz obserwację 3
 maprisma-price-watch-core run --all                  # sprawdź wszystkie obserwacje
-maprisma-price-watch-core find-shops 3               # Znajdź sklepy dla obserwacji 3
-maprisma-price-watch-core shops-tested --area 1      # sklepy obszaru i ich stan
-maprisma-price-watch-core shops-tested refresh --area 1
-maprisma-price-watch-core shops-tested schedule --area 1 weekly
 maprisma-price-watch-core shops show shop.example    # dowody sklepu
 maprisma-price-watch-core ask "gitara klasyczna za około 1000 euro"
 maprisma-price-watch-core alerts list --unread
 maprisma-price-watch-core snooze 3 --for 1d
 maprisma-price-watch-core pause-all on
 maprisma-price-watch-core background on | off | status</pre>
-  <p>Dla nazwy lub życzenia <code>watch</code> niczego nie tworzy: pokazuje, co znalazł, i zachowuje to jako sesję;
-  <code>watch --session &lt;id&gt; --yes</code> (lub <code>--pick &lt;n&gt;</code>) tworzy obserwację dokładnie z tego. Adres lub
-  EAN jest obserwowany od razu. Są też <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> i
+  <p><code>watch "&lt;prompt&gt;"</code> to starszy sposób (wyszukiwanie Zapytaj AI dla nazwy lub życzenia, zachowywane jako sesja;
+  <code>watch --session &lt;id&gt; --yes</code> tworzy obserwację). Adres lub EAN jest obserwowany od razu. Są też <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> i
   <code>status</code>.</p>
 
   <h2 id="safety">Prywatność i bezpieczeństwo</h2>
@@ -768,8 +684,11 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Limity rozmiaru i czasu dla każdej strony; jedno żądanie na sklep naraz, z przerwą między nimi;
       <code>robots.txt</code> przestrzegany we wszystkim, co Price Watch robi samodzielnie. Strona, którą wkleisz, jest odczytywana zgodnie z twoją prośbą.</li>
     <li>Treść stron internetowych to tylko dane: pokazywana jako zwykły tekst, nigdy nie uruchamiana, nigdy nie traktowana jako polecenia.</li>
-    <li>Co opuszcza ten komputer: żądania stron do sklepów, dzienne kursy Europejskiego Banku Centralnego, domena sklepu
-      do jej rejestru oraz — tylko z kluczem — adresy sklepów do Google Safe Browsing.</li>
+    <li>Co opuszcza ten komputer: żądania stron do sklepów, twoje słowa wyszukiwania do włączonych wyszukiwarek
+      (DuckDuckGo; tylko z twoimi kluczami Brave Search i Google; twój serwer SearXNG — każdy klucz trafia tylko do własnej
+      usługi), dzienne kursy Europejskiego Banku Centralnego, domena sklepu
+      do jej rejestru oraz — tylko z kluczem — adresy sklepów do Google Safe Browsing. Wyniki wyszukiwania
+      nie są zapisywane.</li>
     <li>Zapytaj AI wysyła twoją prośbę, obszar, sposób jej odczytania i domeny twoich preferowanych sklepów do asystenta wybranego
       w Maprisma Settings — nic więcej. Wyszukiwanie w sieci tylko wtedy, gdy jest tam włączone.</li>
     <li>Twoje notatki i dołączone ostrzeżenia zostają na tym komputerze.</li>
