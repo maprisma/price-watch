@@ -1,10 +1,35 @@
-# Review brief for Antigravity: simple first (branch `simple-first`), round 2
+# Review brief for Antigravity: simple first (branch `simple-first`), round 3
 
 Paste into Antigravity (plan mode), working directory `/mnt/Data/Projects/maprisma-price-watch-simple`:
 
 ---
 
-Round 2: the round 1 findings (3 High, 6 Medium, 3 Low) are fixed in commits 72b6cc7 (core),
+Round 3: the round 2 findings (5 Medium, 3 Low) are fixed in commits d6a6f39 (core), a2c4c78 (app)
+and 7d80392 (Uwe's decision below); check those first (`git diff 8ddbe57..simple-first`), then
+anything new.
+
+**Uwe's decision (2026-11-16, both apps): no reuse of previews.** After Watch selected / Add selected
+pages the first check reads the picked pages again; the cards' prices are only shown. The
+prefetched/previews plumbing of the offers search, `QuickResult.searched` and the app's `stale` flag
+are gone (Ask AI's own Ready-card pages keep their existing reuse in `createWatch` when not
+`everyPage`). The web search and the price reading have separate budgets (`OffersState.budget` /
+`read`): **Stop reading** ends only the reading. Findings that were only about the reuse are moot
+(round 1 M5.1/M5.3 validation, round 2 none).
+
+Round 2 → what was done:
+- M1 × on a prompt's area goes back to the set's area through the same path as any area change
+  (prices read again, a cross-currency target converted); the chips show the target in the draft
+  area's currency.
+- M2 a pasted page's or a bare EAN's watch is named after the product the first check reads; Find
+  more searches the EAN of an "EAN …" placeholder and never a URL.
+- M3 a vendor list in "only" mode: previews never read other shops (`not_in_list`, not pickable).
+- M4 the field's Ask AI menu (openSession) stops the search.
+- M5 CLI `search --watch <id>` needs no prompt.
+- L6 drops shown after Find more are marked notified; L7 cards still reading at the 90 s end say
+  "not read in time"; L8 dead vendor search fields, `Watch.shopsFound`, `addFoundPages` (now
+  `addPages`), vendor dialog leftovers, 102 unused texts per language, English manual leftovers.
+
+(Earlier) round 2: the round 1 findings (3 High, 6 Medium, 3 Low) are fixed in commits 72b6cc7 (core),
 494950a (app) and d63373e (English manual); check those fixes first (`git diff 4a7bab6..simple-first`),
 then anything new.
 
