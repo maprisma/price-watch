@@ -1,8 +1,28 @@
-# Review brief for Antigravity: simple first (branch `simple-first`)
+# Review brief for Antigravity: simple first (branch `simple-first`), round 2
 
 Paste into Antigravity (plan mode), working directory `/mnt/Data/Projects/maprisma-price-watch-simple`:
 
 ---
+
+Round 2: the round 1 findings (3 High, 6 Medium, 3 Low) are fixed in commits 72b6cc7 (core),
+494950a (app) and d63373e (English manual); check those fixes first (`git diff 4a7bab6..simple-first`),
+then anything new.
+
+Round 1 → what was done:
+- H1 every picked page goes in (createWatch everyPage takes all pages; unread ones are read by the check).
+- H2 one-time migration `_simpleFirst` (store.dart): starter list deleted or made the user's, vendor search
+  templates cleared and never an error, Standard set at 30/10 → 90/50.
+- H3 the search stops on window hide/close/paused/detached, on leaving the Watches page and on model dispose;
+  `busy` no longer includes the search (the close button may quit); budget timer always ended.
+- M4 Find more searches the watch's title + model + variant / EAN without reading the title as a prompt.
+- M5 previews reused only with the same area, condition, identity, delivery, payment, unknowns (createWatch
+  via `QuickResult.searched`, addSelected against the watch now); an area chip re-reads and converts the target.
+- M6 addSelected checks with `discovery: true` (no 'any drop' from new shops), busy said so.
+- M7 Watch.fromJson defaults 90/50, the watch dialog raises the limit (max 50), addSelected refuses > 50.
+- M8 one request per registrable domain; links shown before the exchange rates (rates no longer block).
+- M9 About › Your data names DuckDuckGo, Brave, Ask AI; no ⚙ on the results' chips; "Delivers to" field
+  gone; English manual rewritten (screenshots + PDF rebuilt). The 7 translated manuals are NOT updated yet.
+- L10 an aborted robots.txt no longer rewinds the pause; L11 EU area → wt-wt; L12 dead CLI/store/JSON/texts.
 
 Review (plan mode, do not change files) the branch `simple-first` of Maprisma Price Watch against
 `shopwatch-backport`: `git diff shopwatch-backport..simple-first`. The intended design is
