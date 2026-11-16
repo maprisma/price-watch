@@ -240,7 +240,9 @@ final class PriceModel extends ChangeNotifier {
         s.failed[u] = s.budget.cancelled ? 'cancelled' : 'timeout';
       }
       s.pending.clear();
-      // over by its clock before its timer fired: the timer ends too
+      // over by its clock before its timer fired: the timer ends too (cards still reading then
+      // say "not read in time", not "cancelled")
+      if (!s.budget.cancelled) s.timedOut = true;
       s.budget.cancel();
       notifyListeners();
       return;
@@ -265,7 +267,7 @@ final class PriceModel extends ChangeNotifier {
           final p = await services.offers.preview(s.result!, url, budget: s.budget, fx: s.fx);
           if (identical(offerSearch, s)) s.previews[url] = p;
         } on FetchError catch (e) {
-          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (s.budget.cancelled ? 'cancelled' : 'timeout') : 'error';
+          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (s.budget.cancelled && !s.timedOut ? 'cancelled' : 'timeout') : 'error';
         } on Object {
           if (identical(offerSearch, s)) s.failed[url] = 'error';
         } finally {
@@ -291,8 +293,15 @@ final class PriceModel extends ChangeNotifier {
   /// A parameter chip's × on the results: the draft goes back to the set's value; prices read
   /// with the old parameters are read again when the watch is made.
   void revertOfferChip(String field) {
-    final r = offerSearch?.result?.quick;
-    if (r == null) return;
+    final s = offerSearch;
+    final r = s?.result?.quick;
+    if (s == null || r == null) return;
+    if (field == 'area' && r.base['area'] is int && r.base['area'] != r.draft.areaId) {
+      // back to the set's area: like any other area, the prices are read again and the target
+      // converted
+      unawaited(_changeOfferArea(s, r.base['area'] as int, revert: true));
+      return;
+    }
     r.revertDraft(field);
     offerSearch!.stale = true;
     notifyListeners();
@@ -315,7 +324,7 @@ final class PriceModel extends ChangeNotifier {
 
   /// Another area on the results: the prices are read again for it; a target in the old
   /// currency is converted (no rate: no target, said so).
-  Future<void> _changeOfferArea(OffersState s, int areaId) async {
+  Future<void> _changeOfferArea(OffersState s, int areaId, {bool revert = false}) async {
     final r = s.result!.quick;
     final old = r.area;
     final next = store.area(areaId);
@@ -333,7 +342,11 @@ final class PriceModel extends ChangeNotifier {
       ..area = next
       ..areaNew = false
       ..searched = draft;
-    if (!r.made.contains('area')) r.made.add('area');
+    if (revert) {
+      r.made.remove('area');
+    } else if (!r.made.contains('area')) {
+      r.made.add('area');
+    }
     // read again: what was read was for the old destination
     s.budget.cancel();
     final again = OffersState(prompt: s.prompt, watchId: s.watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now))
@@ -363,6 +376,8 @@ final class PriceModel extends ChangeNotifier {
       if (r.watchId != null) {
         final report = await services.offers.addSelected(r, s.picked, previews: previews);
         id = r.watchId!;
+        // a drop this window shows now is no notification later
+        if (report.drop != null) store.markNotified([report.drop!.id]);
         if (report.status == 'busy') {
           // another check holds the lock: the pages are in, the next check reads them
           notice = 'busy';
@@ -900,6 +915,9 @@ final class OffersState {
 
   /// A chip changed after prices were read: they are read again when the watch is made.
   bool stale = false;
+
+  /// The 90 s ran out (its budget was then ended): cards still reading say "not read in time".
+  bool timedOut = false;
   String? error;
   FxRates? fx;
   final previews = <String, OfferPreview>{};

@@ -113,6 +113,8 @@ class PriceHomeState extends State<PriceHome> {
   }
 
   void openSession(int? id) => setState(() {
+    // the Ask AI page: a search under the field stops (as for any other page)
+    model.closeOffers();
     section = Section.ask;
     if (id == null) {
       _closeSession();

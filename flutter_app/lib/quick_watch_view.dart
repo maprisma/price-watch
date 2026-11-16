@@ -206,7 +206,7 @@ class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
 /// A watch's parameters as chips: the prompt's first (accent-tinted, × back to the set's value),
 /// then the others (a popover to change them), ⚙ the whole dialog.
 class ParamChips extends StatelessWidget {
-  const ParamChips({super.key, required this.model, required this.watch, required this.chips, required this.onRemove, required this.onSet, this.onSettings, this.areaName});
+  const ParamChips({super.key, required this.model, required this.watch, required this.chips, required this.onRemove, required this.onSet, this.onSettings, this.areaName, this.areaCurrency});
   final PriceModel model;
   final Watch watch;
   final List<QuickChip> chips;
@@ -218,9 +218,13 @@ class ParamChips extends StatelessWidget {
   /// The name of an area not stored yet (a prompt's new country).
   final String? areaName;
 
+  /// The currency of the area the draft's prices are in (an area not stored yet has none in the
+  /// model; null: the watch's area's).
+  final String? areaCurrency;
+
   String label(String f) {
     final w = watch;
-    final currency = model.area(w.areaId)?.currency ?? 'EUR';
+    final currency = areaCurrency ?? model.area(w.areaId)?.currency ?? 'EUR';
     return switch (f) {
       'area' => areaName ?? model.area(w.areaId)?.name ?? '?',
       'period' => w.periodTo != null ? trf('Until {0}', [day(w.periodTo!)]) : (w.periodDays == 1 ? tr('1 day') : trf('{0} days', [w.periodDays])),

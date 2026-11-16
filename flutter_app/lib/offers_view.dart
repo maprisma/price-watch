@@ -74,6 +74,7 @@ class OffersResults extends StatelessWidget {
             model: model,
             watch: chips.draft,
             areaName: chips.areaNew && chips.draft.areaId == 0 ? chips.area.name : null,
+            areaCurrency: chips.area.currency,
             chips: [
               for (final f in chips.made) (field: f, fromPrompt: true, removable: chips.differs(f)),
               for (final f in quickFields)
@@ -175,7 +176,11 @@ class OfferResultCard extends StatelessWidget {
         price = switch (o.status) {
           'no_price' => tr('No price on the page'),
           'mismatch' => tr('Shows another product?'),
-          'blocked' => o.error == 'robots_disallowed' ? tr('The shop asks not to be read automatically') : tr('Leads to another site'),
+          'blocked' => o.error == 'robots_disallowed'
+              ? tr('The shop asks not to be read automatically')
+              : o.error == 'not_in_list'
+              ? tr('Not in the watch’s vendor list (“only these shops”)')
+              : tr('Leads to another site'),
           'link_only' => tr('Open it in the browser'),
           _ => tr('Could not read the page'),
         };
@@ -203,7 +208,8 @@ class OfferResultCard extends StatelessWidget {
               child: Checkbox(
                 key: ValueKey('offer-pick-$url'),
                 value: picked || inThisWatch,
-                onChanged: inThisWatch || s.saving ? null : (_) => model.togglePick(url),
+                // a shop outside the watch's "only" list would never be checked: not pickable
+                onChanged: inThisWatch || s.saving || p?.offer.error == 'not_in_list' ? null : (_) => model.togglePick(url),
               ),
             ),
             Expanded(

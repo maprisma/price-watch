@@ -250,7 +250,7 @@
         any. These are the shops' claims, never checked at the checkout.</td></tr>
       <tr><th>Offers with unknown shipping, delivery or payment</th><td><b>Show them flagged</b> (counted, marked),
         <b>Leave them out</b> or <b>Count them as fine</b>.</td></tr>
-      <tr><th>Shops to check</th><td>At most this many product pages per check (1 to 50, normally 10).</td></tr>
+      <tr><th>Shops to check</th><td>At most this many product pages per check (1 to 50, normally 50). Pages you add raise it.</td></tr>
       <tr><th>Vendor list</th><td>A list of shops for this watch: with “only”, only its shops are checked; with
         “prefer”, its shops are checked and shown first (chapter 6).</td></tr>
     </tbody>
@@ -491,8 +491,8 @@
 
   <h2 id="background">Checks in the background</h2>
   <p>Settings › <b>Background checks</b> › <b>Check while the window is closed</b> switches on a systemd timer in your
-  session (never system-wide). Every minute it checks the watches that are due, also while the window is closed,
-  and tests the shops of areas that are due. It runs while you are logged in and does not wake the computer.
+  session (never system-wide). Every minute it checks the watches that are due, also while the window is closed;
+  it never searches for new shops. It runs while you are logged in and does not wake the computer.
   After sleep, each overdue watch is checked once.</p>
   <ul>
     <li><b>Pause all checks</b> keeps the timer but checks nothing until you resume; <b>Check now</b> still works.</li>
@@ -547,7 +547,8 @@
     <li><b>Make default</b> picks the set new watches start from (the star).</li>
     <li>In the parameter dialog, <b>Start from</b> fills in any set.</li>
   </ul>
-  <p>Out of the box, the set <b>Standard</b> watches in Germany for 30 days, daily, at most 10 shops, any drop.</p>
+  <p>Out of the box, the set <b>Standard</b> watches in the area of your country (from your time zone, else your
+  language settings; Germany when neither names one of the built-in areas) for 90 days, daily, up to 50 pages, any drop.</p>
 </section>
 
 <!-- ============================== 11 Settings ============================== -->

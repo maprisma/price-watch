@@ -153,7 +153,6 @@ class _VendorRow extends StatelessWidget {
         title: vendor.name,
         description: [
           vendor.domains.join(', '),
-          if (vendor.countries.isNotEmpty) vendor.countries.length > 8 ? trf('{0} countries', [vendor.countries.length]) : vendor.countries.join(', '),
           if (vendor.note.isNotEmpty) vendor.note,
         ].join(' · '),
         trailing: Row(
@@ -197,7 +196,6 @@ class _VendorDialogState extends State<_VendorDialog> {
   late final name = TextEditingController(text: widget.vendor?.name ?? '');
   late final domains = TextEditingController(text: widget.vendor?.domains.join(', ') ?? '');
   late final note = TextEditingController(text: widget.vendor?.note ?? '');
-  late final countries = TextEditingController(text: widget.vendor?.countries.join(', ') ?? '');
   late bool linkOnly = widget.vendor?.linkOnly ?? false;
   String? error;
 
@@ -206,7 +204,6 @@ class _VendorDialogState extends State<_VendorDialog> {
     name.dispose();
     domains.dispose();
     note.dispose();
-    countries.dispose();
     super.dispose();
   }
 
@@ -216,7 +213,6 @@ class _VendorDialogState extends State<_VendorDialog> {
       domains: domains.text.split(RegExp(r'[,\s]+')).where((d) => d.isNotEmpty).toList(),
       note: note.text,
       linkOnly: linkOnly,
-      countries: countries.text.split(RegExp(r'[,\s]+')).where((c) => c.isNotEmpty).toList(),
     );
     try {
       widget.model.saveVendor(widget.listId, v);
@@ -225,8 +221,6 @@ class _VendorDialogState extends State<_VendorDialog> {
       setState(() => error = switch (e.message) {
         'a vendor needs a name' => tr('The shop needs a name.'),
         'a vendor needs a domain' => tr('The shop needs its web address (thomann.de).'),
-        'countries must be ISO 3166 alpha-2 codes' => tr('Countries as two-letter codes: DE, AT, FR …'),
-        final m when m.startsWith('not a search address') => tr('The search page must be an https:// address of the shop with {q} where the search goes.'),
         _ => trf('Not a domain: {0}', [e.message.replaceFirst('not a domain: ', '')]),
       });
     }

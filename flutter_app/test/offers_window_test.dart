@@ -317,4 +317,37 @@ void main() {
       expect(find.descendant(of: find.byKey(const ValueKey('offers-chips')), matching: find.byKey(const ValueKey('chip-settings'))), findsNothing);
     });
   });
+
+  group('Antigravity round 2', () {
+    testWidgets('M1: × on a prompt\'s area: back to the set\'s area, prices read again, the target converted', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      final america = model.areas.firstWhere((x) => x.countries.length == 1 && x.countries.first == 'US');
+      w.pages[ddgAddress('Cordoba C9 Crossover', america)] = w.pages[ddgAddress('Cordoba C9 Crossover', defaultAreas.first)]!;
+      await search(tester, w, 'Cordoba C9 Crossover in America notify me below \$700');
+      final r = model.offerSearch!.result!.quick;
+      expect((r.area.currency, r.draft.dropRule.kind, r.draft.dropRule.value), ('USD', 'below', 70000));
+      expect(find.byKey(const ValueKey('chip-x-area')), findsOneWidget);
+      final before = w.transport.urls.where((u) => u == a).length;
+      await tapOn(tester, find.byKey(const ValueKey('chip-x-area')));
+      await done(tester, w);
+      final now = model.offerSearch!.result!.quick;
+      expect(now.area.currency, 'EUR');
+      expect(now.draft.areaId, model.defaultSet.areaId);
+      expect(now.draft.dropRule.value, isNot(70000), reason: r'$700 converted to euros');
+      expect(w.transport.urls.where((u) => u == a).length, before + 1, reason: 'read again for the set\'s area');
+    });
+
+    testWidgets('M4: the field\'s Ask AI menu stops the search too', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      await search(tester, w, 'Cordoba C9 Crossover');
+      final model = w.state(tester).model;
+      expect(model.offerSearch, isNotNull);
+      await tapOn(tester, find.byKey(const ValueKey('quick-history')));
+      await tapOn(tester, find.byKey(const ValueKey('quick-history-ask-page')));
+      expect(model.offerSearch, isNull);
+    });
+  });
 }
