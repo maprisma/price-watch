@@ -559,4 +559,25 @@ void main() {
       expect(lost.made, isNot(contains('drop')));
     });
   });
+
+  group('Antigravity round 6', () {
+    test('M1: an engine is saved only with every field valid (an empty secret keeps a saved key); M2: a SearXNG server must be public', () {
+      final w = World();
+      expect(saveEngineFields(w.store, 'google', {googleKeyMeta: '', googleCxMeta: 'abc123:xyz'}), 'missing:$googleKeyMeta');
+      expect(saveEngineFields(w.store, 'google', {googleKeyMeta: 'AIzaSyA-0123456789abcdefghij', googleCxMeta: ''}), 'missing:$googleCxMeta');
+      expect(saveEngineFields(w.store, 'google', {googleKeyMeta: 'AIzaSyA-0123456789abcdefghij', googleCxMeta: 'a b'}), 'invalid:$googleCxMeta');
+      expect(w.store.meta(googleKeyMeta) ?? '', '', reason: 'nothing written');
+      expect(EngineSettings.read(w.store).isOn('google'), isFalse);
+      expect(saveEngineFields(w.store, 'google', {googleKeyMeta: 'AIzaSyA-0123456789abcdefghij', googleCxMeta: 'abc123:xyz'}), isNull);
+      expect(EngineSettings.read(w.store).asked, contains('google'));
+      expect(saveEngineFields(w.store, 'google', {googleKeyMeta: '', googleCxMeta: 'def456:uvw'}), isNull, reason: 'the saved key stays');
+      expect(w.store.meta(googleKeyMeta), 'AIzaSyA-0123456789abcdefghij');
+      for (final u in ['https://192.168.1.5', 'https://127.0.0.1', 'https://[::1]', 'https://10.0.0.2/sx', 'https://searx', 'https://searx.lan', 'https://box.fritz.box', 'https://searx.home.arpa']) {
+        expect(saveEngineFields(w.store, 'searxng', {searxngMeta: u}), isNot(isNull), reason: u);
+      }
+      expect(saveEngineFields(w.store, 'searxng', {searxngMeta: 'https://192.168.1.5'}), 'not_public');
+      expect(w.store.meta(searxngMeta) ?? '', '');
+      expect(saveEngineFields(w.store, 'searxng', {searxngMeta: 'https://searx.example'}), isNull);
+    });
+  });
 }

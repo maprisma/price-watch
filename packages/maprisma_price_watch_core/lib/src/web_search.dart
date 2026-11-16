@@ -15,6 +15,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
@@ -98,8 +99,7 @@ bool validBraveKey(String k) => RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(k);
 bool validGoogleKey(String k) => RegExp(r'^[A-Za-z0-9_-]{20,80}$').hasMatch(k);
 bool validGoogleCx(String k) => RegExp(r'^[A-Za-z0-9:_-]{5,80}$').hasMatch(k);
 
-/// A SearXNG server's address: https, a public host name, no query, no user info, at most 200
-/// characters ('' = none). The fetcher still refuses private addresses when it is asked.
+/// A SearXNG server's address: https, no query, no user info, at most 200 characters ('' = none).
 bool validSearxngUrl(String u) {
   if (u.length > 200) return false;
   final x = Uri.tryParse(u);
@@ -110,6 +110,49 @@ bool validSearxngUrl(String u) {
   } on FetchError {
     return false;
   }
+}
+
+/// Whether [u]'s host can be on the internet: no private, loopback or link-local address, no
+/// single-label or home-network name (the fetcher reads only public addresses; one it would refuse
+/// at search time is refused when saved instead).
+bool publicServer(String u) {
+  final host = (Uri.tryParse(u)?.host ?? '').toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+  final ip = InternetAddress.tryParse(host);
+  if (ip != null) return isPublicAddress(ip);
+  if (!host.contains('.')) return false;
+  return !['.lan', '.home', '.corp', '.intranet', '.private', '.localdomain', '.home.arpa', '.fritz.box'].any(host.endsWith);
+}
+
+/// The fields of each engine in Settings › Web search (meta keys); the secret ones are hidden.
+const engineFields = {'brave': [braveKeyMeta], 'google': [googleKeyMeta, googleCxMeta], 'searxng': [searxngMeta]};
+const secretFields = {braveKeyMeta, googleKeyMeta};
+
+/// Saves [engine]'s fields from [values] (meta key → text): every field must end up valid — an
+/// empty secret field keeps the saved key when there is one — or nothing is written. A saved
+/// engine is switched on. Returns null, or why not: `missing:<field>`, `invalid:<field>`, `not_public`.
+String? saveEngineFields(PriceStore store, String engine, Map<String, String> values) {
+  final fields = engineFields[engine];
+  if (fields == null) throw ArgumentError(engine);
+  final out = <String, String>{};
+  for (final f in fields) {
+    var v = (values[f] ?? '').trim();
+    if (v.isEmpty && secretFields.contains(f)) v = store.meta(f) ?? '';
+    if (v.isEmpty) return 'missing:$f';
+    final ok = switch (f) {
+      braveKeyMeta => validBraveKey(v),
+      googleKeyMeta => validGoogleKey(v),
+      googleCxMeta => validGoogleCx(v),
+      _ => validSearxngUrl(v),
+    };
+    if (!ok) return 'invalid:$f';
+    if (f == searxngMeta && !publicServer(v)) return 'not_public';
+    out[f] = v;
+  }
+  for (final e in out.entries) {
+    store.setMeta(e.key, e.value);
+  }
+  setEngineOn(store, engine, true);
+  return null;
 }
 
 const maxWebResults = 12, maxTitleChars = 200, maxSnippetChars = 300, maxSearchPageChars = 2 * 1024 * 1024;
