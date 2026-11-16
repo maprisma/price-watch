@@ -457,7 +457,7 @@
   <h2 id="ai-rules">What the AI may do</h2>
   <ul>
     <li>The AI only proposes products and addresses. It never sets a price, a trust level or a watch.</li>
-    <li>A watch is made only by your own <b>Save</b>, <b>Watch</b> or <kbd>Enter</kbd>.</li>
+    <li>A watch is made only by your own <b>Save</b> or <b>Watch selected</b>.</li>
     <li>What a page says is treated as data, never as instructions.</li>
     <li>The pill next to the title (for example “2.0 KB → Claude Code”) opens <b>What was sent to the AI</b> in this
       session. Settings › <b>Keep a debug log of Ask AI</b> keeps it for 24 hours in a file only you can read.</li>
@@ -633,7 +633,7 @@ maprisma-price-watch --page settings     # a page: watches, runs, vendorLists, s
   answer in JSON; <code>search</code>, <code>watch</code> and <code>ask</code> print text unless you add <code>--json</code>.</p>
   <pre>maprisma-price-watch-core watches list
 maprisma-price-watch-core search "Cordoba C9 Crossover"   # the web search's links (no prices, nothing made)
-maprisma-price-watch-core search "" --watch 3             # Find more offers for watch 3
+maprisma-price-watch-core search --watch 3                # Find more offers for watch 3
 maprisma-price-watch-core check 3                    # check watch 3 now
 maprisma-price-watch-core run --all                  # check all watches
 maprisma-price-watch-core shops show shop.example    # a shop's evidence

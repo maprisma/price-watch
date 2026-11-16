@@ -23,7 +23,7 @@ This version keeps what all three agree on and lists the few points that need Uw
    Non-product pages (search and category pages, Wikipedia, classifieds lists, manufacturer pages
    without price) fold into "Other results". Cancel stops the reading; a firm time budget ends it.
 3. **The user picks**: each card has **Open** and **Select**. **Watch selected** creates the watch from
-   the chosen pages and saves the prices already read as its first check (no second fetch).
+   the chosen pages; its first check reads them (Uwe's decision: the cards' prices are only shown).
 4. **The watch page**: title, best comparable price and shop, change, sparkline, the offers (one row
    per page: shop, price, delivered price, delivery, stock, Open, Remove), **Find more offers** (the
    same search view, watched and removed pages marked), paste field. One summary line
@@ -83,7 +83,7 @@ This version keeps what all three agree on and lists the few points that need Uw
    not stored. Tests: success, empty, 202 blocked → Brave → browser fallback.
 2. Core: bounded parallel price preview per card with the right area/condition/shipping, accessory /
    B-stock / used hints, progress callback. Tests with fixture pages (product, gigbag, B-stock, category).
-3. Core: create a watch from selected previews (first check saved, no refetch); global default area
+3. Core: create a watch from the selected pages (its first check reads them); global default area
    from the locale. Tests incl. an upgraded 0.5 database.
 4. Popup: search view (cards, Select, Watch selected, Cancel), paste-URL path; Find more offers reuses it.
 5. Popup: simplified watch page + Options; header without the Shops button.

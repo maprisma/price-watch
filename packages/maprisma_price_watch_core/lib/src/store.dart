@@ -1359,8 +1359,6 @@ final class PriceStore {
     collectProvisionalAreas();
   });
 
-  /// Adds product pages Find shops confirmed to the watch (each once, up to its seller limit) and
-  /// notes how many it found by itself ([auto]); returns the pages added.
   /// Pages the user added by hand (a pasted address): they join the watch (its page limit raised
   /// to them, at most 50); a page the user removed earlier may come back.
   List<String> addPages(int watchId, List<String> urls) => transaction(() {
@@ -1485,8 +1483,6 @@ final class PriceStore {
     'UPDATE watches SET quick = ? WHERE id = ?',
     [quick == null ? '' : jsonEncode(quick), id],
   );
-
-  // --- shop searches (Find shops) --------------------------------------------------------
 
 
 

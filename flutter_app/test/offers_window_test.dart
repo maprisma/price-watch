@@ -380,4 +380,69 @@ void main() {
     expect(find.text('Price not read (open the page to see it)'), findsWidgets);
     model.closeOffers();
   });
+
+  group('Antigravity round 3', () {
+    testWidgets('M2: with an "only" list, a pasted page outside it is neither ticked nor pickable', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      final list = w.store.addVendorList('Only QB', mode: 'only');
+      w.store.addVendor(list.id, Vendor(name: 'QB', domains: ['qb.example']));
+      final set = w.store.defaultParamSet();
+      w.store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: 1, vendorListId: list.id));
+      model.reload();
+      await search(tester, w, a);
+      expect(model.offerSearch!.picked, isEmpty);
+      final box = tester.widget<Checkbox>(find.byKey(const ValueKey('offer-pick-$a')));
+      expect((box.value, box.onChanged), (false, null));
+      expect(find.textContaining('vendor list'), findsWidgets);
+      model.togglePick(a);
+      expect(model.offerSearch!.picked, isEmpty);
+    });
+
+    testWidgets('M4: a target moves with the default area; the condition chip reads the prices again; the set\'s own country is a normal chip', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      w.store.putRates('2026-11-13', {'USD': 1.08, 'JPY': 165.0});
+      final set = w.store.defaultParamSet();
+      w.store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: 1, dropRule: const DropRule.below(50000)));
+      model.reload();
+      final japan = model.areas.firstWhere((x) => x.currency == 'JPY');
+      model.setDefaultArea(japan.id);
+      expect(model.defaultSet.dropRule.value, 82500, reason: '€500.00 → ¥82,500, never ¥50,000');
+      model.setDefaultArea(1);
+      await search(tester, w, 'Cordoba C9 Crossover in Deutschland');
+      expect(find.byKey(const ValueKey('chip-x-area')), findsNothing, reason: 'the set\'s own country: a normal chip with its choices');
+      final before = w.transport.urls.where((u) => u == a).length;
+      model.setOfferChip('condition', 'used');
+      await done(tester, w);
+      expect(w.transport.urls.where((u) => u == a).length, before + 1, reason: 'another condition: read again');
+    });
+
+    testWidgets('M5: busy for the whole first check, also when the results close; deleting the watch closes its results', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      await search(tester, w, 'Cordoba C9 Crossover');
+      model.togglePick(a);
+      final gate = Completer<void>();
+      w.gated.gate = gate;
+      unawaited(model.watchPicked());
+      await tester.pump();
+      model.closeOffers();
+      expect(model.busy, isTrue, reason: 'the first check still runs');
+      w.gated.gate = null;
+      gate.complete();
+      await done(tester, w);
+      expect(model.busy, isFalse);
+      // Find more open beside a watch that is deleted
+      final id = w.store.watches().last.id;
+      await model.searchOffers('Cordoba C9 Crossover', watchId: id);
+      await done(tester, w);
+      expect(model.offerSearch, isNotNull);
+      model.removeWatch(id);
+      expect(model.offerSearch, isNull);
+    });
+  });
 }

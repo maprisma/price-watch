@@ -895,11 +895,19 @@ Uwe, 2026-11-16: "apply all also to price watch" — Shop Watch 0.6's concept
   refills. Defaults: 90 days, daily, any drop, 50 pages; a new database's standard set takes the
   area of the user's country (time zone, then locale; `userCountry`).
 - **CLI** `search "<prompt>" | search --watch <id> [--json]` prints the links (no prices, nothing made).
+- **Exchange rates**: fetched once per search (ECB, at most once a day; stored ones when that
+  fails), never per card. A below-target that moves to another currency (the prompt's country, an
+  area chip, the default area) is converted at the stored rates (`targetIn`); without a rate it
+  becomes "any drop" and the results say **No target price set**.
+- **Find more** searches the watch's EAN and words; a watch whose name is only a placeholder (a
+  pasted page's address, "EAN …") and has no EAN/model searches nothing (`no_words`, said so).
+- **Busy**: Watch selected / Add selected pages put `PriceModel.firstCheckId` into `checking` for
+  the whole first check, whatever happens to the results meanwhile.
 - **Upgrades** (`PriceStore._simpleFirst`, once): the starter list goes (or becomes an ordinary list when
   something uses it), vendor search templates are cleared, a Standard set still at 30 days / 10 pages
   gets 90 / 50.
   Gone: `find-shops`, `shops-tested`, `vendors search-url --detect`.
 - **Tests**: core `test/offer_search_test.dart` (parser, Brave, hints, the flow, nothing by
-  itself), Flutter `test/offers_window_test.dart` (cards, prices, hints, Watch selected without a
-  second fetch, Find more, DuckDuckGo refusing, keys, no watches, Settings › Web search),
+  itself), Flutter `test/offers_window_test.dart` (cards, prices, hints, Watch selected (the first
+  check reads the pages), Find more, Stop reading, an "only" vendor list, targets across currencies, DuckDuckGo refusing, keys, no watches, Settings › Web search),
   `test/manual_shots_test.dart` on the new flow.

@@ -694,5 +694,9 @@
   "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to DuckDuckGo and, with your key, to Brave Search; the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.": "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to DuckDuckGo and, with your key, to Brave Search; the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.",
   "A watch checks at most {0} pages.": "A watch checks at most {0} pages.",
   "Not in the watch’s vendor list (“only these shops”)": "Not in the watch’s vendor list (“only these shops”)",
-  "Stop reading": "Stop reading"
+  "Stop reading": "Stop reading",
+  "No target price set": "No target price set",
+  "The price you named could not be converted to {0} (no exchange rate yet).": "The price you named could not be converted to {0} (no exchange rate yet).",
+  "This watch has no product name yet": "This watch has no product name yet",
+  "Give it a name, a model or an EAN (⚙ on the watch), then search again.": "Give it a name, a model or an EAN (⚙ on the watch), then search again."
 }

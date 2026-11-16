@@ -1,7 +1,8 @@
 // Simple first (Shop Watch 0.6's concept): what the field's Enter (or a watch's Find more offers)
 // found — the web search's links as cards at once, each card's price as it is read, hints
 // (accessory, B-stock, used, refurbished), Open and a checkbox; nothing is ticked for the user.
-// Watch selected makes the watch from the picked pages (the prices read are its first check).
+// Watch selected makes the watch from the picked pages; its first check reads them (the cards'
+// prices are only shown).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -69,19 +70,26 @@ class OffersResults extends StatelessWidget {
           ],
         ),
         if (chips != null && s.watchId == null) ...[
-          ParamChips(
+          IgnorePointer(
+            // nothing changes while the watch is being made
+            ignoring: s.saving,
+            child: ParamChips(
             key: const ValueKey('offers-chips'),
             model: model,
             watch: chips.draft,
             areaName: chips.areaNew && chips.draft.areaId == 0 ? chips.area.name : null,
             areaCurrency: chips.area.currency,
             chips: [
-              for (final f in chips.made) (field: f, fromPrompt: true, removable: chips.differs(f)),
+              // the prompt's chip (×) only where it differs from the set; else a normal chip with
+              // its choices
+              for (final f in chips.made)
+                if (chips.differs(f)) (field: f, fromPrompt: true, removable: true),
               for (final f in quickFields)
-                if (!chips.made.contains(f) && f != 'condition') (field: f, fromPrompt: false, removable: false),
+                if (!(chips.made.contains(f) && chips.differs(f)) && f != 'condition') (field: f, fromPrompt: false, removable: false),
             ],
             onRemove: model.revertOfferChip,
             onSet: (field, value) => model.setOfferChip(field, value),
+          ),
           ),
           const SizedBox(height: AppSpace.sm),
         ],
@@ -108,6 +116,10 @@ class OffersResults extends StatelessWidget {
           NoteCard(key: const ValueKey('offers-ask'), level: NoteLevel.info, title: tr('Where do the goods go? The words name more than one country.'), text: tr('Name one country in the words and search again.')),
         if (r != null && r.status == 'invalid')
           NoteCard(key: const ValueKey('offers-invalid'), level: NoteLevel.warning, title: tr('This can’t be watched like this'), text: r.query.isNotEmpty && RegExp(r'^\d+$').hasMatch(r.query) ? tr('That number is no valid EAN/GTIN (its check digit is wrong).') : tr('That is not the address of a shop page.')),
+        if (chips != null && chips.message == 'no_rate_target')
+          NoteCard(key: const ValueKey('offers-no-rate'), level: NoteLevel.warning, title: tr('No target price set'), text: trf('The price you named could not be converted to {0} (no exchange rate yet).', [chips.area.currency])),
+        if (r != null && r.status == 'no_words')
+          NoteCard(key: const ValueKey('offers-no-words'), level: NoteLevel.info, title: tr('This watch has no product name yet'), text: tr('Give it a name, a model or an EAN (⚙ on the watch), then search again.')),
         if (r != null && r.status == 'empty')
           NoteCard(
             key: const ValueKey('offers-empty'),
@@ -204,7 +216,9 @@ class OfferResultCard extends StatelessWidget {
     } else {
       price = card.kind == 'product' ? tr('Price not read (open the page to see it)') : '';
     }
-    final picked = s.picked.contains(url);
+    final pickable = model.mayPick(url);
+    if (!pickable) price = tr('Not in the watch’s vendor list (“only these shops”)');
+    final picked = s.picked.contains(url) && pickable;
     return Material(
       key: ValueKey('offer-$url'),
       color: scheme.surfaceContainerLow,
@@ -221,7 +235,8 @@ class OfferResultCard extends StatelessWidget {
                 key: ValueKey('offer-pick-$url'),
                 value: picked || inThisWatch,
                 // a shop outside the watch's "only" list would never be checked: not pickable
-                onChanged: inThisWatch || s.saving || p?.offer.error == 'not_in_list' ? null : (_) => model.togglePick(url),
+                // a shop outside the watch's "only" list would never be checked: not pickable
+                onChanged: inThisWatch || s.saving || !pickable ? null : (_) => model.togglePick(url),
               ),
             ),
             Expanded(

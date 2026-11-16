@@ -3,7 +3,6 @@
 // shops (fake transport, fake AI helper, temp folders, no network). MAPRISMA_SHOTS=<dir> saves
 // the pictures, MAPRISMA_SHOT_LANG=<code> picks the window's language; without MAPRISMA_SHOTS it
 // only checks that every state the manual shows draws.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 

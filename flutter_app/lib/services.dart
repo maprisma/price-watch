@@ -200,16 +200,17 @@ final class PriceModel extends ChangeNotifier {
 
   /// The field's Enter (or Find more offers with [watchId]): the web search's links at once, then
   /// the prices card by card. Nothing is added before the user picks.
-  Future<void> searchOffers(String prompt, {int? watchId, String? country}) async {
+  Future<void> searchOffers(String prompt, {int? watchId}) async {
     if (prompt.trim().isEmpty) return;
     offerSearch?.end();
     final s = offerSearch = OffersState(prompt: prompt.trim(), watchId: watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now));
     notifyListeners();
     try {
-      final r = await services.offers.search(s.prompt, watchId: watchId, country: country, budget: s.budget);
+      final r = await services.offers.search(s.prompt, watchId: watchId, budget: s.budget);
       if (!identical(offerSearch, s)) return;
       s.result = r;
-      if (r.status == 'url') s.picked.add(r.cards.first.url);
+      // a pasted page is ticked (unless the watch's "only" list leaves it out)
+      if (r.status == 'url' && services.offers.mayPick(r, r.cards.first.url)) s.picked.add(r.cards.first.url);
       s.pending.addAll([for (final c in r.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
     } on Object catch (e) {
       if (!identical(offerSearch, s)) return;
@@ -225,9 +226,10 @@ final class PriceModel extends ChangeNotifier {
     // the links show first; the exchange rates (stored, at most once a day from the ECB) come
     // before the prices, and Esc/Close don't wait for them
     if (!identical(offerSearch, s) || s.pending.isEmpty) return _pumpOffers(s);
-    // the price reading has its own 90 s (Stop reading ends it; the search is over by now)
+    // the price reading has its own 90 s (Stop reading ends it; the search is over by now); the
+    // exchange rates are fetched once for the whole search (never per card)
     s.read = FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now);
-    s.fx = await Future.any([services.core.rates(), s.read.over.then((_) => null)]);
+    s.fx = await Future.any([services.core.rates(), s.read.over.then((_) => services.core.storedRates())]);
     _pumpOffers(s);
   }
 
@@ -271,7 +273,7 @@ final class PriceModel extends ChangeNotifier {
           final p = await services.offers.preview(s.result!, url, budget: s.read, fx: s.fx);
           if (identical(offerSearch, s)) s.previews[url] = p;
         } on FetchError catch (e) {
-          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (s.read.cancelled && !s.timedOut ? 'cancelled' : 'timeout') : 'error';
+          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (e.message == 'time' || s.timedOut ? 'timeout' : 'cancelled') : 'error';
         } on Object {
           if (identical(offerSearch, s)) s.failed[url] = 'error';
         } finally {
@@ -296,9 +298,15 @@ final class PriceModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether a card may be ticked: not with a watch's "only" vendor list that leaves its shop out.
+  bool mayPick(String url) {
+    final r = offerSearch?.result;
+    return r != null && services.offers.mayPick(r, url);
+  }
+
   void togglePick(String url) {
     final s = offerSearch;
-    if (s == null) return;
+    if (s == null || s.saving || !mayPick(url)) return;
     s.picked.contains(url) ? s.picked.remove(url) : s.picked.add(url);
     notifyListeners();
   }
@@ -308,67 +316,55 @@ final class PriceModel extends ChangeNotifier {
   void revertOfferChip(String field) {
     final s = offerSearch;
     final r = s?.result?.quick;
-    if (s == null || r == null) return;
-    if (field == 'area' && r.base['area'] is int && r.base['area'] != r.draft.areaId) {
-      // back to the set's area: like any other area, the prices are read again and the target
-      // converted
-      unawaited(_changeOfferArea(s, r.base['area'] as int, revert: true));
-      return;
-    }
+    if (s == null || r == null || s.saving) return;
+    final before = r.draft;
     r.revertDraft(field);
-    notifyListeners();
+    _afterChip(s, before);
   }
 
-  /// A parameter chip's popover on the results: the draft changes (prices read before are read
-  /// again when the watch is made).
+  /// A parameter chip's popover on the results: the draft changes.
   void setOfferChip(String field, Object? value) {
     final s = offerSearch;
     final r = s?.result?.quick;
-    if (s == null || r == null) return;
-    if (field == 'area' && value is int && value != r.draft.areaId) {
-      unawaited(_changeOfferArea(s, value));
-      return;
-    }
+    if (s == null || r == null || s.saving) return;
+    final before = r.draft;
     r.setDraft(field, value);
-    notifyListeners();
+    _afterChip(s, before);
   }
 
-  /// Another area on the results: the prices are read again for it; a target in the old
-  /// currency is converted (no rate: no target, said so).
-  Future<void> _changeOfferArea(OffersState s, int areaId, {bool revert = false}) async {
+  /// After a chip changed the draft: another area takes the target along in its currency (stored
+  /// rates; none: no target, said so); a chip that changes what a page shows (area, condition)
+  /// has the prices read again.
+  void _afterChip(OffersState s, Watch before) {
     final r = s.result!.quick;
-    final old = r.area;
-    final next = store.area(areaId);
-    if (next == null) return;
-    var draft = r.draft.copyWith(areaId: areaId);
-    if (draft.dropRule.kind == 'below' && old.currency != next.currency) {
-      final fx = await services.core.rates();
-      final v = fx?.convert(draft.dropRule.value!, old.currency, next.currency);
-      draft = draft.copyWith(dropRule: v == null ? const DropRule.any() : DropRule.below(v));
-      if (v == null) r.message = 'no_rate_target';
+    if (r.draft.areaId != before.areaId) {
+      final next = store.area(r.draft.areaId);
+      if (next != null) {
+        final moved = targetIn(r.draft.dropRule, r.area.currency, next.currency, services.core.storedRates());
+        if (r.draft.dropRule.kind == 'below' && moved.kind != 'below') r.message = 'no_rate_target';
+        r
+          ..draft = r.draft.copyWith(dropRule: moved)
+          ..area = next
+          ..areaNew = false;
+      }
     }
-    if (!identical(offerSearch, s)) return;
-    r
-      ..draft = draft
-      ..area = next
-      ..areaNew = false;
-    if (revert) {
-      r.made.remove('area');
-    } else if (!r.made.contains('area')) {
-      r.made.add('area');
+    if (r.draft.areaId == before.areaId && r.draft.condition == before.condition) {
+      notifyListeners();
+      return;
     }
-    // read again: what was read was for the old destination
+    // read again: what was read was for the old destination or condition (the exchange rates
+    // the search fetched stay)
     s.end();
     final again = OffersState(prompt: s.prompt, watchId: s.watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now))
       ..result = s.result
       ..searching = false
+      ..fx = s.fx
       ..picked.addAll(s.picked);
     again.budget.cancel();          // nothing is searched again: only the prices are read
     again.read = FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now);
     again.pending.addAll([for (final c in s.result!.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
     offerSearch = again;
     notifyListeners();
-    again.fx = await Future.any([services.core.rates(), again.read.over.then((_) => null)]);
     _pumpOffers(again);
   }
 
@@ -381,6 +377,9 @@ final class PriceModel extends ChangeNotifier {
     s.saving = true;
     s.end();
     s.pending.clear();
+    // busy while the first check runs, whatever happens to the results meanwhile (closed,
+    // hidden): tied to the check itself
+    checking.add(firstCheckId);
     notifyListeners();
     try {
       int id;
@@ -395,6 +394,8 @@ final class PriceModel extends ChangeNotifier {
         }
       } else {
         id = await services.offers.watchSelected(r, s.picked);
+        // no first check (another check held the lock): said so; the next check reads the pages
+        if (store.watch(id)?.lastCheckAt == null) notice = 'busy';
         lastCreated = (watchId: id, at: now);
         unawaited(refreshTimer());
       }
@@ -406,9 +407,13 @@ final class PriceModel extends ChangeNotifier {
       return null;
     } finally {
       s.saving = false;
+      checking.remove(firstCheckId);
       reload();
     }
   }
+
+  /// The [checking] entry of a first check after Watch selected / Add selected pages.
+  static const firstCheckId = -1;
 
   /// Closes the results (Esc, Back, the window closed or hidden): the search and its price
   /// reading stop.
@@ -543,8 +548,7 @@ final class PriceModel extends ChangeNotifier {
   bool get busy =>
       checking.isNotEmpty ||
       checkingAll ||
-      services.search?.job != null ||
-      (offerSearch?.saving ?? false);
+      services.search?.job != null;
 
   Watch? get selectedWatch =>
       watches.where((w) => w.id == selected).firstOrNull;
@@ -729,6 +733,8 @@ final class PriceModel extends ChangeNotifier {
   }
 
   void removeWatch(int id) {
+    // its Find more offers results go with it
+    if (offerSearch?.watchId == id) closeOffers();
     store.removeWatch(id);
     reload();
   }
@@ -906,7 +912,10 @@ final class PriceModel extends ChangeNotifier {
   void setDefaultArea(int areaId) {
     final s = store.defaultParamSet();
     if (s.id == 0 || s.areaId == areaId) return;
-    saveParamSet(ParamSet(id: s.id, name: s.name, isDefault: true, areaId: areaId, periodDays: s.periodDays, intervalMinutes: s.intervalMinutes, maxDeliveryDays: s.maxDeliveryDays, paymentMethods: s.paymentMethods, unknownHandling: s.unknownHandling, sellerLimit: s.sellerLimit, vendorListId: s.vendorListId, dropRule: s.dropRule, notify: s.notify, position: s.position));
+    // a below-target goes along in the new area's currency (stored rates; none: any drop)
+    final from = store.area(s.areaId)?.currency, to = store.area(areaId)?.currency;
+    final drop = from == null || to == null ? s.dropRule : targetIn(s.dropRule, from, to, services.core.storedRates());
+    saveParamSet(ParamSet(id: s.id, name: s.name, isDefault: true, areaId: areaId, periodDays: s.periodDays, intervalMinutes: s.intervalMinutes, maxDeliveryDays: s.maxDeliveryDays, paymentMethods: s.paymentMethods, unknownHandling: s.unknownHandling, sellerLimit: s.sellerLimit, vendorListId: s.vendorListId, dropRule: drop, notify: s.notify, position: s.position));
   }
 }
 

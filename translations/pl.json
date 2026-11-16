@@ -694,5 +694,9 @@
   "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to DuckDuckGo and, with your key, to Brave Search; the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.": "Obserwacje i ceny: ~/.local/state/maprisma-price-watch/watch.db; ustawienia: ~/.config/maprisma-price-watch. Co opuszcza ten komputer: żądania stron do sklepów; twoje słowa wyszukiwania do DuckDuckGo i, z twoim kluczem, do Brave Search; domeny sklepów do ich rejestrów; z kluczem Safe Browsing ich adresy do Google; a z Ask AI twoje zapytanie do asystenta AI wybranego w Maprisma Settings. Wyniki wyszukiwania nie są zapisywane.",
   "A watch checks at most {0} pages.": "Obserwacja sprawdza najwyżej {0} stron.",
   "Not in the watch’s vendor list (“only these shops”)": "Nie ma na liście sprzedawców obserwacji („tylko te sklepy”)",
-  "Stop reading": "Zatrzymaj odczyt"
+  "Stop reading": "Zatrzymaj odczyt",
+  "No target price set": "Nie ustawiono ceny docelowej",
+  "The price you named could not be converted to {0} (no exchange rate yet).": "Podanej ceny nie udało się przeliczyć na {0} (jeszcze brak kursu wymiany).",
+  "This watch has no product name yet": "Ta obserwacja nie ma jeszcze nazwy produktu",
+  "Give it a name, a model or an EAN (⚙ on the watch), then search again.": "Nadaj jej nazwę, model lub EAN (⚙ przy obserwacji), a potem wyszukaj ponownie."
 }
