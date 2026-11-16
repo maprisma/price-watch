@@ -645,6 +645,72 @@ final class PriceModel extends ChangeNotifier {
     }
   }
 
+  // --- Shop tests per area (as Shop Watch 0.3) ----------------------------------------------
+
+  /// Tests running in this window, per area: progress and its cancel. A test by another process
+  /// (the timer) shows through shopList()['refreshing'].
+  final shopTests = <int, ({int done, int total, String shop, ShopRefreshCancel cancel})>{};
+  bool _dueTestsRunning = false;
+
+  /// The area's shops with their state, schedule and dates (null: no such area).
+  Map<String, Object?>? shopList(int areaId) {
+    try {
+      return services.core.shopList(areaId);
+    } on StoreError {
+      return null;
+    }
+  }
+
+  void setShopSchedule(int areaId, String schedule) {
+    services.core.setShopSchedule(areaId, schedule);
+    notifyListeners();
+  }
+
+  void setShopUse(int areaId, String domain, bool on) {
+    services.core.setShopUse(areaId, domain, on ? 'auto' : 'off');
+    notifyListeners();
+  }
+
+  /// Test now: every shop of [areaId]; another test of it (here or by the timer): busy notice.
+  Future<Map<String, Object?>?> testShops(int areaId) async {
+    if (shopTests.containsKey(areaId)) return null;
+    final cancel = ShopRefreshCancel();
+    shopTests[areaId] = (done: 0, total: 0, shop: '', cancel: cancel);
+    notifyListeners();
+    try {
+      final r = await services.core.refreshShops(areaId, cancel: cancel, progress: (done, total, shop) {
+        if (!shopTests.containsKey(areaId)) return;
+        shopTests[areaId] = (done: done, total: total, shop: shop, cancel: cancel);
+        notifyListeners();
+      });
+      if (r['status'] == 'busy') notice = 'shops_busy';
+      return r;
+    } finally {
+      shopTests.remove(areaId);
+      notifyListeners();
+    }
+  }
+
+  void stopShopTest(int areaId) => shopTests[areaId]?.cancel.cancel();
+
+  /// The areas whose test is due by their schedule (never tested: due), one after another, each
+  /// shown like Test now. On start and hourly while the window runs; the timer does the same.
+  Future<void> testDueShops() async {
+    if (_dueTestsRunning) return;
+    _dueTestsRunning = true;
+    try {
+      for (final area in List.of(areas)) {
+        final list = shopList(area.id);
+        if (list == null || list['schedule'] == 'off' || list['refreshing'] == true || shopTests.containsKey(area.id)) continue;
+        final next = list['next_at'] as String?;
+        if (list['refreshed_at'] != null && (next == null || DateTime.parse(next).isAfter(DateTime.now()))) continue;
+        await testShops(area.id);
+      }
+    } finally {
+      _dueTestsRunning = false;
+    }
+  }
+
   int get unreadTotal => unread.values.fold(0, (a, b) => a + b);
 
   /// The drops of [watchId] (null: all) are read.

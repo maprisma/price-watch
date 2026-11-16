@@ -12,6 +12,7 @@ import 'params_page.dart';
 import 'runs_page.dart';
 import 'services.dart';
 import 'settings_page.dart';
+import 'shop_tests_page.dart';
 import 'theme.dart';
 import 'appearance.dart';
 import 'trust_widgets.dart';
@@ -20,7 +21,7 @@ import 'watch_dialog.dart';
 import 'watches_page.dart';
 
 /// The window's pages, in the sidebar's order.
-enum Section { ask, watches, runs, vendorLists, shops, areas, params, settings }
+enum Section { ask, watches, runs, vendorLists, shops, areas, shopTests, params, settings }
 
 /// Three parts like Maprisma Settings: a collapsible sidebar (actions, pages, the vendor lists),
 /// then the page: on Watches the watch cards and the selected watch's vendor cards side by side.
@@ -43,6 +44,9 @@ class PriceHomeState extends State<PriceHome> {
 
   /// The shop open on the Shops page (null: all shops).
   int? shopId;
+
+  /// The area shown on Shop tests (null: the first).
+  int? testAreaId;
 
   /// Ask AI: the session shown (null: the prompt), and the request being typed. Both stay while
   /// other pages are open.
@@ -126,10 +130,11 @@ class PriceHomeState extends State<PriceHome> {
     }
   });
 
-  void open(Section s, {int? list, int? shop}) => setState(() {
+  void open(Section s, {int? list, int? shop, int? area}) => setState(() {
     section = s;
     listId = list;
     shopId = shop;
+    testAreaId = area;
   });
 
   /// A notification's Open (`--show-watch <id>`): the Watches page with that watch selected.
@@ -187,10 +192,11 @@ class PriceHomeState extends State<PriceHome> {
     final notice = model.notice;
     if (notice != null) {
       model.notice = null;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Another check is running; try again in a moment.'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice == 'shops_busy' ? tr('The shops are being tested already') : tr('Another check is running; try again in a moment.'))));
     }
     if (listId != null && model.vendorList(listId) == null) listId = null;
     if (shopId != null && model.shopById[shopId] == null) shopId = null;
+    if (testAreaId != null && !model.areas.any((a) => a.id == testAreaId)) testAreaId = null;
     if (askSession != null && model.services.search?.job?.sessionId != askSession && model.store.searchSession(askSession!) == null) askSession = null;
     setState(() {});
   }
@@ -244,6 +250,7 @@ class PriceHomeState extends State<PriceHome> {
     Section.shops => ShopsPage(key: ValueKey('shops-$shopId'), model: model, shopId: shopId, onOpen: (id) => open(Section.shops, shop: id)),
     Section.runs => RunsPage(key: const ValueKey('runs-page'), model: model, onShowWatch: showWatch),
     Section.areas => AreasPage(key: const ValueKey('areas-page'), model: model),
+    Section.shopTests => ShopTestsPage(key: ValueKey('shop-tests-$testAreaId'), model: model, areaId: testAreaId),
     Section.params => ParamsPage(key: const ValueKey('params-page'), model: model),
     Section.settings => PriceSettingsPage(
       key: const ValueKey('settings-page'),
@@ -276,6 +283,7 @@ class PriceHomeState extends State<PriceHome> {
                 collapsed: collapsed,
                 section: section,
                 listId: listId,
+                testAreaId: testAreaId,
                 appearance: widget.settings['appearance'] as String? ?? 'desktop',
                 onCollapse: () => widget.onSetting('sidebar_collapsed', !collapsed),
                 onOpen: open,
@@ -349,6 +357,7 @@ class PriceSidebar extends StatelessWidget {
     required this.collapsed,
     required this.section,
     required this.listId,
+    this.testAreaId,
     required this.appearance,
     required this.onCollapse,
     required this.onOpen,
@@ -367,10 +376,19 @@ class PriceSidebar extends StatelessWidget {
   final int? listId;
   final String appearance;
   final VoidCallback onCollapse, onNewWatch, onNewList;
-  final void Function(Section s, {int? list, int? shop}) onOpen;
+  final void Function(Section s, {int? list, int? shop, int? area}) onOpen;
+  final int? testAreaId;
   final ValueChanged<String> onAppearance;
 
   static const width = 240.0, railWidth = 56.0, itemHeight = 32.0, gap = 4.0;
+
+  /// The sidebar's schedule option at a glance: how often the area's shops are tested.
+  static String? _scheduleBadge(String? schedule) => switch (schedule) {
+    'weekly' => tr('weekly'),
+    'monthly' => tr('monthly'),
+    'off' => tr('off'),
+    _ => null,
+  };
 
   static IconData icon(Section s, {bool on = false}) => switch (s) {
     Section.ask => on ? Icons.auto_awesome : Icons.auto_awesome_outlined,
@@ -379,6 +397,7 @@ class PriceSidebar extends StatelessWidget {
     Section.vendorLists => on ? Icons.storefront : Icons.storefront_outlined,
     Section.shops => on ? Icons.verified_user : Icons.verified_user_outlined,
     Section.areas => on ? Icons.public : Icons.public_outlined,
+    Section.shopTests => on ? Icons.fact_check : Icons.fact_check_outlined,
     Section.params => on ? Icons.tune : Icons.tune_outlined,
     Section.settings => on ? Icons.settings : Icons.settings_outlined,
   };
@@ -390,6 +409,7 @@ class PriceSidebar extends StatelessWidget {
     Section.vendorLists => tr('Vendor lists'),
     Section.shops => tr('Shops'),
     Section.areas => tr('Areas'),
+    Section.shopTests => tr('Shop tests'),
     Section.params => tr('Default parameters'),
     Section.settings => tr('Settings'),
   };
@@ -469,6 +489,26 @@ class PriceSidebar extends StatelessWidget {
                     alert: warned == 0 ? null : trf('{0} warned', [warned]),
                   ),
                   entry('nav-areas', icon(Section.areas, on: section == Section.areas), name(Section.areas), section == Section.areas, () => onOpen(Section.areas)),
+                  entry(
+                    'nav-shopTests',
+                    icon(Section.shopTests, on: section == Section.shopTests && testAreaId == null),
+                    name(Section.shopTests),
+                    section == Section.shopTests && testAreaId == null,
+                    () => onOpen(Section.shopTests),
+                    busy: model.shopTests.isEmpty ? null : const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                  ),
+                  if (!collapsed)
+                    for (final a in model.areas)
+                      entry(
+                        'nav-tests-${a.id}',
+                        section == Section.shopTests && testAreaId == a.id ? Icons.storefront : Icons.storefront_outlined,
+                        a.name,
+                        section == Section.shopTests && testAreaId == a.id,
+                        () => onOpen(Section.shopTests, area: a.id),
+                        indent: AppSpace.md,
+                        badge: _scheduleBadge(model.shopList(a.id)?['schedule'] as String?),
+                        busy: model.shopTests.containsKey(a.id) ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+                      ),
                   entry('nav-params', icon(Section.params, on: section == Section.params), name(Section.params), section == Section.params, () => onOpen(Section.params)),
                 ],
               ),

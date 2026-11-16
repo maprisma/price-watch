@@ -405,7 +405,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('area-save')));
     await settle(tester);
     expect(w.store.areas().last.countries, ['CH', 'LI']);
-    expect(find.text('Switzerland'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('areas-page')), matching: find.text('Switzerland')), findsOneWidget);
+    expect(find.byKey(ValueKey('nav-tests-${w.store.areas().last.id}')), findsOneWidget, reason: 'its shop tests in the sidebar');
   });
 
   testWidgets('appearance: the sun/moon button switches, a long press follows the desktop again', (tester) async {
