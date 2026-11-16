@@ -504,7 +504,7 @@ const catalogs = <String, Map<String, String>>{
     "Security warning": "Sicherheitswarnung",
     "Select it only if you want it back": "Wähle sie nur, wenn du sie zurückhaben willst",
     "Select the pages that show your product.": "Wähle die Seiten aus, die dein Produkt zeigen.",
-    "Select this page: it is the product": "Diese Seite auswählen: Sie ist das Produkt",
+    "Select this page: it is the product": "Diese Seite auswählen: Das ist das Produkt",
     "Seller on {0}": "Verkäufer auf {0}",
     "Set target ≤ {0}": "Zielpreis ≤ {0} setzen",
     "Settings": "Einstellungen",

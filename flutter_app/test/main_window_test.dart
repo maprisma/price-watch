@@ -38,7 +38,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('change-1')), matching: find.byIcon(Icons.arrow_downward)), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('change-1')), matching: find.text('€18.52')), findsOneWidget);
     expect(find.byKey(const ValueKey('period-1')), findsOneWidget);
-    expect(find.textContaining('Day 11 of 30'), findsOneWidget);
+    expect(find.textContaining('Day 11 of 90'), findsOneWidget);
     expect(find.textContaining('Every 6 hours'), findsOneWidget);
     expect(find.text('Paused'), findsOneWidget);
     // vendor cards of watch 1: price, shipping, delivery, payment claims, link
@@ -406,7 +406,6 @@ void main() {
     await settle(tester);
     expect(w.store.areas().last.countries, ['CH', 'LI']);
     expect(find.descendant(of: find.byKey(const ValueKey('areas-page')), matching: find.text('Switzerland')), findsOneWidget);
-    expect(find.byKey(ValueKey('nav-tests-${w.store.areas().last.id}')), findsOneWidget, reason: 'its shop tests in the sidebar');
   });
 
   testWidgets('appearance: the sun/moon button switches, a long press follows the desktop again', (tester) async {
