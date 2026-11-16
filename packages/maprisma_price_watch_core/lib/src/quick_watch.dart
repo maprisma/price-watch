@@ -351,12 +351,11 @@ final class QuickWatch {
     _changed();
   }
 
-  /// Reads [prompt] and does what it asks (see the library's comment). An address or an EAN is
-  /// made into a watch here (unless [create] is false); everything else waits for [createWatch].
-  ///
-  /// [country]: the destination the user picked when the prompt named several.
-  Future<QuickResult> run(String prompt, {bool create = true, String? country}) async {
-    if (_job != null) throw StateError('busy');
+  /// The prompt read as a draft watch (the default parameter set, the prompt's words, its area):
+  /// what Quick watch and the offers search (offer_search.dart) start from. Nothing is searched.
+  Future<QuickResult> draftFor(String prompt, {String? country}) async => (await _draft(prompt, country: country)).$1;
+
+  Future<(QuickResult, QuickInput, Area, QuickParams, bool)> _draft(String prompt, {String? country}) async {
     var input = read(prompt);
     final set = store.defaultParamSet();
     final code = country ?? input.params.country;
@@ -364,7 +363,6 @@ final class QuickWatch {
     // amounts without a currency are the destination's: read again in it when it differs
     final parsedIn = store.area(set.areaId)?.currency ?? 'EUR';
     if (area.currency != parsedIn) input = classifyPrompt(prompt, now: _clock(), currency: area.currency);
-    final job = _job = QuickJob(input);
     var params = input.params;
     final fx = params.dropRule?.kind == 'below' && params.targetCurrency != area.currency || params.underMinor != null && params.underCurrency != area.currency ? await core.rates() : null;
     int? inArea(int? minor, String? currency) {
@@ -398,6 +396,17 @@ final class QuickWatch {
       ..searchCondition = draft.condition
       ..suggestedTarget = input.kind == QuickKind.wish ? inArea(input.params.underMinor, input.params.underCurrency) : null;
     if (targetLost) r.message = 'no_rate_target';
+    return (r, input, area, params, targetLost);
+  }
+
+  /// Reads [prompt] and does what it asks (see the library's comment). An address or an EAN is
+  /// made into a watch here (unless [create] is false); everything else waits for [createWatch].
+  ///
+  /// [country]: the destination the user picked when the prompt named several.
+  Future<QuickResult> run(String prompt, {bool create = true, String? country}) async {
+    if (_job != null) throw StateError('busy');
+    final (r, input, area, params, targetLost) = await _draft(prompt, country: country);
+    final job = _job = QuickJob(input);
     _changed();
     try {
       if (country == null && input.params.countryChoices.isNotEmpty) {
@@ -412,7 +421,7 @@ final class QuickWatch {
           await _url(r, job, create: create);
         case QuickKind.gtin:
           r.aiReason = 'not_needed';
-          final c = QuickCandidate(title: input.rest.isEmpty ? trf('EAN {0}', [input.gtin]) : input.rest, gtin: input.gtin, condition: draft.condition);
+          final c = QuickCandidate(title: input.rest.isEmpty ? trf('EAN {0}', [input.gtin]) : input.rest, gtin: input.gtin, condition: r.draft.condition);
           r.candidates.add(c);
           r.view = 'created';
           if (create) {
@@ -741,7 +750,9 @@ final class QuickWatch {
   /// limit; [include]: possible ones the user took), the area made when it is new. The pages'
   /// offers are copied in as the watch's first check (no second fetch). [targetMinor]: the
   /// wish's "Set target ≤ N". Returns the watch's id.
-  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false}) async {
+  /// [everyPage]: the pages the user picked from the offers search: all of them go in (no
+  /// identity filter, not one per shop), and nothing is searched afterwards.
+  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false, bool everyPage = false}) async {
     if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
     // The final destination first: the draft's area (a chip may have changed it), or the new
     // single-country area the prompt named. The pages read during the search are reused only
@@ -780,9 +791,10 @@ final class QuickWatch {
     // every confirmed page again against the watch's final identity (its GTIN, model, variant):
     // one that doesn't fit is left out; the user's Include goes in, but is read by the check
     final included = {for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p.url};
-    for (final p in [for (final p in c.confirmed) if (offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
+    for (final p in [for (final p in c.confirmed) if (everyPage || offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
       if (pages.length >= w.sellerLimit) break;
-      if (pages.any((x) => x.url == p.url) || !shops.add(p.shopKeyOf)) continue;
+      if (pages.any((x) => x.url == p.url)) continue;
+      if (!shops.add(p.shopKeyOf) && !everyPage) continue;
       pages.add(p);
     }
     w = w.copyWith(seedUrls: [for (final p in pages) p.url]);
@@ -821,7 +833,7 @@ final class QuickWatch {
     }
     // an address or an EAN: more shops in the background (the page's identity), the name filled in
     final kind = r.input.kind;
-    if (kind == QuickKind.url || kind == QuickKind.gtin || pages.isEmpty && kind == QuickKind.wish) {
+    if (!everyPage && (kind == QuickKind.url || kind == QuickKind.gtin || pages.isEmpty && kind == QuickKind.wish)) {
       background[saved.id] = _findMore(saved.id);
     }
     _changed();

@@ -271,8 +271,19 @@ final class Fetcher {
     bool useCache = true,
     bool Function(Uri uri)? allow,
     FetchBudget? budget,
+    Map<String, String> extraHeaders = const {},
   }) async {
     var uri = checkUrl(url);
+    // only a search API's key and what to accept; the key goes to Brave's API and nowhere else
+    for (final e in extraHeaders.entries) {
+      final k = e.key.toLowerCase();
+      if (!(k == 'accept' || k == 'x-subscription-token') || e.value.isEmpty || e.value.length > 200 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(e.value)) {
+        throw FetchError('bad_header', k);
+      }
+      if (k == 'x-subscription-token' && uri.host.toLowerCase() != 'api.search.brave.com') throw FetchError('bad_header', 'the search key goes only to Brave');
+    }
+    // an API's answer (sent with a key) is never kept
+    if (extraHeaders.isNotEmpty) useCache = false;
     if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
     final original = uri.toString();
     if (automated && !await _robotsAllow(uri, budget)) throw FetchError('robots_disallowed', uri.host);
@@ -284,14 +295,16 @@ final class Fetcher {
         'accept-language': 'en;q=0.8, *;q=0.5',
         if (hop == 0 && cached?.etag != null) 'if-none-match': cached!.etag!,
         if (hop == 0 && cached?.lastModified != null) 'if-modified-since': cached!.lastModified!,
+        for (final e in extraHeaders.entries) e.key.toLowerCase(): e.value,
       };
-      final response = await _get(uri, headers, maxBytes, budget: budget);
+      final response = await _get(uri, headers, maxBytes, budget: budget, short: !automated && uri.path == '/robots.txt');
       final status = response.status;
       if (status >= 300 && status < 400 && status != 304) {
         final location = response.headers['location'];
         if (location == null || location.isEmpty) throw FetchError('http_status', 'redirect without a location', status);
         final next = uri.resolve(location);
         if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
+        if (extraHeaders.isNotEmpty) throw FetchError('redirect_refused', '$next');
         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
         uri = checkUrl('$next');
         if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
@@ -333,7 +346,7 @@ final class Fetcher {
   /// One request through the host's queue: resolved, checked, and spaced [gap] from the last.
   /// With a [budget]: no request starts after it is over, waiting (the queue, the pause) ends
   /// with it, and a running request is ended (`aborted`).
-  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body, FetchBudget? budget}) {
+  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body, FetchBudget? budget, bool short = false}) {
     final host = uri.host.toLowerCase();
     final before = _hostQueue[host] ?? Future.value();
     final done = Completer<void>();
@@ -400,7 +413,9 @@ final class Fetcher {
         }
         throw lastFailure ?? FetchError('network', host);
       } finally {
-        _hostDone[host] = _clock();
+        // robots.txt and the page right after it: one second apart, not the whole pause
+        final now = _clock();
+        _hostDone[host] = short && gap > const Duration(seconds: 1) ? now.subtract(gap - const Duration(seconds: 1)) : now;
         if (identical(_hostQueue[host], done.future)) _hostQueue.remove(host);
         done.complete();
       }

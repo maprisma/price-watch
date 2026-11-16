@@ -1,0 +1,257 @@
+// Simple first (Shop Watch 0.6's concept): the web search's links at once, a price per card with
+// the search's area and parameters, the watch from the pages the user picked, nothing in the
+// background. Mirrors Shop Watch's tests/test_offer_search.py and tests/test_web_search.py.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:test/test.dart';
+
+import 'support/fake_http.dart';
+
+String product(String name, {String price = '799.00', String gtin = ''}) =>
+    '<html><head><script type="application/ld+json">${jsonEncode({
+      '@context': 'https://schema.org', '@type': 'Product', 'name': name, if (gtin.isNotEmpty) 'gtin13': gtin,
+      'offers': {
+        '@type': 'Offer', 'price': price, 'priceCurrency': 'EUR', 'availability': 'https://schema.org/InStock',
+        'shippingDetails': {'@type': 'OfferShippingDetails', 'shippingRate': {'@type': 'MonetaryAmount', 'value': '0.00', 'currency': 'EUR'},
+          'shippingDestination': [{'@type': 'DefinedRegion', 'addressCountry': 'DE'}]},
+      },
+    })}</script></head><body></body></html>';
+
+const ddgPage = '''
+<div class="result results_links result--ad"><a class="result__a" href="https://ads.example.org/x">Ad</a><span>shop.de/<wbr>x</span></div>
+<div class="result results_links"><h2><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.thomann.example%2Fde%2Fcordoba_c9.htm&amp;rut=1">Cordoba <b>C9</b> Cedar - Thomann</a></h2>
+  <a class="result__snippet" href="x">Solid <b>cedar</b> top &amp; more</a></div>
+<div class="result"><a class="result__a" href="https://de.wikipedia.org/wiki/Cordoba">Cordoba - Wikipedia</a></div>
+<div class="result"><a class="result__a" href="https://www.shop.example/de/cordoba-c9-gigbag.htm">Cordoba C9 Gigbag</a></div>
+<div class="result"><a class="result__a" href="https://www.korn.example/search?q=cordoba">Search results</a></div>
+<div class="result"><a class="result__a" href="http://plain.example/x">not https</a></div>
+<div class="result"><a class="result__a" href="https://p.example/p?id=1&amp;region=de&amp;currency=EUR">Cordoba C9 at P</a></div>
+''';
+
+const ddg = 'https://html.duckduckgo.com/html/?q=Cordoba+C9&kl=de-de';
+
+final class World {
+  World({bool ddgAnswers = true, Map<String, Object> more = const {}}) {
+    store = PriceStore.memory();
+    transport = FakeTransport({
+      ecbDailyUrl: Canned(200, body: fixture('ecb.xml')),
+      if (ddgAnswers) ddg: Canned(200, body: ddgPage) else ddg: Canned(202, body: 'anomaly'),
+      'https://www.thomann.example/de/cordoba_c9.htm': Canned(200, body: product('Cordoba C9 Cedar')),
+      'https://www.shop.example/de/cordoba-c9-gigbag.htm': Canned(200, body: product('Cordoba C9 Gigbag', price: '49.00')),
+      'https://www.other.example/p/1': Canned(200, body: product('C9 Cedar by Cordoba', price: '749.00')),
+      ...more,
+    });
+    final fetcher = Fetcher(transport: transport, resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero, clock: () => now);
+    core = PriceWatchCore(store: store, fetcher: fetcher, clock: () => now);
+    quick = QuickWatch(store: store, core: core, clock: () => now);
+    offers = OfferSearch(quick: quick, core: core, store: store);
+  }
+  final now = DateTime.utc(2026, 11, 16, 12);
+  late final PriceStore store;
+  late final FakeTransport transport;
+  late final PriceWatchCore core;
+  late final QuickWatch quick;
+  late final OfferSearch offers;
+  List<String> get fetched => transport.urls;
+}
+
+void main() {
+  group('the web search page is data', () {
+    test('ads skipped, wrapped links unwrapped, entities decoded once, only public https', () {
+      final r = parseDdg(ddgPage);
+      expect([for (final x in r) x.url], [
+        'https://www.thomann.example/de/cordoba_c9.htm',
+        'https://de.wikipedia.org/wiki/Cordoba',
+        'https://www.shop.example/de/cordoba-c9-gigbag.htm',
+        'https://www.korn.example/search?q=cordoba',
+        'https://p.example/p?id=1&region=de&currency=EUR',
+      ]);
+      expect(r.first.title, 'Cordoba C9 Cedar - Thomann');
+      expect(r.first.snippet, 'Solid cedar top & more');
+      expect(r.first.domain, 'thomann.example');
+    });
+    test('bounded and robust', () {
+      final many = [for (var i = 0; i < 40; i++) '<div class="result"><a class="result__a" href="https://s$i.example/p">P$i</a><a class="result__snippet">${'x' * 5000}</a></div>'].join();
+      final r = parseDdg(many);
+      expect(r.length, maxWebResults);
+      expect(r.every((x) => x.snippet.length <= maxSnippetChars), isTrue);
+      expect(parseDdg(null), isEmpty);
+      expect(parseDdg('<div class="result"><a class="result__a" href="'), isEmpty);
+    });
+    test('Brave answers', () {
+      final reply = jsonEncode({'web': {'results': [
+        {'title': 'Cordoba <strong>C9</strong> &amp; case', 'url': 'https://www.thomann.example/de/c9.htm', 'description': 'Solid <strong>cedar</strong> top'},
+        {'title': 'bad', 'url': 'http://plain.example/'},
+        {'url': 'https://www.thomann.example/de/c9.htm'},
+        'junk',
+      ]}});
+      final r = parseBrave(reply);
+      expect(r.length, 1);
+      expect((r.first.title, r.first.snippet), ('Cordoba C9 & case', 'Solid cedar top'));
+      expect(parseBrave('not json'), isEmpty);
+      expect(parseBrave('{"web": 5}'), isEmpty);
+    });
+    test('regions and addresses', () {
+      expect(ddgRegion(Area(name: 'AT', countries: const ['AT'], currency: 'EUR')), 'at-de');
+      expect(ddgRegion(Area(name: 'EU', countries: euCountries, currency: 'EUR')), 'de-de');
+      expect(ddgRegion(Area(name: 'X', countries: const ['ZZ'], currency: 'EUR')), 'wt-wt');
+      expect(braveAddress('Cordoba C9', Area(name: 'UK', countries: const ['UK'], currency: 'GBP')), 'https://api.search.brave.com/res/v1/web/search?q=Cordoba+C9&count=12&country=GB');
+    });
+  });
+
+  group('hints, match, kinds', () {
+    test('whole words', () {
+      expect(offerHints('Cordoba C9', ['Cordoba C9 Gigbag']), ['accessory']);
+      expect(offerHints('Cordoba C9 gigbag', ['Cordoba C9 Gigbag']), isEmpty);
+      expect(offerHints('Cordoba C9', ['Cordoba C9 Parlor B-Stock']), ['b_stock']);
+      expect(offerHints('Cordoba C9', ['Cordoba C9 B Stock.']), ['b_stock']);
+      expect(offerHints('Cordoba C9', ['Cordoba C9', '/de/cordoba-c9-b-stock.htm']), ['b_stock']);
+      expect(offerHints('Cordoba C9', ['Cordoba C9', '/de/cordoba_c9_gigbag.htm']), ['accessory']);
+      expect(offerHints('Fender Strat', ['Fender Strat gebraucht']), ['used']);
+      expect(offerHints('iPhone 15', ['iPhone 15 Refurbished']), ['refurbished']);
+      expect(offerHints('Cordoba C9', ['Cordoba C9 Cedar', '/de/cordoba_c9_cedar.htm']), isEmpty);
+      expect(matchScore('Cordoba C9', 'C9 Cordoba Cedar'), 1.0);
+      expect(matchScore('Cordoba C9', 'Cordoba C90'), 0.5);
+      expect(matchScore('Cordoba C9', 'Yamaha CG182C'), 0.0);
+      expect(resultKind('https://www.thomann.example/de/cordoba_c9.htm'), 'product');
+      expect(resultKind('https://de.wikipedia.org/wiki/Cordoba'), 'other');
+      expect(resultKind('https://www.korn.example/search?q=cordoba'), 'other');
+      expect(resultKind('https://www.korn.example/'), 'other');
+    });
+    test('the user is where the time zone is', () {
+      final d = Directory.systemTemp.createTempSync('pw-tz-');
+      addTearDown(() => d.deleteSync(recursive: true));
+      Directory('${d.path}/zoneinfo/Europe').createSync(recursive: true);
+      File('${d.path}/zoneinfo/Europe/Berlin').writeAsStringSync('');
+      Link('${d.path}/localtime').createSync('${d.path}/zoneinfo/Europe/Berlin');
+      File('${d.path}/zone.tab').writeAsStringSync('# comment\nDE\t+5230+01322\tEurope/Berlin\tmost of Germany\n');
+      expect(timezoneCountry(localtime: '${d.path}/localtime', zoneTab: '${d.path}/zone.tab'), 'DE');
+      expect(timezoneCountry(localtime: '${d.path}/missing', zoneTab: '${d.path}/zone.tab'), isNull);
+      expect(userCountry(environment: {'LANG': 'en_US.UTF-8'}, zone: 'DE'), 'DE');
+      expect(userCountry(environment: {'LANG': 'de_AT.UTF-8'}), 'AT');
+      expect(userCountry(environment: {'LANG': 'C.UTF-8'}), isNull);
+      final areas = [for (final (i, a) in defaultAreas.indexed) Area(id: i + 1, name: a.name, countries: a.countries, currency: a.currency)];
+      expect(areaIdForCountry(areas, 'DE'), 1);
+      expect(areaIdForCountry(areas, 'AT'), 2);
+      expect(areaIdForCountry(areas, 'US'), 3);
+      expect(areaIdForCountry(areas, 'BR'), isNull);
+    });
+  });
+
+  group('the flow', () {
+    test('links at once, products first, nothing stored or cached', () async {
+      final w = World();
+      final s = await w.offers.search('Cordoba C9 mit PayPal');
+      expect(s.status, 'ok');
+      expect(s.source, 'duckduckgo');
+      expect(s.query, 'Cordoba C9');
+      expect([for (final c in s.cards.take(3)) '${c.result.domain} ${c.kind} ${c.hints.join(',')}'], [
+        'thomann.example product ',
+        'p.example product ',
+        'shop.example product accessory',
+      ]);
+      expect({for (final c in s.cards.skip(3)) c.kind}, {'other'});
+      expect(s.quick.draft.paymentMethods, isNotEmpty);
+      expect(s.browser, startsWith('https://duckduckgo.com/?q=Cordoba+C9'));
+      expect(w.fetched.where((u) => u.contains('thomann')), isEmpty);       // links only, no price yet
+      expect(StoreFetchCache(w.store).page(ddg), isNull);                                // never cached
+    });
+
+    test('DuckDuckGo refuses (202): no results, a browser search; Brave with the key, sent only there', () async {
+      final w = World(ddgAnswers: false, more: {
+        'https://api.search.brave.com/res/v1/web/search?q=Cordoba+C9&count=12&country=DE':
+            (Map<String, String> h) => h['x-subscription-token'] == 'k3y-0123456789abcdef'
+                ? Canned(200, body: jsonEncode({'web': {'results': [{'title': 'Cordoba C9', 'url': 'https://www.thomann.example/de/cordoba_c9.htm', 'description': 'x'}]}}))
+                : Canned(401),
+      });
+      final none = await w.offers.search('Cordoba C9');
+      expect(none.status, 'empty');
+      expect(none.cards, isEmpty);
+      expect(none.source, isNull);
+      expect(none.browser, isNotEmpty);
+      w.store.setMeta(braveKeyMeta, 'k3y-0123456789abcdef');
+      final brave = await w.offers.search('Cordoba C9');
+      expect((brave.status, brave.source, brave.cards.length), ('ok', 'brave', 1));
+      final keyed = [for (final r in w.transport.requests) if (r.$3.containsKey('x-subscription-token')) r.$1.host];
+      expect(keyed, ['api.search.brave.com']);
+      expect(StoreFetchCache(w.store).page(brave.cards.first.url), isNull);
+      expect(() => w.core.fetcher.fetch('https://evil.example/x', extraHeaders: {'X-Subscription-Token': 'k'}), throwsA(isA<FetchError>()));
+      expect(() => w.core.fetcher.fetch('https://api.search.brave.com/x', extraHeaders: {'Cookie': 'a=b'}), throwsA(isA<FetchError>()));
+    });
+
+    test('a pasted page is one card; a bad EAN is said so', () async {
+      final w = World();
+      final s = await w.offers.search('https://www.thomann.example/de/cordoba_c9.htm');
+      expect((s.status, s.cards.length), ('url', 1));
+      expect(w.fetched.where((u) => u.contains('duckduckgo')), isEmpty);
+      expect((await w.offers.search('4006381333932')).status, 'invalid');
+    });
+
+    test('a preview reads the price (robots.txt honoured, not cached) with hints', () async {
+      final w = World();
+      final s = await w.offers.search('Cordoba C9');
+      final p = await w.offers.preview(s, 'https://www.thomann.example/de/cordoba_c9.htm');
+      expect(p.offer.status, 'ok');
+      expect(p.offer.comparedMinor, 79900);
+      expect(p.hints, isEmpty);
+      expect(p.match, 1.0);
+      expect(w.fetched, contains('https://www.thomann.example/robots.txt'));
+      expect(StoreFetchCache(w.store).page('https://www.thomann.example/de/cordoba_c9.htm'), isNull);
+      final gig = await w.offers.preview(s, 'https://www.shop.example/de/cordoba-c9-gigbag.htm');
+      expect(gig.hints, ['accessory']);
+    });
+
+    test('a cancelled preview is no error card', () async {
+      final w = World();
+      final s = await w.offers.search('Cordoba C9');
+      final budget = FetchBudget(w.now.add(const Duration(minutes: 1)), clock: () => w.now)..cancel();
+      expect(() => w.offers.preview(s, 'https://www.thomann.example/de/cordoba_c9.htm', budget: budget), throwsA(isA<FetchError>()));
+    });
+
+    test('Watch selected: every picked page, no model/EAN filter, the previews are the first check', () async {
+      final w = World();
+      final s = await w.offers.search('Cordoba C9 Konzertgitarre');
+      final a = 'https://www.thomann.example/de/cordoba_c9.htm', b = 'https://www.other.example/p/1';
+      final pa = await w.offers.preview(s, a), pb = await w.offers.preview(s, b);
+      final before = w.fetched.length;
+      final id = await w.offers.watchSelected(s, [a, b], previews: {a: pa.offer, b: pb.offer});
+      expect(w.fetched.length, before);                                   // no second fetch
+      final watch = w.store.watch(id)!;
+      expect(watch.seedUrls.toSet(), {a, b});
+      expect((watch.gtin, watch.model), ('', ''));
+      expect(w.store.bestPrice(id)?.minor, 74900);
+      // the next check reads both pages and none is "another product"
+      final r = await w.core.check(id);
+      expect(r.status, 'ok');
+      expect([for (final o in w.store.offers(id)) o.status], ['ok', 'ok']);
+    });
+
+    test('Find more offers: the watch\'s area and parameters, removed pages marked, added and checked', () async {
+      final w = World();
+      final s0 = await w.offers.search('Cordoba C9');
+      final id = await w.offers.watchSelected(s0, ['https://www.shop.example/de/cordoba-c9-gigbag.htm']);
+      w.store.removeSeedUrl(id, 'https://www.shop.example/de/cordoba-c9-gigbag.htm', why: 'user', at: w.now);
+      final s = await w.offers.search('Cordoba C9', watchId: id);
+      expect(s.watchId, id);
+      final gig = s.cards.firstWhere((c) => c.url.contains('gigbag'));
+      expect(gig.removedFrom, [id]);
+      final url = 'https://www.thomann.example/de/cordoba_c9.htm';
+      final p = await w.offers.preview(s, url);
+      final r = await w.offers.addSelected(s, [url], previews: {url: p.offer});
+      expect(w.store.watch(id)!.seedUrls, contains(url));
+      expect(r.status, isNot('busy'));
+    });
+
+    test('nothing searches by itself: the timer and Check all only check', () async {
+      final w = World();
+      final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1)).id;
+      w.transport.requests.clear();
+      await w.core.runDue();
+      await w.core.checkAll();
+      await w.core.check(id);
+      expect(w.fetched.where((u) => !u.contains('ecb.europa.eu')), isEmpty);
+    });
+  });
+}

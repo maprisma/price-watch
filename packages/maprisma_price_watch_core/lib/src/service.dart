@@ -394,6 +394,7 @@ final class PriceWatchCore {
     bool automated = true,
     bool Function(Uri uri)? allow,
     FetchBudget? budget,
+    bool useCache = true,
   }) async {
     final at = _clock();
     final all = store.vendorLists();
@@ -435,6 +436,7 @@ final class PriceWatchCore {
         '$uri',
         automated: automated,
         budget: budget,
+        useCache: useCache,
         allow: (u) =>
             !linkOnlyHost(u.host.toLowerCase(), null, all) &&
             (allow == null || allow(u)),
