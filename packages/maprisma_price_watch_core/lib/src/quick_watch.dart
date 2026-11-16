@@ -147,14 +147,19 @@ final class QuickResult {
     return s == null ? quickValues(draft) : quickValues(s.applyTo(Watch(title: draft.title, areaId: s.areaId)));
   }
 
-  /// A chip's × on the Ready card: [field] back to the set's value.
-  void revertDraft(String field) {
+  /// A chip's × on the Ready card: [field] back to the set's value. The set's target is in the
+  /// set's area's currency [setCurrency]: converted to the draft's at [fx] (none: no target).
+  void revertDraft(String field, {String? setCurrency, FxRates? fx}) {
     draft = withQuickValue(draft, field, base[field]);
+    if (field == 'drop' && setCurrency != null) draft = draft.copyWith(dropRule: targetIn(draft.dropRule, setCurrency, area.currency, fx));
     made.remove(field);
   }
 
-  /// A chip's popover on the Ready card.
-  void setDraft(String field, Object? value) => draft = withQuickValue(draft, field, value);
+  /// A chip's popover on the Ready card: the user's value, no longer the prompt's.
+  void setDraft(String field, Object? value) {
+    draft = withQuickValue(draft, field, value);
+    made.remove(field);
+  }
 
   /// The area the watch goes to (id 0: a single-country area to make with the watch).
   Area area;
@@ -376,7 +381,8 @@ final class QuickWatch {
         periodTo: params.periodTo,
         intervalMinutes: params.intervalMinutes,
         country: params.country,
-        dropRule: v == null ? null : DropRule.below(v),
+        // not convertible: no target (said so), never the set's instead
+        dropRule: v == null ? const DropRule.any() : DropRule.below(v),
         underMinor: params.underMinor,
         underCurrency: params.underCurrency,
         targetCurrency: area.currency,
@@ -856,7 +862,11 @@ final class QuickWatch {
     final w = store.watch(watchId);
     if (q == null || w == null || base is! Map || !base.containsKey(field)) return w;
     final made = Map<String, Object?>.from(q['made'] is Map ? q['made'] as Map : const {})..remove(field);
-    final saved = store.updateWatch(_movedTarget(w, withQuickValue(w, field, base[field])), now: _clock());
+    var back = _movedTarget(w, withQuickValue(w, field, base[field]));
+    // the set's target is in the set's area's currency: converted to the watch's
+    final from = base['area'] is int ? store.area(base['area'] as int)?.currency : null, to = store.area(w.areaId)?.currency;
+    if (field == 'drop' && from != null && to != null) back = back.copyWith(dropRule: targetIn(back.dropRule, from, to, core.storedRates()));
+    final saved = store.updateWatch(back, now: _clock());
     store.setWatchQuick(watchId, {...q, 'made': made});
     store.reassessLatest(saved);
     _changed();

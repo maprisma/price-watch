@@ -264,7 +264,8 @@ final class OfferSearch {
 
   /// The vendor list in "only" mode the search's watch (or draft) names, null: none.
   VendorList? onlyList(OfferSearchResult s) {
-    final id = s.quick.draft.vendorListId;
+    // Find more: the watch as it is now (edited meanwhile, too)
+    final id = s.watchId != null ? store.watch(s.watchId!)?.vendorListId : s.quick.draft.vendorListId;
     final list = id == null ? null : store.vendorList(id);
     return list != null && list.mode == 'only' ? list : null;
   }
@@ -303,7 +304,7 @@ final class OfferSearch {
     if (s.watchId != null) throw StateError('use addSelected');
     final picked = [for (final u in {...urls}) if (mayPick(s, u)) u];
     if (picked.isEmpty) throw StoreError('invalid', 'pick at least one page');
-    if (picked.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
+    if (picked.length > maxSellerLimit) throw StoreError('invalid', trf('A watch checks at most {0} pages.', [maxSellerLimit]));
     final r = s.quick;
     // words typed (also with a pasted page) name the watch; a bare page or EAN gets a placeholder
     // the first check replaces (the page's address; "EAN <n>"), which Find more never searches for
@@ -338,7 +339,7 @@ final class OfferSearch {
     final w = store.watch(id);
     if (w == null) throw StoreError('not_found', 'watch $id');
     final seeds = [...w.seedUrls, for (final u in {...urls}) if (!w.seedUrls.contains(u) && mayPick(s, u)) u];
-    if (seeds.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
+    if (seeds.length > maxSellerLimit) throw StoreError('invalid', trf('A watch checks at most {0} pages.', [maxSellerLimit]));
     store.updateWatch(w.copyWith(seedUrls: seeds, sellerLimit: seeds.length > w.sellerLimit ? seeds.length : null));
     return core.check(id, discovery: true);
   }

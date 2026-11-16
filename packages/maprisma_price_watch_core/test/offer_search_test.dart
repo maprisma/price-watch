@@ -439,4 +439,49 @@ void main() {
       expect(w.store.watch(id)!.dropRule.value, 82500);
     });
   });
+
+  group('Antigravity round 4', () {
+    test('M1: the set\'s target goes back in the draft\'s or watch\'s currency; an unconvertible prompt target is no target; a popover value is no prompt chip', () async {
+      final w = World();
+      w.store.putRates('2026-11-13', {'USD': 1.08, 'JPY': 165.0});
+      final set = w.store.defaultParamSet();
+      w.store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: 1, dropRule: const DropRule.below(50000)));
+      final japan = w.store.areas().firstWhere((a) => a.currency == 'JPY');
+      final r = await w.quick.draftFor('Cordoba C9 in Japan');
+      r.setDraft('drop', const DropRule.below(70000).toJson());
+      expect(r.made, isNot(contains('drop')), reason: 'a popover value is the user\'s, not the prompt\'s');
+      r.revertDraft('drop', setCurrency: 'EUR', fx: w.core.storedRates());
+      expect(r.draft.dropRule, const DropRule.below(82500), reason: '€500.00 → ¥82,500, never ¥50,000');
+      // a created watch's ×: converted too
+      final id = w.store.addWatch(Watch(title: 'x', areaId: japan.id, dropRule: const DropRule.below(70000))).id;
+      w.store.setWatchQuick(id, {
+        'base': {'area': 1, 'drop': const DropRule.below(50000).toJson()},
+        'made': {'drop': const DropRule.below(70000).toJson()},
+      });
+      w.quick.revert(id, 'drop');
+      expect(w.store.watch(id)!.dropRule, const DropRule.below(82500));
+      // no rates at all: the prompt's target is lost — no target, never the set's €500
+      final bare = World();
+      final s2 = bare.store.defaultParamSet();
+      bare.store.updateParamSet(ParamSet(id: s2.id, name: s2.name, isDefault: true, areaId: 1, dropRule: const DropRule.below(100000)));
+      bare.transport.answers[ecbDailyUrl] = Canned(500, body: '');
+      final lost = await bare.quick.draftFor('Cordoba C9 notify me below \$600');
+      expect(lost.message, 'no_rate_target');
+      expect(lost.draft.dropRule.kind, isNot('below'));
+    });
+
+    test('L4: Find more follows the watch\'s vendor list as it is now; L5: the 50 pages error is translated', () async {
+      final w = World();
+      final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1)).id;
+      final s = await w.offers.search('', watchId: id);
+      expect(w.offers.mayPick(s, 'https://www.shop.example/de/cordoba-c9-gigbag.htm'), isTrue);
+      final list = w.store.addVendorList('Only Thomann', mode: 'only');
+      w.store.addVendor(list.id, Vendor(name: 'Thomann', domains: ['thomann.example']));
+      w.store.updateWatch(w.store.watch(id)!.copyWith(vendorListId: () => list.id));
+      expect(w.offers.mayPick(s, 'https://www.shop.example/de/cordoba-c9-gigbag.htm'), isFalse);
+      final many = await w.offers.search('Cordoba C9');
+      await expectLater(w.offers.watchSelected(many, [for (var i = 0; i <= maxSellerLimit; i++) 'https://s$i.example/p']),
+          throwsA(isA<StoreError>().having((e) => e.message, 'message', 'A watch checks at most 50 pages.')));
+    });
+  });
 }
