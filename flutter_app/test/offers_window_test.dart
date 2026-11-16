@@ -221,6 +221,23 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('engine-save')));
     await settle(tester);
     expect((model.engines.googleKey, model.engines.googleCx), ('AIzaSyA-0123456789abcdefghij', 'def456:uvw'));
+    // Google with only one of its fields: refused, said what is missing
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-google-edit')));
+    await tester.tap(find.byKey(const ValueKey('engine-remove')));
+    await settle(tester);
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-google-edit')));
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$googleCxMeta')), 'abc123:xyz');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
+    await settle(tester);
+    expect(find.text('API key is missing.'), findsOneWidget);
+    expect(model.engines.googleCx, '');
+    // a SearXNG server in the home network: refused at Save, said why
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-searxng-edit')));
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$searxngMeta')), 'https://192.168.1.5');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
+    await settle(tester);
+    expect(find.textContaining('Price Watch reads only public addresses'), findsOneWidget);
+    expect(model.engines.searxngUrl, '');
     // SearXNG: only an https address without a query
     await tapOn(tester, find.byKey(const ValueKey('settings-engine-searxng-edit')));
     await tester.enterText(find.byKey(const ValueKey('engine-field-$searxngMeta')), 'http://searx.example');
@@ -229,11 +246,12 @@ void main() {
     expect(model.engines.searxngUrl, '');
     // switched off; Remove takes the key and switches it off
     await tapOn(tester, find.byKey(const ValueKey('settings-engine-duckduckgo')));
-    expect(model.engines.asked, ['brave', 'google']);
+    expect(model.engines.asked, ['brave']);
     await tapOn(tester, find.byKey(const ValueKey('settings-engine-brave-edit')));
     await tester.tap(find.byKey(const ValueKey('engine-remove')));
     await settle(tester);
     expect((model.engines.braveKey, model.engines.isOn('brave')), ('', false));
+    expect(model.engines.asked, isEmpty);
     // the help: numbered steps and the pages to open
     await tapOn(tester, find.byKey(const ValueKey('settings-engine-google-help')));
     expect(find.textContaining('Google may no longer offer this to new projects'), findsOneWidget);
@@ -566,6 +584,21 @@ void main() {
       expect(w.store.watch(id)!.seedUrls, [b]);
       await search(tester, w, 'with PayPal');
       expect(find.text('Type what you are looking for.'), findsOneWidget);
+    });
+  });
+
+  group('Antigravity round 6', () {
+    testWidgets('L3: no engine ready: the empty results say so and point to Settings', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      model.setEngine('duckduckgo', false);
+      await search(tester, w, 'Cordoba C9 Crossover');
+      expect(find.textContaining('No search engine is ready'), findsOneWidget);
+      model.setEngine('duckduckgo', true);
+      w.pages[ddgAddress('Cordoba C9 Crossover', defaultAreas.first)] = Canned(202, body: 'anomaly');
+      await search(tester, w, 'Cordoba C9 Crossover');
+      expect(find.textContaining('More search engines with your own free keys'), findsOneWidget);
     });
   });
 }

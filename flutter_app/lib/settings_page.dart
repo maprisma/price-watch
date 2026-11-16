@@ -276,8 +276,22 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
     if (result == null || !context.mounted) return;
     if (result.isEmpty) {
       model.removeEngine(g.engine);
-    } else if (!model.saveEngine(g.engine, result)) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(g.engine == 'searxng' ? tr('That is not an https address of a server') : tr('That is not a valid key or ID'))));
+    } else {
+      final why = model.saveEngine(g.engine, result);
+      if (why != null) {
+        final field = why.contains(':') ? why.substring(why.indexOf(':') + 1) : '';
+        final label = g.fields.where((f) => f.$1 == field).map((f) => f.$2).firstOrNull ?? '';
+        final text = why == 'not_public'
+            ? tr('The server must be reachable on the internet; Price Watch reads only public addresses.')
+            : why.startsWith('missing:')
+            ? trf('{0} is missing.', [label])
+            : field == searxngMeta
+            ? tr('That is not an https address of a server')
+            : trf('{0} is not valid.', [label]);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(key: const ValueKey('engine-error'), content: Text(text)));
+      }
     }
     setState(() {});
   }

@@ -125,7 +125,9 @@ class OffersResults extends StatelessWidget {
             key: const ValueKey('offers-empty'),
             level: NoteLevel.info,
             title: tr('The web search did not answer or found nothing.'),
-            text: tr('Search in the browser, then paste the product page you like into the field. With your own Brave Search API key (Settings) Price Watch can ask Brave when DuckDuckGo refuses.'),
+            text: model.engines.asked.isEmpty
+                ? tr('No search engine is ready: switch one on in Settings › Web search. Or search in the browser and paste the product page you like into the field.')
+                : tr('Search in the browser, then paste the product page you like into the field. More search engines with your own free keys (Settings › Web search) find more.'),
           ),
         const SizedBox(height: AppSpace.sm),
         for (final c in products) ...[OfferResultCard(model: model, card: c), const SizedBox(height: AppSpace.sm)],

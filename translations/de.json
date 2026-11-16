@@ -662,7 +662,6 @@
   "Reading the price…": "Preis wird gelesen…",
   "Results from {0}. Select the pages that show your product.": "Ergebnisse von {0}. Wähle die Seiten aus, die dein Produkt zeigen.",
   "Search (Enter)": "Suchen (Enter)",
-  "Search in the browser, then paste the product page you like into the field. With your own Brave Search API key (Settings) Price Watch can ask Brave when DuckDuckGo refuses.": "Suche im Browser und füge die passende Produktseite ins Feld ein. Mit deinem eigenen Brave-Search-API-Schlüssel (Einstellungen) kann Price Watch Brave fragen, wenn DuckDuckGo ablehnt.",
   "Searching the web…": "Das Web wird durchsucht…",
   "Select it only if you want it back": "Wähle sie nur, wenn du sie zurückhaben willst",
   "Select the pages that show your product.": "Wähle die Seiten aus, die dein Produkt zeigen.",
@@ -720,6 +719,10 @@
   "Server address (https://…)": "Serveradresse (https://…)",
   "Switched on, but its address is missing": "Eingeschaltet, aber die Adresse fehlt",
   "Switched on, but its key is missing": "Eingeschaltet, aber der Schlüssel fehlt",
-  "That is not a valid key or ID": "Das ist kein gültiger Schlüssel und keine gültige ID",
-  "That is not an https address of a server": "Das ist keine https-Adresse eines Servers"
+  "That is not an https address of a server": "Das ist keine https-Adresse eines Servers",
+  "No search engine is ready: switch one on in Settings › Web search. Or search in the browser and paste the product page you like into the field.": "Keine Suchmaschine ist bereit: Schalte eine in Einstellungen › Websuche ein. Oder such im Browser und füge die Produktseite, die dir gefällt, ins Feld ein.",
+  "Search in the browser, then paste the product page you like into the field. More search engines with your own free keys (Settings › Web search) find more.": "Such im Browser und füge dann die Produktseite, die dir gefällt, ins Feld ein. Mehr Suchmaschinen mit deinen eigenen kostenlosen Schlüsseln (Einstellungen › Websuche) finden mehr.",
+  "The server must be reachable on the internet; Price Watch reads only public addresses.": "Der Server muss im Internet erreichbar sein; Price Watch liest nur öffentliche Adressen.",
+  "{0} is missing.": "{0} fehlt.",
+  "{0} is not valid.": "{0} ist nicht gültig."
 }

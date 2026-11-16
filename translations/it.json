@@ -662,7 +662,6 @@
   "Reading the price…": "Lettura del prezzo…",
   "Results from {0}. Select the pages that show your product.": "Risultati da {0}. Seleziona le pagine che mostrano il tuo prodotto.",
   "Search (Enter)": "Cerca (Enter)",
-  "Search in the browser, then paste the product page you like into the field. With your own Brave Search API key (Settings) Price Watch can ask Brave when DuckDuckGo refuses.": "Cerca nel browser, poi incolla nel campo la pagina del prodotto che ti piace. Con la tua chiave API di Brave Search (Impostazioni) Price Watch può chiedere a Brave quando DuckDuckGo rifiuta.",
   "Searching the web…": "Ricerca sul web…",
   "Select it only if you want it back": "Selezionala solo se la vuoi di nuovo",
   "Select the pages that show your product.": "Seleziona le pagine che mostrano il tuo prodotto.",
@@ -720,6 +719,10 @@
   "Server address (https://…)": "Indirizzo del server (https://…)",
   "Switched on, but its address is missing": "Attivato, ma manca l’indirizzo",
   "Switched on, but its key is missing": "Attivato, ma manca la chiave",
-  "That is not a valid key or ID": "Non è una chiave o un ID valido",
-  "That is not an https address of a server": "Non è un indirizzo https di un server"
+  "That is not an https address of a server": "Non è un indirizzo https di un server",
+  "No search engine is ready: switch one on in Settings › Web search. Or search in the browser and paste the product page you like into the field.": "Nessun motore di ricerca è pronto: attivane uno in Impostazioni › Ricerca web. Oppure cerca nel browser e incolla nel campo la pagina prodotto che ti piace.",
+  "Search in the browser, then paste the product page you like into the field. More search engines with your own free keys (Settings › Web search) find more.": "Cerca nel browser, poi incolla nel campo la pagina prodotto che ti piace. Più motori di ricerca con le tue chiavi gratuite (Impostazioni › Ricerca web) trovano di più.",
+  "The server must be reachable on the internet; Price Watch reads only public addresses.": "Il server deve essere raggiungibile su internet; Price Watch legge solo indirizzi pubblici.",
+  "{0} is missing.": "Manca {0}.",
+  "{0} is not valid.": "{0} non è valido."
 }

@@ -662,7 +662,6 @@
   "Reading the price…": "Prijs wordt gelezen…",
   "Results from {0}. Select the pages that show your product.": "Resultaten van {0}. Selecteer de pagina’s die je product tonen.",
   "Search (Enter)": "Zoeken (Enter)",
-  "Search in the browser, then paste the product page you like into the field. With your own Brave Search API key (Settings) Price Watch can ask Brave when DuckDuckGo refuses.": "Zoek in de browser en plak de productpagina die je wilt in het veld. Met je eigen Brave Search API-sleutel (Instellingen) kan Price Watch Brave vragen als DuckDuckGo weigert.",
   "Searching the web…": "Het web wordt doorzocht…",
   "Select it only if you want it back": "Kies hem alleen als je hem terug wilt",
   "Select the pages that show your product.": "Selecteer de pagina’s die je product tonen.",
@@ -720,6 +719,10 @@
   "Server address (https://…)": "Serveradres (https://…)",
   "Switched on, but its address is missing": "Aan, maar het adres ontbreekt",
   "Switched on, but its key is missing": "Ingeschakeld, maar de sleutel ontbreekt",
-  "That is not a valid key or ID": "Dat is geen geldige sleutel of ID",
-  "That is not an https address of a server": "Dat is geen https-adres van een server"
+  "That is not an https address of a server": "Dat is geen https-adres van een server",
+  "No search engine is ready: switch one on in Settings › Web search. Or search in the browser and paste the product page you like into the field.": "Geen zoekmachine is klaar: zet er een aan in Instellingen › Zoeken op het web. Of zoek in de browser en plak de productpagina die je wilt in het veld.",
+  "Search in the browser, then paste the product page you like into the field. More search engines with your own free keys (Settings › Web search) find more.": "Zoek in de browser en plak dan de productpagina die je wilt in het veld. Meer zoekmachines met je eigen gratis sleutels (Instellingen › Zoeken op het web) vinden meer.",
+  "The server must be reachable on the internet; Price Watch reads only public addresses.": "De server moet via internet bereikbaar zijn; Price Watch leest alleen openbare adressen.",
+  "{0} is missing.": "{0} ontbreekt.",
+  "{0} is not valid.": "{0} is niet geldig."
 }

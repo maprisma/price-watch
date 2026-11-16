@@ -575,7 +575,8 @@
       <tr><th>Web search</th><td><b>Area for searches and new watches</b> (delivery and currency of the prices), and one
         switch per search engine: <b>DuckDuckGo</b>, <b>Brave Search</b>, <b>Google</b>, <b>SearXNG</b>. Every engine
         that is switched on and set up is asked; its line says <b>Ready</b>, <b>Off</b> or <b>Switched on, but its key is
-        missing</b>. <b>Set…</b> enters a key (hidden; leaving it empty keeps the saved one; <b>Remove</b> deletes it),
+        missing</b>. <b>Set…</b> enters a key (hidden; leaving it empty keeps the saved one; <b>Remove</b> deletes it; Google needs
+        both its key and its search engine ID, and nothing is saved while one is missing),
         and a saved key switches its engine on. <b>How to get a free key</b> shows the steps below with buttons to the
         right pages. No key comes with Price Watch: the keys are yours, kept in the private database and each sent only
         to its own service.</td></tr>
@@ -606,7 +607,8 @@
         and copy the key. 3. Press <b>Set…</b>, paste both and press <b>Save</b>. Google may no longer offer this to new
         projects; then use Brave.</td></tr>
       <tr><th>SearXNG</th><td>Combines many search engines and needs no key: enter the https address of your own SearXNG
-        server. Its settings must allow the JSON format (<code>search: formats: [html, json]</code>); public servers
+        server; it must be reachable on the internet (Price Watch reads only public addresses, never one in your
+        home network). Its settings must allow the JSON format (<code>search: formats: [html, json]</code>); public servers
         usually don't.</td></tr>
     </tbody>
   </table>

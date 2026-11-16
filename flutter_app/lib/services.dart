@@ -716,21 +716,12 @@ final class PriceModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The fields of [engine] saved ([values]: meta key → text). An empty secret field keeps the
-  /// saved key; a saved key or address switches its engine on. False: a value is not valid
-  /// (nothing saved).
-  bool saveEngine(String engine, Map<String, String> values) {
-    final v = {for (final e in values.entries) e.key: e.value.trim()};
-    final check = <String, bool Function(String)>{braveKeyMeta: validBraveKey, googleKeyMeta: validGoogleKey, googleCxMeta: validGoogleCx, searxngMeta: validSearxngUrl};
-    for (final e in v.entries) {
-      if (!check.containsKey(e.key) || e.value.isNotEmpty && !check[e.key]!(e.value)) return false;
-    }
-    for (final e in v.entries) {
-      if (e.value.isNotEmpty) store.setMeta(e.key, e.value);
-    }
-    if (engines.isSetUp(engine)) setEngineOn(store, engine, true);
+  /// [engine]'s fields saved ([values]: meta key → text; see [saveEngineFields]): null, or why
+  /// not (`missing:<field>`, `invalid:<field>`, `not_public`; nothing written then).
+  String? saveEngine(String engine, Map<String, String> values) {
+    final why = saveEngineFields(store, engine, values);
     notifyListeners();
-    return true;
+    return why;
   }
 
   /// [engine]'s keys (or address) removed, the engine switched off.

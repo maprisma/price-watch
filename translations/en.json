@@ -662,7 +662,6 @@
   "Reading the price…": "Reading the price…",
   "Results from {0}. Select the pages that show your product.": "Results from {0}. Select the pages that show your product.",
   "Search (Enter)": "Search (Enter)",
-  "Search in the browser, then paste the product page you like into the field. With your own Brave Search API key (Settings) Price Watch can ask Brave when DuckDuckGo refuses.": "Search in the browser, then paste the product page you like into the field. With your own Brave Search API key (Settings) Price Watch can ask Brave when DuckDuckGo refuses.",
   "Searching the web…": "Searching the web…",
   "Select it only if you want it back": "Select it only if you want it back",
   "Select the pages that show your product.": "Select the pages that show your product.",
@@ -719,7 +718,11 @@
   "Server address (https://…)": "Server address (https://…)",
   "Switched on, but its address is missing": "Switched on, but its address is missing",
   "Switched on, but its key is missing": "Switched on, but its key is missing",
-  "That is not a valid key or ID": "That is not a valid key or ID",
   "That is not an https address of a server": "That is not an https address of a server",
-  "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.": "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept."
+  "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.": "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.",
+  "No search engine is ready: switch one on in Settings › Web search. Or search in the browser and paste the product page you like into the field.": "No search engine is ready: switch one on in Settings › Web search. Or search in the browser and paste the product page you like into the field.",
+  "Search in the browser, then paste the product page you like into the field. More search engines with your own free keys (Settings › Web search) find more.": "Search in the browser, then paste the product page you like into the field. More search engines with your own free keys (Settings › Web search) find more.",
+  "The server must be reachable on the internet; Price Watch reads only public addresses.": "The server must be reachable on the internet; Price Watch reads only public addresses.",
+  "{0} is missing.": "{0} is missing.",
+  "{0} is not valid.": "{0} is not valid."
 }
