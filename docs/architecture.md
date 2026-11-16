@@ -901,6 +901,13 @@ Uwe, 2026-11-16: "apply all also to price watch" — Shop Watch 0.6's concept
   becomes "any drop" and the results say **No target price set**.
 - **Find more** searches the watch's EAN and words; a watch whose name is only a placeholder (a
   pasted page's address, "EAN …") and has no EAN/model searches nothing (`no_words`, said so).
+- **Words as typed**: the field's search (`draftFor`) reads the prompt with `classifyPrompt(asTyped:
+  true)`: the product's words minus parameter phrases, never cut at a brand or model; every
+  "below/under N" is a target.
+- **Search engines** (Settings › Web search): DuckDuckGo, Brave, Google Programmable Search, SearXNG;
+  every one switched on and set up is asked, results merged taking turns (no duplicates, max 20).
+  Keys in the private database (`EngineSettings`), each only to its own host (headers; Google's
+  never in the address), never cached or sent on a redirect; none bundled.
 - **Busy**: Watch selected / Add selected pages count as running first checks (`_firstChecks`, in
   `busy`) for the whole check, whatever happens to the results meanwhile; two at once count twice.
 - **Exchange rates**: one `rates()` future per search (`OffersState.rates`), kept when a chip reads

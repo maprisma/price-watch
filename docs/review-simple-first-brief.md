@@ -1,14 +1,37 @@
-# Review brief for Antigravity: simple first (branch `simple-first`), round 5
+# Review brief for Antigravity: simple first (branch `simple-first`), round 6
 
 Paste into Antigravity (plan mode), working directory `/mnt/Data/Projects/maprisma-price-watch-simple`:
 
 ---
 
+Round 6: new since round 5 (`git diff 616fa7c..simple-first`):
+
+1. **Search engines (Uwe, both apps; Shop Watch has the same):** commits 3b52acf (core) and c38d4b4
+   (app). Settings › Web search has a switch per engine — DuckDuckGo, Brave Search, Google
+   (Programmable Search JSON API: key + search engine ID), SearXNG (a server address) — with its
+   state, Set… (secret fields hidden, empty keeps the saved key, Remove) and "How to get a free key"
+   (numbered steps, link buttons). `searchWeb` asks every engine switched on and set up, one after
+   the other, merges taking turns without duplicates (max 20), source "duckduckgo+google"; a failing
+   engine is skipped, a cancel still ends it. Keys: private database meta (`brave_search_key`,
+   `google_search_key`, `google_search_cx`, `searxng_url`, switches in `search_engines`); each only to
+   its own host (Brave `X-Subscription-Token`, Google `X-Goog-Api-Key` — never in the address), never
+   cached, never on a redirect (the fetcher refuses a redirect with key headers); no key bundled.
+   English manual: settings chapter + "Getting free search keys"; texts in 8 languages.
+2. **Round 5 fixes**, commit 7ae0f2a: M1 the field's search reads the product words as typed
+   (`classifyPrompt(asTyped: true)` via `draftFor`: no wish classifier, no brand/model cut, every
+   "below N" a target; a wrong-check-digit number is `badGtin` only when it is all that was typed);
+   L2 a target lost for want of a rate is not in `made`; L3 the CLI's "Set target" hint.
+
+Check the search engines with the same care as the Brave key (checklist item 1), then the round 5
+fixes, then anything new.
+
+Report only findings a user can hit in normal use; edge cases needing exact timing or editing the same watch in two places at once are Low.
+
+Tests: core 231, Flutter 127 (exit 0); i18n 723 keys, 0 problems.
+
 Round 5: the round 4 findings (3 Medium, 2 Low) are fixed in commits 53d537b (core) and 1677919
 (app); check those first (`git diff a1b6ab4..simple-first`), then anything new. Prefer the simplest
 robust fix (removing state over adding flags).
-
-Report only findings a user can hit in normal use; edge cases needing exact timing or editing the same watch in two places at once are Low.
 
 Round 4 → what was done:
 - M1 × on the target (results and created watches) goes back to the set's target converted from the
