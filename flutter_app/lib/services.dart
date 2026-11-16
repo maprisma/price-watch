@@ -226,10 +226,16 @@ final class PriceModel extends ChangeNotifier {
     // the links show first; the exchange rates (stored, at most once a day from the ECB) come
     // before the prices, and Esc/Close don't wait for them
     if (!identical(offerSearch, s) || s.pending.isEmpty) return _pumpOffers(s);
-    // the price reading has its own 90 s (Stop reading ends it; the search is over by now); the
-    // exchange rates are fetched once for the whole search (never per card)
+    return _readPrices(s);
+  }
+
+  /// The price reading: its own 90 s (Stop reading ends it; the search is over by now), at the
+  /// exchange rates fetched once for the whole search (never per card; a chip's reading again
+  /// waits for the same fetch, the stored rates when its time runs out).
+  Future<void> _readPrices(OffersState s) async {
     s.read = FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now);
-    s.fx = await Future.any([services.core.rates(), s.read.over.then((_) => services.core.storedRates())]);
+    s.rates ??= services.core.rates();
+    s.fx = await Future.any([s.rates!, s.read.over.then((_) => services.core.storedRates())]);
     _pumpOffers(s);
   }
 
@@ -318,8 +324,9 @@ final class PriceModel extends ChangeNotifier {
     final r = s?.result?.quick;
     if (s == null || r == null || s.saving) return;
     final before = r.draft;
-    r.revertDraft(field);
-    _afterChip(s, before);
+    // the set's target is in its area's currency: converted to the draft's
+    r.revertDraft(field, setCurrency: r.set == null ? null : store.area(r.set!.areaId)?.currency, fx: services.core.storedRates());
+    _afterChip(s, before, field, lost: field == 'drop' && DropRule.fromJson(r.base['drop']).kind == 'below' && r.draft.dropRule.kind != 'below');
   }
 
   /// A parameter chip's popover on the results: the draft changes.
@@ -329,14 +336,19 @@ final class PriceModel extends ChangeNotifier {
     if (s == null || r == null || s.saving) return;
     final before = r.draft;
     r.setDraft(field, value);
-    _afterChip(s, before);
+    _afterChip(s, before, field);
   }
 
   /// After a chip changed the draft: another area takes the target along in its currency (stored
   /// rates; none: no target, said so); a chip that changes what a page shows (area, condition)
   /// has the prices read again.
-  void _afterChip(OffersState s, Watch before) {
+  ///
+  /// [lost]: the set's target could not be converted ("No target price set").
+  void _afterChip(OffersState s, Watch before, String field, {bool lost = false}) {
     final r = s.result!.quick;
+    // a target chosen or moved: the old "no target" note goes (said again when lost again)
+    if ((field == 'drop' || field == 'area') && r.message == 'no_rate_target') r.message = '';
+    if (lost) r.message = 'no_rate_target';
     if (r.draft.areaId != before.areaId) {
       final next = store.area(r.draft.areaId);
       if (next != null) {
@@ -352,20 +364,19 @@ final class PriceModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    // read again: what was read was for the old destination or condition (the exchange rates
-    // the search fetched stay)
+    // read again: what was read was for the old destination or condition (the search's exchange
+    // rates stay, fetched or still being fetched)
     s.end();
     final again = OffersState(prompt: s.prompt, watchId: s.watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now))
       ..result = s.result
       ..searching = false
-      ..fx = s.fx
+      ..rates = s.rates
       ..picked.addAll(s.picked);
     again.budget.cancel();          // nothing is searched again: only the prices are read
-    again.read = FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now);
     again.pending.addAll([for (final c in s.result!.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
     offerSearch = again;
     notifyListeners();
-    _pumpOffers(again);
+    unawaited(_readPrices(again));
   }
 
   /// Watch selected / Add selected pages: the watch is made (or the pages join it) and its first
@@ -379,7 +390,7 @@ final class PriceModel extends ChangeNotifier {
     s.pending.clear();
     // busy while the first check runs, whatever happens to the results meanwhile (closed,
     // hidden): tied to the check itself
-    checking.add(firstCheckId);
+    _firstChecks++;
     notifyListeners();
     try {
       int id;
@@ -407,13 +418,13 @@ final class PriceModel extends ChangeNotifier {
       return null;
     } finally {
       s.saving = false;
-      checking.remove(firstCheckId);
+      _firstChecks--;
       reload();
     }
   }
 
-  /// The [checking] entry of a first check after Watch selected / Add selected pages.
-  static const firstCheckId = -1;
+  /// First checks running after Watch selected / Add selected pages (one count each).
+  int _firstChecks = 0;
 
   /// Closes the results (Esc, Back, the window closed or hidden): the search and its price
   /// reading stop.
@@ -468,6 +479,9 @@ final class PriceModel extends ChangeNotifier {
     final w = store.watch(watchId);
     if (w == null) return null;
     if (w.seedUrls.length >= maxSellerLimit) return trf('A watch checks at most {0} pages.', [maxSellerLimit]);
+    // an "only" vendor list: a shop outside it would never be checked
+    final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+    if (list != null && list.mode == 'only' && list.vendorFor(Uri.parse(c.url!).host.toLowerCase()) == null) return tr('Not in the watch’s vendor list (“only these shops”)');
     store.addPages(watchId, [c.url!]);
     reload();
     return null;
@@ -547,6 +561,7 @@ final class PriceModel extends ChangeNotifier {
   /// A check or an Ask AI search runs (the close button hides then).
   bool get busy =>
       checking.isNotEmpty ||
+      _firstChecks > 0 ||
       checkingAll ||
       services.search?.job != null;
 
@@ -581,6 +596,12 @@ final class PriceModel extends ChangeNotifier {
     if (selected != null && !watches.any((w) => w.id == selected))
       selected = null;
     selected ??= watches.firstOrNull?.id;
+    // a watch gone (removed, Undo, the CLI): its Find more offers results go with it
+    final o = offerSearch;
+    if (o?.watchId != null && !watches.any((w) => w.id == o!.watchId)) {
+      o!.end();
+      offerSearch = null;
+    }
     notifyListeners();
   }
 
@@ -733,8 +754,6 @@ final class PriceModel extends ChangeNotifier {
   }
 
   void removeWatch(int id) {
-    // its Find more offers results go with it
-    if (offerSearch?.watchId == id) closeOffers();
     store.removeWatch(id);
     reload();
   }
@@ -946,6 +965,9 @@ final class OffersState {
   /// The 90 s ran out (its budget was then ended): cards still reading say "not read in time".
   bool timedOut = false;
   String? error;
+  /// The exchange rates: fetched once per search ([rates], kept when a chip reads the prices
+  /// again), [fx] once they came (or the stored ones).
+  Future<FxRates?>? rates;
   FxRates? fx;
   final previews = <String, OfferPreview>{};
 

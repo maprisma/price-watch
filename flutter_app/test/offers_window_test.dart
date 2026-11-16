@@ -445,4 +445,89 @@ void main() {
       expect(model.offerSearch, isNull);
     });
   });
+
+  group('Antigravity round 4', () {
+    testWidgets('M1: × on the target in another currency: the set\'s target converted; a popover choice is no prompt chip', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      w.store.putRates('2026-11-13', {'USD': 1.08, 'JPY': 165.0});
+      final set = w.store.defaultParamSet();
+      w.store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: 1, dropRule: const DropRule.below(50000)));
+      model.reload();
+      await search(tester, w, 'Cordoba C9 Crossover in Japan');
+      final r = model.offerSearch!.result!.quick;
+      expect(r.draft.dropRule.value, 82500);
+      model.setOfferChip('drop', const DropRule.below(70000).toJson());
+      model.revertOfferChip('drop');
+      expect(r.draft.dropRule.value, 82500, reason: '€500.00 → ¥82,500, never ¥50,000');
+      await search(tester, w, 'Cordoba C9 Crossover in Deutschland');
+      model.setOfferChip('area', model.areas.firstWhere((x) => x.currency == 'USD').id);
+      await done(tester, w);
+      expect(model.offerSearch!.result!.quick.made, isNot(contains('area')));
+      expect(find.byKey(const ValueKey('chip-x-area')), findsNothing, reason: 'the user\'s choice, not the prompt\'s');
+    });
+
+    testWidgets('M2: an area chip while the exchange rates are still coming: the prices wait for them', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      w.store.putRates('2026-11-13', {'USD': 1.08, 'JPY': 165.0});
+      await search(tester, w, 'Cordoba C9 Crossover');
+      final slow = Completer<FxRates?>();
+      model.offerSearch!
+        ..rates = slow.future
+        ..fx = null;
+      model.setOfferChip('area', model.areas.firstWhere((x) => x.currency == 'USD').id);
+      final again = model.offerSearch!;
+      expect(identical(again.rates, slow.future), isTrue, reason: 'one fetch per search, kept');
+      slow.complete(w.services.core.storedRates());
+      await done(tester, w);
+      expect(again.fx, isNotNull);
+    });
+
+    testWidgets('M3: two first checks at once: busy until both end; Undo closes the watch\'s Find more results', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      await search(tester, w, 'Cordoba C9 Crossover');
+      model.togglePick(a);
+      final gate = Completer<void>();
+      w.gated.gate = gate;
+      unawaited(model.watchPicked());
+      await tester.pump();
+      w.gated.gate = null;
+      await model.searchOffers('Cordoba C9 Crossover');
+      await settle(tester);
+      model.togglePick(b);
+      await model.watchPicked();
+      await settle(tester);
+      expect(model.busy, isTrue, reason: 'the first watch\'s check still runs');
+      gate.complete();
+      await done(tester, w);
+      expect(model.busy, isFalse);
+      final id = model.lastCreated!.watchId;
+      await model.searchOffers('Cordoba C9 Crossover', watchId: id);
+      await done(tester, w);
+      expect(model.offerSearch, isNotNull);
+      model.undoQuick(id);
+      expect(model.offerSearch, isNull);
+    });
+
+    testWidgets('L4: the empty watch\'s paste field keeps to its "only" list; L5: no words is said so', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      final list = w.store.addVendorList('Only QB', mode: 'only');
+      w.store.addVendor(list.id, Vendor(name: 'QB', domains: ['qb.example']));
+      final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1, vendorListId: list.id)).id;
+      model.reload();
+      expect(model.pastePage(id, a), isNotNull);
+      expect(w.store.watch(id)!.seedUrls, isEmpty);
+      expect(model.pastePage(id, b), isNull);
+      expect(w.store.watch(id)!.seedUrls, [b]);
+      await search(tester, w, 'with PayPal');
+      expect(find.text('Type what you are looking for.'), findsOneWidget);
+    });
+  });
 }

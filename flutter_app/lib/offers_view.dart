@@ -115,7 +115,7 @@ class OffersResults extends StatelessWidget {
         if (r != null && r.status == 'ask')
           NoteCard(key: const ValueKey('offers-ask'), level: NoteLevel.info, title: tr('Where do the goods go? The words name more than one country.'), text: tr('Name one country in the words and search again.')),
         if (r != null && r.status == 'invalid')
-          NoteCard(key: const ValueKey('offers-invalid'), level: NoteLevel.warning, title: tr('This can’t be watched like this'), text: r.query.isNotEmpty && RegExp(r'^\d+$').hasMatch(r.query) ? tr('That number is no valid EAN/GTIN (its check digit is wrong).') : tr('That is not the address of a shop page.')),
+          NoteCard(key: const ValueKey('offers-invalid'), level: NoteLevel.warning, title: tr('This can’t be watched like this'), text: r.query.isEmpty ? tr('Type what you are looking for.') : RegExp(r'^\d+$').hasMatch(r.query) ? tr('That number is no valid EAN/GTIN (its check digit is wrong).') : tr('That is not the address of a shop page.')),
         if (chips != null && chips.message == 'no_rate_target')
           NoteCard(key: const ValueKey('offers-no-rate'), level: NoteLevel.warning, title: tr('No target price set'), text: trf('The price you named could not be converted to {0} (no exchange rate yet).', [chips.area.currency])),
         if (r != null && r.status == 'no_words')
@@ -234,7 +234,6 @@ class OfferResultCard extends StatelessWidget {
               child: Checkbox(
                 key: ValueKey('offer-pick-$url'),
                 value: picked || inThisWatch,
-                // a shop outside the watch's "only" list would never be checked: not pickable
                 // a shop outside the watch's "only" list would never be checked: not pickable
                 onChanged: inThisWatch || s.saving || !pickable ? null : (_) => model.togglePick(url),
               ),
