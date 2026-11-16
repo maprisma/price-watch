@@ -1,8 +1,26 @@
-# Review brief for Antigravity: simple first (branch `simple-first`), round 6
+# Review brief for Antigravity: simple first (branch `simple-first`), round 7
 
 Paste into Antigravity (plan mode), working directory `/mnt/Data/Projects/maprisma-price-watch-simple`:
 
 ---
+
+Round 7: the round 6 findings (2 Medium, 1 Low) are fixed in commits 16c604d (core) and 2149f67
+(app); check those first (`git diff 31419cb..simple-first`), then anything new.
+
+Round 6 → what was done:
+- M1 `saveEngineFields` (web_search.dart): every field of the engine must end up valid — an empty
+  secret field keeps the saved key only when there is one — or nothing is written; the result names
+  the missing/invalid field (`missing:<field>`, `invalid:<field>`), the dialog says it.
+- M2 `publicServer`: a SearXNG address with a private, loopback or link-local IP, a single-label
+  host or a home-network name (.lan, .home, .home.arpa, .fritz.box, …) is refused at Save with "The
+  server must be reachable on the internet; Price Watch reads only public addresses." The fetcher is
+  unchanged (as strict as before).
+- L3 the empty results: "No search engine is ready …" pointing to Settings › Web search when none
+  is, else a general hint (more engines with your own free keys); the Brave-only text is gone.
+
+Report only findings a user can hit in normal use; edge cases needing exact timing or editing the same watch in two places at once are Low.
+
+Tests: core 232, Flutter 128 (exit 0); i18n 726 keys, 0 problems.
 
 Round 6: new since round 5 (`git diff 616fa7c..simple-first`):
 
@@ -24,8 +42,6 @@ Round 6: new since round 5 (`git diff 616fa7c..simple-first`):
 
 Check the search engines with the same care as the Brave key (checklist item 1), then the round 5
 fixes, then anything new.
-
-Report only findings a user can hit in normal use; edge cases needing exact timing or editing the same watch in two places at once are Low.
 
 Tests: core 231, Flutter 127 (exit 0); i18n 723 keys, 0 problems.
 
