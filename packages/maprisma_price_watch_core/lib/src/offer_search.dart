@@ -181,8 +181,6 @@ final class OfferSearch {
   final PriceWatchCore core;
   final PriceStore store;
 
-  String get braveKey => store.meta(braveKeyMeta) ?? '';
-
   /// Searches the web for [prompt] (links only; [preview] reads the prices). [watchId]: Find more
   /// offers for that watch (its area and parameters).
   Future<OfferSearchResult> search(String prompt, {int? watchId, String? country, FetchBudget? budget}) async {
@@ -237,7 +235,7 @@ final class OfferSearch {
     // the EAN and the product's words; a watch with neither (a placeholder name) searches nothing
     final terms = [if (input.gtin.isNotEmpty) input.gtin, if (words.isNotEmpty && words != input.gtin) words].join(' ').trim();
     if (terms.isEmpty) return OfferSearchResult(quick: r, status: w == null ? 'invalid' : 'no_words', query: '', watchId: w?.id);
-    final found = await searchWeb(core, terms, area: r.area, budget: budget, key: braveKey);
+    final found = await searchWeb(core, terms, area: r.area, budget: budget, engines: EngineSettings.read(store));
     final cards = [
       for (final x in found.results)
         card(x, resultKind(x.url), matchScore(terms, x.title), offerHints(terms, [x.title, Uri.parse(x.url).path])),

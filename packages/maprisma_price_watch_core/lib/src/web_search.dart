@@ -1,10 +1,17 @@
 /// A general web search for a product, its answer treated as data (Shop Watch 0.6's web_search).
 ///
-/// DuckDuckGo's HTML page first (html.duckduckgo.com allows robots: `Allow: /`; robots.txt is
-/// read every time like for any page). It answers automated requests with a bot check (HTTP 202)
-/// at times: that is "no results", never worked around. Then the Brave Search API answers when the
-/// user entered a key (Settings), sent only to api.search.brave.com. Results are shown, never
-/// stored (Brave's terms allow only transient use): no page cache for either.
+/// The engines the user switched on in Settings › Web search are asked one after the other and
+/// their results merged (taking turns, no duplicates, at most [maxMergedResults]):
+/// - DuckDuckGo's HTML page (html.duckduckgo.com allows robots: `Allow: /`; robots.txt is read
+///   every time like for any page). It answers automated requests with a bot check (HTTP 202) at
+///   times: that is "no results", never worked around.
+/// - the Brave Search API with the user's key (header, only to api.search.brave.com);
+/// - Google's Programmable Search JSON API with the user's key and search engine ID (the key in a
+///   header, only to www.googleapis.com);
+/// - a SearXNG server the user named (https, its JSON format on; no key).
+/// No key is bundled (public code, the services' terms): each user brings their own. Keys live in
+/// the private database (0600), are never cached, logged or sent on a redirect. Results are shown,
+/// never stored: no page cache.
 library;
 
 import 'dart:convert';
@@ -17,13 +24,93 @@ import 'fetcher.dart';
 import 'models.dart';
 import 'search.dart' show checkCandidateUrl;
 import 'service.dart';
+import 'store.dart';
 
 const ddgHost = 'html.duckduckgo.com';
 const braveHost = 'api.search.brave.com';
 const braveKeyPage = 'https://api-dashboard.search.brave.com/';
+const googleHost = 'www.googleapis.com';
+const googleKeyPage = 'https://developers.google.com/custom-search/v1/introduction';
+const googleEnginePage = 'https://programmablesearchengine.google.com/controlpanel/create';
+const searxngPage = 'https://docs.searxng.org/admin/settings/settings_search.html';
 
-/// Where the Brave Search API key is kept: the private database (0600), never settings.json.
-const braveKeyMeta = 'brave_search_key';
+/// Where the keys and the engines' switches are kept: the private database (0600), never
+/// settings.json.
+const braveKeyMeta = 'brave_search_key', googleKeyMeta = 'google_search_key', googleCxMeta = 'google_search_cx', searxngMeta = 'searxng_url', enginesMeta = 'search_engines';
+
+/// The engines in the order they are asked.
+const searchEngines = ['duckduckgo', 'brave', 'google', 'searxng'];
+
+/// Merged results of every engine: at most this many.
+const maxMergedResults = 20;
+
+/// What the user set up in Settings › Web search.
+final class EngineSettings {
+  const EngineSettings({this.on = const {'duckduckgo': true, 'brave': true}, this.braveKey = '', this.googleKey = '', this.googleCx = '', this.searxngUrl = ''});
+
+  /// The switches (missing: DuckDuckGo and Brave on, the others off).
+  final Map<String, bool> on;
+  final String braveKey, googleKey, googleCx, searxngUrl;
+
+  bool isOn(String engine) => on[engine] ?? (engine == 'duckduckgo' || engine == 'brave');
+
+  /// Whether [engine] has what it needs (a key, an ID, an address).
+  bool isSetUp(String engine) => switch (engine) {
+    'duckduckgo' => true,
+    'brave' => braveKey.isNotEmpty,
+    'google' => googleKey.isNotEmpty && googleCx.isNotEmpty,
+    'searxng' => searxngUrl.isNotEmpty,
+    _ => false,
+  };
+
+  /// The engines asked, in order: switched on and set up.
+  List<String> get asked => [for (final e in searchEngines) if (isOn(e) && isSetUp(e)) e];
+
+  static EngineSettings read(PriceStore store) {
+    final on = <String, bool>{};
+    try {
+      final j = jsonDecode(store.meta(enginesMeta) ?? '{}');
+      if (j is Map) {
+        for (final e in searchEngines) {
+          if (j[e] is bool) on[e] = j[e] as bool;
+        }
+      }
+    } on FormatException {
+      // a damaged value: the defaults
+    }
+    return EngineSettings(
+      on: {'duckduckgo': true, 'brave': true, ...on},
+      braveKey: store.meta(braveKeyMeta) ?? '',
+      googleKey: store.meta(googleKeyMeta) ?? '',
+      googleCx: store.meta(googleCxMeta) ?? '',
+      searxngUrl: store.meta(searxngMeta) ?? '',
+    );
+  }
+}
+
+/// [engine] switched on or off (Settings › Web search).
+void setEngineOn(PriceStore store, String engine, bool on) {
+  if (!searchEngines.contains(engine)) throw ArgumentError(engine);
+  store.setMeta(enginesMeta, jsonEncode({...EngineSettings.read(store).on, engine: on}));
+}
+
+bool validBraveKey(String k) => RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(k);
+bool validGoogleKey(String k) => RegExp(r'^[A-Za-z0-9_-]{20,80}$').hasMatch(k);
+bool validGoogleCx(String k) => RegExp(r'^[A-Za-z0-9:_-]{5,80}$').hasMatch(k);
+
+/// A SearXNG server's address: https, a public host name, no query, no user info, at most 200
+/// characters ('' = none). The fetcher still refuses private addresses when it is asked.
+bool validSearxngUrl(String u) {
+  if (u.length > 200) return false;
+  final x = Uri.tryParse(u);
+  if (x == null || x.scheme != 'https' || x.host.isEmpty || x.hasQuery || x.hasFragment || x.userInfo.isNotEmpty || (x.hasPort && x.port != 443)) return false;
+  try {
+    checkUrl(u);
+    return true;
+  } on FetchError {
+    return false;
+  }
+}
 
 const maxWebResults = 12, maxTitleChars = 200, maxSnippetChars = 300, maxSearchPageChars = 2 * 1024 * 1024;
 
@@ -158,9 +245,80 @@ Future<List<WebResult>> braveSearch(PriceWatchCore core, String key, String quer
   return parseBrave(page.text);
 }
 
-/// (results, source): DuckDuckGo, else Brave with the user's key; ([], null) when neither
-/// answered. A refusal (HTTP 202, a block, robots) is no results; a cancel ends it (`aborted`).
-Future<({List<WebResult> results, String? source})> searchWeb(PriceWatchCore core, String query, {Area? area, FetchBudget? budget, String key = ''}) async {
+String googleAddress(String query, String cx, [Area? area]) {
+  final c = [for (final x in area?.countries ?? const <String>[]) if (RegExp(r'^[A-Za-z]{2}$').hasMatch(x)) x.toLowerCase()];
+  return Uri.https(googleHost, '/customsearch/v1', {'cx': cx, 'q': query, 'num': '10', if (c.length == 1) 'gl': c.first == 'uk' ? 'gb' : c.first}).toString();
+}
+
+String searxngAddress(String base, String query) {
+  final b = Uri.parse(base);
+  final path = b.path.endsWith('/') ? b.path.substring(0, b.path.length - 1) : b.path;
+  return b.replace(path: '$path/search', queryParameters: {'format': 'json', 'q': query}).toString();
+}
+
+/// A JSON answer's items as results (title, address, text under the fields named).
+List<WebResult> _jsonResults(String? text, String list, String urlField, String snippetField) {
+  Object? data;
+  try {
+    data = jsonDecode((text ?? '').length > maxSearchPageChars ? '' : text ?? '');
+  } on FormatException {
+    return const [];
+  }
+  final items = data is Map ? data[list] : null;
+  final out = <WebResult>[];
+  final seen = <String>{};
+  for (final item in items is List ? items : const []) {
+    if (item is! Map) continue;
+    final url = resultTarget(item[urlField] is String ? item[urlField] as String : null);
+    if (url == null || !seen.add(url)) continue;
+    final host = Uri.parse(url).host;
+    final title = _plain(item['title'], maxTitleChars);
+    out.add(WebResult(
+      title: title.isEmpty ? host : title,
+      url: url,
+      domain: registrableDomain(host).isEmpty ? host : registrableDomain(host),
+      snippet: _plain(item[snippetField], maxSnippetChars),
+    ));
+    if (out.length >= maxWebResults) break;
+  }
+  return out;
+}
+
+/// Google Programmable Search's JSON answer: items[] {title, link, snippet}.
+List<WebResult> parseGoogle(String? text) => _jsonResults(text, 'items', 'link', 'snippet');
+
+/// SearXNG's JSON answer: results[] {title, url, content}.
+List<WebResult> parseSearxng(String? text) => _jsonResults(text, 'results', 'url', 'content');
+
+/// Google's official search API with the user's key (a header, only to www.googleapis.com, never in
+/// the address) and search engine ID; nothing cached.
+Future<List<WebResult>> googleSearch(PriceWatchCore core, String key, String cx, String query, {Area? area, FetchBudget? budget}) async {
+  if (query.isEmpty || key.isEmpty || cx.isEmpty) return const [];
+  final page = await core.fetcher.fetch(
+    googleAddress(query, cx, area),
+    automated: false,
+    useCache: false,
+    allow: (u) => u.host.toLowerCase() == googleHost,
+    budget: budget,
+    accept: 'application/json',
+    extraHeaders: {'X-Goog-Api-Key': key, 'Accept': 'application/json'},
+  );
+  return parseGoogle(page.text);
+}
+
+/// The SearXNG server the user named (its own host only, nothing cached).
+Future<List<WebResult>> searxngSearch(PriceWatchCore core, String base, String query, {FetchBudget? budget}) async {
+  if (query.isEmpty || base.isEmpty) return const [];
+  final host = Uri.parse(base).host.toLowerCase();
+  final page = await core.fetcher.fetch(searxngAddress(base, query), automated: false, useCache: false, allow: (u) => u.host.toLowerCase() == host, budget: budget, accept: 'application/json');
+  return parseSearxng(page.text);
+}
+
+/// (results, source): every engine [engines] switches on and has set up is asked, one after the
+/// other; their results are merged taking turns, without duplicates, at most [maxMergedResults].
+/// source names the engines that answered ("duckduckgo+google"), null when none did. An engine
+/// that fails or refuses (HTTP 202, a block, robots) is skipped; a cancel ends it (`aborted`).
+Future<({List<WebResult> results, String? source})> searchWeb(PriceWatchCore core, String query, {Area? area, FetchBudget? budget, EngineSettings engines = const EngineSettings()}) async {
   Future<List<WebResult>> safe(Future<List<WebResult>> Function() f) async {
     try {
       return await f();
@@ -170,13 +328,27 @@ Future<({List<WebResult> results, String? source})> searchWeb(PriceWatchCore cor
     }
   }
 
-  final ddg = await safe(() => ddgSearch(core, query, area: area, budget: budget));
-  if (ddg.isNotEmpty) return (results: ddg, source: 'duckduckgo');
-  if (key.isNotEmpty) {
-    final brave = await safe(() => braveSearch(core, key, query, area: area, budget: budget));
-    if (brave.isNotEmpty) return (results: brave, source: 'brave');
+  final lists = <List<WebResult>>[], answered = <String>[];
+  for (final e in engines.asked) {
+    final found = await safe(() => switch (e) {
+      'duckduckgo' => ddgSearch(core, query, area: area, budget: budget),
+      'brave' => braveSearch(core, engines.braveKey, query, area: area, budget: budget),
+      'google' => googleSearch(core, engines.googleKey, engines.googleCx, query, area: area, budget: budget),
+      _ => searxngSearch(core, engines.searxngUrl, query, budget: budget),
+    });
+    if (found.isNotEmpty) {
+      lists.add(found);
+      answered.add(e);
+    }
   }
-  return (results: const <WebResult>[], source: null);
+  final merged = <WebResult>[];
+  final seen = <String>{};
+  for (var i = 0; merged.length < maxMergedResults && lists.any((l) => i < l.length); i++) {
+    for (final l in lists) {
+      if (i < l.length && seen.add(l[i].url) && merged.length < maxMergedResults) merged.add(l[i]);
+    }
+  }
+  return (results: merged, source: answered.isEmpty ? null : answered.join('+'));
 }
 
 /// For tests: the text of a parsed element (kept public so a fixture can be checked).

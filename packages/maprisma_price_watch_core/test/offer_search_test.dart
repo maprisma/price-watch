@@ -440,6 +440,57 @@ void main() {
     });
   });
 
+  group('search engines', () {
+    test('every switched-on engine is asked, merged taking turns, no duplicates; each key only to its own host', () async {
+      const google = 'https://www.googleapis.com/customsearch/v1?cx=abc123%3Axyz&q=Cordoba+C9&num=10&gl=de';
+      const searx = 'https://searx.example/search?format=json&q=Cordoba+C9';
+      final w = World(more: {
+        google: (Map<String, String> h) => h['x-goog-api-key'] == 'AIzaSyA-0123456789abcdefghij'
+            ? Canned(200, body: jsonEncode({'items': [
+                {'title': 'Cordoba C9 at G', 'link': 'https://g.example/c9', 'snippet': 'g'},
+                {'title': 'Thomann again', 'link': 'https://www.thomann.example/de/cordoba_c9.htm', 'snippet': ''},
+              ]}))
+            : Canned(403),
+        searx: Canned(200, body: jsonEncode({'results': [{'title': 'Cordoba C9 at S', 'url': 'https://s.example/c9', 'content': 's'}]})),
+      });
+      // defaults: DuckDuckGo on; Brave on but without a key; Google and SearXNG off
+      expect(EngineSettings.read(w.store).asked, ['duckduckgo']);
+      w.store.setMeta(googleKeyMeta, 'AIzaSyA-0123456789abcdefghij');
+      w.store.setMeta(googleCxMeta, 'abc123:xyz');
+      w.store.setMeta(searxngMeta, 'https://searx.example');
+      setEngineOn(w.store, 'google', true);
+      setEngineOn(w.store, 'searxng', true);
+      final r = await w.offers.search('Cordoba C9');
+      expect(r.source, 'duckduckgo+google+searxng');
+      final urls = [for (final c in r.cards) c.result.url];
+      expect(urls.toSet().length, urls.length, reason: 'no duplicates');
+      expect(urls, containsAll(['https://g.example/c9', 'https://s.example/c9']));
+      // the Google key: a header to www.googleapis.com only, never in an address
+      expect([for (final q in w.transport.requests) if (q.$3.containsKey('x-goog-api-key')) q.$1.host], ['www.googleapis.com']);
+      expect(w.fetched.any((u) => u.contains('AIzaSy')), isFalse);
+      expect(() => w.core.fetcher.fetch('https://evil.example/x', extraHeaders: {'X-Goog-Api-Key': 'k'}), throwsA(isA<FetchError>()));
+      // switched off: not asked
+      setEngineOn(w.store, 'duckduckgo', false);
+      setEngineOn(w.store, 'searxng', false);
+      expect(EngineSettings.read(w.store).asked, ['google']);
+    });
+
+    test('merging and checks', () async {
+      expect(validSearxngUrl('https://searx.example'), isTrue);
+      expect(validSearxngUrl('https://searx.example/path/'), isTrue);
+      for (final bad in ['http://searx.example', 'https://searx.example/?q=x', 'https://u:p@searx.example', 'searx.example', 'https://searx.example:8080']) {
+        expect(validSearxngUrl(bad), isFalse, reason: bad);
+      }
+      expect(validGoogleKey('AIzaSyA-0123456789abcdefghij'), isTrue);
+      expect(validGoogleKey('short'), isFalse);
+      expect(validGoogleCx('abc123:xyz'), isTrue);
+      expect(validGoogleCx('a b'), isFalse);
+      expect(searxngAddress('https://searx.example/sx/', 'a b'), 'https://searx.example/sx/search?format=json&q=a+b');
+      expect(parseGoogle('{"items": [{"title": "<b>A</b>", "link": "http://plain.example/x"}, {"title": "B", "link": "https://b.example/x"}]}').map((x) => x.url), ['https://b.example/x']);
+      expect(parseSearxng('not json'), isEmpty);
+    });
+  });
+
   group('Antigravity round 4', () {
     test('M1: the set\'s target goes back in the draft\'s or watch\'s currency; an unconvertible prompt target is no target; a popover value is no prompt chip', () async {
       final w = World();

@@ -274,13 +274,14 @@ final class Fetcher {
     Map<String, String> extraHeaders = const {},
   }) async {
     var uri = checkUrl(url);
-    // only a search API's key and what to accept; the key goes to Brave's API and nowhere else
+    // only a search API's key and what to accept; each key goes to its own API and nowhere else
+    const keyHosts = {'x-subscription-token': 'api.search.brave.com', 'x-goog-api-key': 'www.googleapis.com'};
     for (final e in extraHeaders.entries) {
       final k = e.key.toLowerCase();
-      if (!(k == 'accept' || k == 'x-subscription-token') || e.value.isEmpty || e.value.length > 200 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(e.value)) {
+      if (!(k == 'accept' || keyHosts.containsKey(k)) || e.value.isEmpty || e.value.length > 200 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(e.value)) {
         throw FetchError('bad_header', k);
       }
-      if (k == 'x-subscription-token' && uri.host.toLowerCase() != 'api.search.brave.com') throw FetchError('bad_header', 'the search key goes only to Brave');
+      if (keyHosts.containsKey(k) && uri.host.toLowerCase() != keyHosts[k]) throw FetchError('bad_header', 'a search key goes only to its own service');
     }
     // an API's answer (sent with a key) is never kept
     if (extraHeaders.isNotEmpty) useCache = false;
