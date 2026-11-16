@@ -216,7 +216,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-trust-checks')));
     await settle(tester);
     expect(w.services.settings.read()['trust_checks'], isFalse);
-    expect(find.text('Off'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('settings-safe-browsing')), matching: find.text('Off')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('settings-safe-browsing-edit')));
     await settle(tester);
     await tester.enterText(find.byKey(const ValueKey('safe-browsing-field')), 'AIzaTestKey1234');

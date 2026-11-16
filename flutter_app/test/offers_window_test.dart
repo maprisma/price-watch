@@ -188,22 +188,60 @@ void main() {
     expect(find.byKey(const ValueKey('no-watches')), findsNothing);
   });
 
-  testWidgets('Settings › Web search: the Brave key (kept private, checked) and the area', (tester) async {
+  testWidgets('Settings › Web search: engines switched on and off, keys kept private and checked, help with links, the area', (tester) async {
     final w = await openWindow(tester, webSearch: false);
     final model = w.state(tester).model;
     await tester.tap(find.byKey(const ValueKey('nav-settings')));
     await settle(tester);
-    await tapOn(tester, find.byKey(const ValueKey('settings-brave-edit')));
-    await tester.enterText(find.byKey(const ValueKey('brave-field')), 'short');
-    await tester.tap(find.byKey(const ValueKey('brave-save')));
+    expect(model.engines.asked, ['duckduckgo'], reason: 'DuckDuckGo on; Brave on but without a key; no key comes with the app');
+    expect(find.text('Switched on, but its key is missing'), findsOneWidget);
+    // Brave: a wrong key is refused, a right one saved privately
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-brave-edit')));
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$braveKeyMeta')), 'short');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
     await settle(tester);
-    expect(model.braveKey, '');
-    await tapOn(tester, find.byKey(const ValueKey('settings-brave-edit')));
-    await tester.enterText(find.byKey(const ValueKey('brave-field')), 'BSA0123456789abcdefXYZ');
-    await tester.tap(find.byKey(const ValueKey('brave-save')));
+    expect(model.engines.braveKey, '');
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-brave-edit')));
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$braveKeyMeta')), 'BSA0123456789abcdefXYZ');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
     await settle(tester);
     expect(w.store.meta(braveKeyMeta), 'BSA0123456789abcdefXYZ');
     expect(w.services.settings.read().values.whereType<String>().any((v) => v.contains('BSA0')), isFalse);
+    expect(find.text('Saved, ending in fXYZ'), findsOneWidget);
+    // Google: key and ID; a saved key switches it on; an empty key field keeps the saved key
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-google-edit')));
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$googleKeyMeta')), 'AIzaSyA-0123456789abcdefghij');
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$googleCxMeta')), 'abc123:xyz');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
+    await settle(tester);
+    expect(model.engines.asked, ['duckduckgo', 'brave', 'google']);
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-google-edit')));
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('engine-field-$googleKeyMeta'))).controller!.text, '', reason: 'a saved key is never shown');
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$googleCxMeta')), 'def456:uvw');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
+    await settle(tester);
+    expect((model.engines.googleKey, model.engines.googleCx), ('AIzaSyA-0123456789abcdefghij', 'def456:uvw'));
+    // SearXNG: only an https address without a query
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-searxng-edit')));
+    await tester.enterText(find.byKey(const ValueKey('engine-field-$searxngMeta')), 'http://searx.example');
+    await tester.tap(find.byKey(const ValueKey('engine-save')));
+    await settle(tester);
+    expect(model.engines.searxngUrl, '');
+    // switched off; Remove takes the key and switches it off
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-duckduckgo')));
+    expect(model.engines.asked, ['brave', 'google']);
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-brave-edit')));
+    await tester.tap(find.byKey(const ValueKey('engine-remove')));
+    await settle(tester);
+    expect((model.engines.braveKey, model.engines.isOn('brave')), ('', false));
+    // the help: numbered steps and the pages to open
+    await tapOn(tester, find.byKey(const ValueKey('settings-engine-google-help')));
+    expect(find.textContaining('Google may no longer offer this to new projects'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('engine-link-$googleKeyPage')));
+    await settle(tester);
+    expect(w.opened, contains(googleKeyPage));
+    await tester.tap(find.text('Close'));
+    await settle(tester);
     model.setDefaultArea(3);
     expect(model.defaultSet.areaId, 3);
   });

@@ -183,8 +183,10 @@
     <li><b>Nothing is ticked for you.</b> Tick the pages that show your product. <b>Open</b> shows a page in the browser.</li>
     <li>Another area chip reads the prices again for that area.</li>
   </ul>
-  <p>The search goes to DuckDuckGo. When DuckDuckGo refuses (it does so at times for programs), Brave Search answers
-  if you entered your own free Brave Search API key in Settings › Web search (chapter 10).</p>
+  <p>The search goes to every search engine you switched on in Settings › Web search: DuckDuckGo (no key), and with
+  your own free keys Brave Search and Google, or your own SearXNG server. Their results are shown together, each page
+  once. When DuckDuckGo refuses (it does so at times for programs), the others still answer (see
+  <a href="#search-keys">Getting free search keys</a>).</p>
 
   <h2 id="watching">Watch selected, and Undo</h2>
   <p><b>Watch N selected pages</b> makes the watch with exactly those pages and selects it. Its first check
@@ -570,9 +572,13 @@
         then you can add a note about what is wrong, saved next to it.</td></tr>
       <tr><th>Pause between requests to one shop</th><td>2 to 30 seconds (normally 5). One request per shop at a time,
         shared by all watches.</td></tr>
-      <tr><th>Web search</th><td><b>Area for searches and new watches</b> (delivery and currency of the prices), and the
-        <b>Brave Search API key</b>: Brave answers when DuckDuckGo refuses. The key is yours (free for about 2,000
-        searches a month, <b>Get a free key at Brave</b>), kept in the private database and sent only to Brave.</td></tr>
+      <tr><th>Web search</th><td><b>Area for searches and new watches</b> (delivery and currency of the prices), and one
+        switch per search engine: <b>DuckDuckGo</b>, <b>Brave Search</b>, <b>Google</b>, <b>SearXNG</b>. Every engine
+        that is switched on and set up is asked; its line says <b>Ready</b>, <b>Off</b> or <b>Switched on, but its key is
+        missing</b>. <b>Set…</b> enters a key (hidden; leaving it empty keeps the saved one; <b>Remove</b> deletes it),
+        and a saved key switches its engine on. <b>How to get a free key</b> shows the steps below with buttons to the
+        right pages. No key comes with Price Watch: the keys are yours, kept in the private database and each sent only
+        to its own service.</td></tr>
       <tr><th>Shop trust</th><td><b>Look up shops during checks</b> (domain age, Impressum, Safe Browsing with a key),
         <b>Look again after</b> 1 to 30 days, and the <b>Google Safe Browsing key</b>.</td></tr>
       <tr><th>Background checks</th><td>See chapter 8; <b>Bar icon</b> says how to add the icon on your desktop.</td></tr>
@@ -583,6 +589,29 @@
   </table>
   <div class="warn"><p><b>Caution</b> With a Google Safe Browsing key, the addresses of the shops' home and product pages
   go to Google to be checked. Google's free API is for non-commercial use.</p></div>
+
+  <h2 id="search-keys">Getting free search keys</h2>
+  <p>DuckDuckGo needs nothing, but it answers programs only at times. A second engine with your own free key makes
+  the search reliable. Open Settings › Web search, press <b>How to get a free key</b> next to the engine, then
+  <b>Set…</b>.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Brave Search</th><td>1. Open Brave's API dashboard (api-dashboard.search.brave.com) and create an account.
+        2. Choose the Free plan of the Search API — about 2,000 searches a month; Brave may ask for a card to prevent
+        abuse, the free plan costs nothing. 3. Under <b>API Keys</b>, create a key and copy it. 4. Press <b>Set…</b>,
+        paste it and press <b>Save</b>.</td></tr>
+      <tr><th>Google</th><td>Google's official Programmable Search API: real Google results, 100 searches a day free.
+        1. Create a search engine at Google Programmable Search, choose <b>Search the entire web</b> and copy its
+        <b>Search engine ID</b>. 2. On the Custom Search JSON API page press <b>Get a Key</b>, pick or create a project
+        and copy the key. 3. Press <b>Set…</b>, paste both and press <b>Save</b>. Google may no longer offer this to new
+        projects; then use Brave.</td></tr>
+      <tr><th>SearXNG</th><td>Combines many search engines and needs no key: enter the https address of your own SearXNG
+        server. Its settings must allow the JSON format (<code>search: formats: [html, json]</code>); public servers
+        usually don't.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Note</b> Each key is sent only to its own service (Google's in a header, never in an
+  address), never cached, logged or sent on a redirect. Search results are not kept.</p></div>
 </section>
 
 <!-- ============================== 12 Keys ============================== -->
@@ -653,8 +682,9 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Size and time limits on every page; one request per shop at a time, with a pause between them;
       <code>robots.txt</code> honoured for everything Price Watch does by itself. A page you paste is read as you asked.</li>
     <li>Web page content is only data: shown as plain text, never run, never taken as instructions.</li>
-    <li>What leaves this computer: the page requests to the shops, your search words to DuckDuckGo (and, only with
-      your key, to Brave Search — the key goes nowhere else), the European Central Bank's daily rates, a shop's
+    <li>What leaves this computer: the page requests to the shops, your search words to the search engines you switched on
+      (DuckDuckGo; only with your keys Brave Search and Google; your SearXNG server — each key goes only to its own
+      service), the European Central Bank's daily rates, a shop's
       domain to its registry, and — only with a key — the shops' addresses to Google Safe Browsing. Search results
       are not kept.</li>
     <li>Ask AI sends your request, the area, how it was read and your preferred shops' domains to the helper chosen

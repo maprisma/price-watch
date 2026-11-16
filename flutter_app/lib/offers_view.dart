@@ -45,7 +45,7 @@ class OffersResults extends StatelessWidget {
         : left > 0
         ? trf('Reading prices… {0} left', [left])
         : cards.isNotEmpty
-        ? (r?.source == 'brave' ? trf('Results from {0}. Select the pages that show your product.', ['Brave Search']) : r?.source == 'duckduckgo' ? trf('Results from {0}. Select the pages that show your product.', ['DuckDuckGo']) : tr('Select the pages that show your product.'))
+        ? (r?.source == null || r!.source == 'url' ? tr('Select the pages that show your product.') : trf('Results from {0}. Select the pages that show your product.', [r.source!.split('+').map((e) => const {'duckduckgo': 'DuckDuckGo', 'brave': 'Brave Search', 'google': 'Google', 'searxng': 'SearXNG'}[e] ?? e).join(', ')]))
         : '';
     final n = s.picked.length;
     final watchLabel = s.watchId != null

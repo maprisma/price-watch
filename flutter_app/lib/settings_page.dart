@@ -180,7 +180,7 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
                 }
               },
             ),
-            SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to DuckDuckGo and, with your key, to Brave Search; the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.')),
+            SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.')),
           ],
         ),
       ],
@@ -188,11 +188,18 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
   }
 
   Widget _webSearchSection(BuildContext context) {
-    final key = model.braveKey;
     final set = model.defaultSet;
+    final e = model.engines;
+    String state(String engine) => !e.isOn(engine)
+        ? tr('Off')
+        : e.isSetUp(engine)
+        ? tr('Ready')
+        : engine == 'searxng'
+        ? tr('Switched on, but its address is missing')
+        : tr('Switched on, but its key is missing');
     return SettingsSection(
       title: tr('Web search'),
-      note: tr('A search asks DuckDuckGo first. When DuckDuckGo refuses it, Brave Search answers with this key (yours, free for about 2,000 searches a month); it is sent only to Brave.'),
+      note: tr('Price Watch asks every search engine you switch on and shows their results together. DuckDuckGo needs no key; Brave and Google need your own free key (none comes with the app), SearXNG the address of a server.'),
       children: [
         SettingsChoice<int>(
           key: const ValueKey('settings-search-area'),
@@ -202,27 +209,75 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
           choices: [for (final a in model.areas) (a.id, a.name)],
           onChanged: (v) => setState(() => model.setDefaultArea(v)),
         ),
-        SettingsItem(
-          key: const ValueKey('settings-brave'),
-          title: tr('Brave Search API key'),
-          description: key.isEmpty ? tr('No key: only DuckDuckGo is asked') : tr('Key saved: Brave answers when DuckDuckGo refuses'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(key: const ValueKey('settings-brave-get'), onPressed: () => model.services.open(braveKeyPage), child: Text(tr('Get a free key at Brave'))),
-              TextButton(key: const ValueKey('settings-brave-edit'), onPressed: () => _braveKey(context), child: Text(key.isEmpty ? tr('Set…') : tr('Change…'))),
-            ],
+        for (final g in engineSetup) ...[
+          SettingsToggle(
+            key: ValueKey('settings-engine-${g.engine}'),
+            title: g.name,
+            description: g.engine == 'duckduckgo' ? '${state(g.engine)} · ${g.steps.first}' : state(g.engine),
+            value: e.isOn(g.engine),
+            onChanged: (v) => setState(() => model.setEngine(g.engine, v)),
           ),
-        ),
+          if (g.fields.isNotEmpty)
+            SettingsItem(
+              key: ValueKey('settings-engine-${g.engine}-setup'),
+              title: g.engine == 'searxng' ? tr('Server address') : g.engine == 'google' ? tr('API key and search engine ID') : tr('API key'),
+              description: _engineSaved(e, g.engine),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(key: ValueKey('settings-engine-${g.engine}-help'), onPressed: () => _engineHelp(context, g), child: Text(g.engine == 'searxng' ? tr('How to set it up') : tr('How to get a free key'))),
+                  TextButton(key: ValueKey('settings-engine-${g.engine}-edit'), onPressed: () => _engineEdit(context, g), child: Text(e.isSetUp(g.engine) ? tr('Change…') : tr('Set…'))),
+                ],
+              ),
+            ),
+        ],
       ],
     );
   }
 
-  Future<void> _braveKey(BuildContext context) async {
-    final result = await showDialog<String>(context: context, builder: (_) => _BraveKeyDialog(current: model.braveKey));
+  String _engineSaved(EngineSettings e, String engine) {
+    String end(String k) => k.length <= 4 ? k : k.substring(k.length - 4);
+    return switch (engine) {
+      'brave' => e.braveKey.isEmpty ? tr('None yet') : trf('Saved, ending in {0}', [end(e.braveKey)]),
+      'google' => e.googleKey.isEmpty || e.googleCx.isEmpty ? tr('None yet') : trf('Saved, ending in {0}', [end(e.googleKey)]),
+      _ => e.searxngUrl.isEmpty ? tr('None yet') : e.searxngUrl,
+    };
+  }
+
+  Future<void> _engineHelp(BuildContext context, EngineSetup g) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(g.name),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final t in g.steps) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(t)),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final (label, url) in g.links)
+                  TextButton(key: ValueKey('engine-link-$url'), onPressed: () => model.services.open(url), child: Text(label)),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Close')))],
+    ),
+  );
+
+  Future<void> _engineEdit(BuildContext context, EngineSetup g) async {
+    final e = model.engines;
+    final current = {braveKeyMeta: e.braveKey, googleKeyMeta: e.googleKey, googleCxMeta: e.googleCx, searxngMeta: e.searxngUrl};
+    final result = await showDialog<Map<String, String>>(context: context, builder: (_) => _EngineDialog(setup: g, current: current));
     if (result == null || !context.mounted) return;
-    if (!model.setBraveKey(result)) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('That is not a Brave Search API key'))));
+    if (result.isEmpty) {
+      model.removeEngine(g.engine);
+    } else if (!model.saveEngine(g.engine, result)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(g.engine == 'searxng' ? tr('That is not an https address of a server') : tr('That is not a valid key or ID'))));
     }
     setState(() {});
   }
@@ -356,41 +411,84 @@ class _SafeBrowsingDialogState extends State<_SafeBrowsingDialog> {
   );
 }
 
-class _BraveKeyDialog extends StatefulWidget {
-  const _BraveKeyDialog({required this.current});
-  final String current;
+/// One search engine in Settings › Web search: its fields (meta key, label, secret), the steps
+/// to get a free key and the pages they name.
+typedef EngineSetup = ({String engine, String name, List<(String, String, bool)> fields, List<String> steps, List<(String, String)> links});
+
+/// The engines' set-up, in the interface's language. No key comes with the app: each user
+/// brings their own (public code, the services' terms).
+List<EngineSetup> get engineSetup => [
+  (engine: 'duckduckgo', name: 'DuckDuckGo', fields: [], steps: [
+    tr('No key needed. DuckDuckGo answers automated searches only at times (it shows a bot check instead); Price Watch never works around that, the other engines answer then.'),
+  ], links: []),
+  (engine: 'brave', name: 'Brave Search', fields: [(braveKeyMeta, tr('API key'), true)], steps: [
+    tr('1. Open Brave’s API dashboard and create an account.'),
+    tr('2. Choose the Free plan of the Search API (about 2,000 searches a month; Brave may ask for a card to prevent abuse, the free plan costs nothing).'),
+    tr('3. Under API Keys, create a key and copy it.'),
+    tr('4. Press Set…, paste it and press Save.'),
+  ], links: [(tr('Open Brave’s API dashboard'), braveKeyPage)]),
+  (engine: 'google', name: 'Google', fields: [(googleKeyMeta, tr('API key'), true), (googleCxMeta, tr('Search engine ID'), false)], steps: [
+    tr('Google’s official Programmable Search API: real Google results, 100 searches a day free.'),
+    tr('1. Create a search engine at Google Programmable Search, choose “Search the entire web” and copy its Search engine ID.'),
+    tr('2. On the Custom Search JSON API page press “Get a Key”, pick or create a project and copy the key.'),
+    tr('3. Press Set…, paste both and press Save. Google may no longer offer this to new projects; then use Brave.'),
+  ], links: [(tr('Create a search engine'), googleEnginePage), (tr('Get a Google API key'), googleKeyPage)]),
+  (engine: 'searxng', name: 'SearXNG', fields: [(searxngMeta, tr('Server address (https://…)'), false)], steps: [
+    tr('SearXNG combines many search engines and needs no key: enter the address of your own SearXNG server. Its settings must allow the JSON format (search: formats: [html, json]); public servers usually don’t.'),
+  ], links: [(tr('SearXNG settings'), searxngPage)]),
+];
+
+/// An engine's keys or address: secret fields hidden (empty keeps the saved key), Save, Remove.
+/// Pops the values (meta key → text), {} for Remove, null for Cancel.
+class _EngineDialog extends StatefulWidget {
+  const _EngineDialog({required this.setup, required this.current});
+  final EngineSetup setup;
+  final Map<String, String> current;
   @override
-  State<_BraveKeyDialog> createState() => _BraveKeyDialogState();
+  State<_EngineDialog> createState() => _EngineDialogState();
 }
 
-class _BraveKeyDialogState extends State<_BraveKeyDialog> {
-  late final controller = TextEditingController(text: widget.current);
+class _EngineDialogState extends State<_EngineDialog> {
+  // a secret field starts empty (the saved key is never shown); an empty one keeps it
+  late final fields = {for (final (k, _, secret) in widget.setup.fields) k: TextEditingController(text: secret ? '' : widget.current[k] ?? '')};
+
+  bool get saved => widget.setup.fields.any((f) => (widget.current[f.$1] ?? '').isNotEmpty);
 
   @override
   void dispose() {
-    controller.dispose();
+    for (final c in fields.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr('Brave Search API key')),
+    title: Text(widget.setup.name),
     content: SizedBox(
       width: 460,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(tr('A key of the Brave Search API (free plan) from api-dashboard.search.brave.com. It is kept in Price Watch’s private database and sent only to Brave.'), style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 12),
-          TextField(key: const ValueKey('brave-field'), controller: controller, autofocus: true, obscureText: true, decoration: InputDecoration(labelText: tr('Key'))),
+          Text(tr('Kept in Price Watch’s private database and sent only to this service.'), style: Theme.of(context).textTheme.bodySmall),
+          for (final (k, label, secret) in widget.setup.fields) ...[
+            const SizedBox(height: 12),
+            TextField(
+              key: ValueKey('engine-field-$k'),
+              controller: fields[k],
+              autofocus: k == widget.setup.fields.first.$1,
+              obscureText: secret,
+              decoration: InputDecoration(labelText: label, helperText: secret && (widget.current[k] ?? '').isNotEmpty ? tr('Empty: the saved key stays') : null),
+            ),
+          ],
         ],
       ),
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
-      if (widget.current.isNotEmpty) TextButton(key: const ValueKey('brave-remove'), onPressed: () => Navigator.pop(context, ''), child: Text(tr('Remove'))),
-      FilledButton(key: const ValueKey('brave-save'), onPressed: () => Navigator.pop(context, controller.text), child: Text(tr('Save'))),
+      if (saved) TextButton(key: const ValueKey('engine-remove'), onPressed: () => Navigator.pop(context, <String, String>{}), child: Text(tr('Remove'))),
+      FilledButton(key: const ValueKey('engine-save'), onPressed: () => Navigator.pop(context, {for (final e in fields.entries) e.key: e.value.text}), child: Text(tr('Save'))),
     ],
   );
 }

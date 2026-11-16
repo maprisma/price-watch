@@ -707,17 +707,44 @@ final class PriceModel extends ChangeNotifier {
     }
   }
 
-  /// The Brave Search API key (Settings; kept in the private database, '' = none): the field's
-  /// search asks Brave when DuckDuckGo refuses. Sent only to api.search.brave.com.
-  String get braveKey => store.meta(braveKeyMeta) ?? '';
+  /// Settings › Web search: the engines' switches, keys and the SearXNG address (the private
+  /// database; each key is sent only to its own service).
+  EngineSettings get engines => EngineSettings.read(store);
 
-  /// False: not a key (letters, digits, - and _, 16–128).
-  bool setBraveKey(String key) {
-    final k = key.trim();
-    if (k.isNotEmpty && !RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(k)) return false;
-    store.setMeta(braveKeyMeta, k);
+  void setEngine(String engine, bool on) {
+    setEngineOn(store, engine, on);
+    notifyListeners();
+  }
+
+  /// The fields of [engine] saved ([values]: meta key → text). An empty secret field keeps the
+  /// saved key; a saved key or address switches its engine on. False: a value is not valid
+  /// (nothing saved).
+  bool saveEngine(String engine, Map<String, String> values) {
+    final v = {for (final e in values.entries) e.key: e.value.trim()};
+    final check = <String, bool Function(String)>{braveKeyMeta: validBraveKey, googleKeyMeta: validGoogleKey, googleCxMeta: validGoogleCx, searxngMeta: validSearxngUrl};
+    for (final e in v.entries) {
+      if (!check.containsKey(e.key) || e.value.isNotEmpty && !check[e.key]!(e.value)) return false;
+    }
+    for (final e in v.entries) {
+      if (e.value.isNotEmpty) store.setMeta(e.key, e.value);
+    }
+    if (engines.isSetUp(engine)) setEngineOn(store, engine, true);
     notifyListeners();
     return true;
+  }
+
+  /// [engine]'s keys (or address) removed, the engine switched off.
+  void removeEngine(String engine) {
+    for (final k in switch (engine) {
+      'brave' => [braveKeyMeta],
+      'google' => [googleKeyMeta, googleCxMeta],
+      'searxng' => [searxngMeta],
+      _ => const <String>[],
+    }) {
+      store.setMeta(k, '');
+    }
+    setEngineOn(store, engine, false);
+    notifyListeners();
   }
 
   /// The Google Safe Browsing key (Settings; kept in the private database, '' = off).
