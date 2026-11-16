@@ -901,8 +901,12 @@ Uwe, 2026-11-16: "apply all also to price watch" — Shop Watch 0.6's concept
   becomes "any drop" and the results say **No target price set**.
 - **Find more** searches the watch's EAN and words; a watch whose name is only a placeholder (a
   pasted page's address, "EAN …") and has no EAN/model searches nothing (`no_words`, said so).
-- **Busy**: Watch selected / Add selected pages put `PriceModel.firstCheckId` into `checking` for
-  the whole first check, whatever happens to the results meanwhile.
+- **Busy**: Watch selected / Add selected pages count as running first checks (`_firstChecks`, in
+  `busy`) for the whole check, whatever happens to the results meanwhile; two at once count twice.
+- **Exchange rates**: one `rates()` future per search (`OffersState.rates`), kept when a chip reads
+  the prices again; a target chip's × converts the set's target to the draft's currency; a prompt
+  target that can't be converted is no target (never the set's). A watch gone (remove, Undo, the
+  CLI) closes its Find more results in `reload()`; the empty watch's paste field keeps to an "only" list.
 - **Upgrades** (`PriceStore._simpleFirst`, once): the starter list goes (or becomes an ordinary list when
   something uses it), vendor search templates are cleared, a Standard set still at 30 days / 10 pages
   gets 90 / 50.
