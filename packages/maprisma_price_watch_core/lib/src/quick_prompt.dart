@@ -262,23 +262,29 @@ final _deliveryPatterns = [
   // de
   '(?:(?:lieferung|lieferbar|geliefert|versand|lieferzeit)\\s+)?innerhalb\\s+(?:von\\s+)?$_n\\s+(?:$_dayUnits)',
   '(?:lieferung|lieferzeit|lieferbar|geliefert)\\s+(?:in\\s+)?(?:max\\.?\\s+|maximal\\s+|höchstens\\s+|bis\\s+)?$_n\\s+(?:$_dayUnits)',
-  'in\\s+$_n\\s+(?:$_dayUnits)\\s+(?:geliefert|lieferbar|da)',
+  'in\\s+$_n\\s+(?:$_dayUnits)\\s+(?:geliefert(?:\\s+werden)?|lieferbar|da)',
   // fr
   '(?:(?:livré|livrée|livraison|expédié)\\s+)?(?:sous|en\\s+moins\\s+de|d\'ici)\\s+$_n\\s+(?:$_dayUnits)',
   'livraison\\s+(?:en\\s+)?$_n\\s+(?:$_dayUnits)',
+  'sous\\s+$_n\\s+(?:$_dayUnits)',
   // es
   '(?:entrega|envío|envio|entregado|recibir(?:lo)?)\\s+en\\s+(?:menos\\s+de\\s+|un\\s+máximo\\s+de\\s+)?$_n\\s+(?:$_dayUnits)',
   'en\\s+menos\\s+de\\s+$_n\\s+(?:$_dayUnits)',
+  'en\\s+$_n\\s+(?:$_dayUnits)',
   // it
   '(?:(?:consegna|consegnato|spedizione)\\s+)?entro\\s+$_n\\s+(?:$_dayUnits)',
   'consegna\\s+in\\s+$_n\\s+(?:$_dayUnits)',
+  'entro\\s+$_n\\s+(?:$_dayUnits)',
   // pt
   '(?:(?:entrega|entregue|envio)\\s+)?(?:em\\s+até|em\\s+no\\s+máximo|dentro\\s+de)\\s+$_n\\s+(?:$_dayUnits)',
+  'em\\s+$_n\\s+(?:$_dayUnits)',
   // nl
   '(?:(?:geleverd|levering|bezorgd|bezorging)\\s+)?binnen\\s+$_n\\s+(?:$_dayUnits)',
+  'in\\s+$_n\\s+(?:$_dayUnits)\\s+(?:geleverd|bezorgd)',
   // pl
   '(?:(?:dostawa|dostawą|dostarczenie|wysyłka)\\s+)?w\\s+ciągu\\s+$_n\\s+(?:$_dayUnits)',
   '(?:dostawa|dostawą|dostarczenie)\\s+(?:do\\s+)?$_n\\s+(?:$_dayUnits)',
+  'w\\s+$_n\\s+(?:$_dayUnits)',
 ];
 
 /// For N days/weeks/months.
@@ -307,7 +313,7 @@ const _paymentWords = <(String, String, bool)>[
   ('tarjeta de crédito', 'card', true), ('carta di credito', 'card', true), ('cartão de crédito', 'card', true), ('creditcard', 'card', true), ('karta kredytowa', 'card', true), ('kartą kredytową', 'card', true),
   ('visa', 'card', false), ('mastercard', 'card', true), ('card', 'card', false), ('karte', 'card', false), ('carte', 'card', false), ('tarjeta', 'card', false), ('carta', 'card', false), ('cartão', 'card', false), ('kaart', 'card', false), ('karta', 'card', false), ('kartą', 'card', false),
   ('auf rechnung', 'invoice', true), ('kauf auf rechnung', 'invoice', true), ('on invoice', 'invoice', true), ('invoice', 'invoice', true), ('rechnung', 'invoice', false), ('facture', 'invoice', false), ('factura', 'invoice', false), ('fattura', 'invoice', false),
-  ('fatura', 'invoice', false), ('op rekening', 'invoice', true), ('factuur', 'invoice', false), ('achteraf betalen', 'invoice', true), ('przelewem po', 'invoice', true), ('faktura', 'invoice', false), ('fakturę', 'invoice', false),
+  ('fatura', 'invoice', false), ('op rekening', 'invoice', true), ('op factuur', 'invoice', true), ('factuur', 'invoice', false), ('achteraf betalen', 'invoice', true), ('przelewem po', 'invoice', true), ('faktura', 'invoice', false), ('fakturę', 'invoice', false), ('fakturą', 'invoice', true),
   ('bank transfer', 'bank_transfer', true), ('wire transfer', 'bank_transfer', true), ('überweisung', 'bank_transfer', true), ('virement', 'bank_transfer', true), ('transferencia', 'bank_transfer', true), ('bonifico', 'bank_transfer', true),
   ('transferência', 'bank_transfer', true), ('overschrijving', 'bank_transfer', true), ('przelew', 'bank_transfer', true), ('przelewem', 'bank_transfer', true),
   ('direct debit', 'direct_debit', true), ('lastschrift', 'direct_debit', true), ('sepa-lastschrift', 'direct_debit', true), ('prélèvement', 'direct_debit', true), ('domiciliación', 'direct_debit', true), ('addebito diretto', 'direct_debit', true),

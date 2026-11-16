@@ -403,6 +403,24 @@ const _migrations = <String>[
     PRIMARY KEY (watch_id, url)
   );
   ''',
+  // 11: per-area shop-list controls and shared sample-search status.
+  '''
+  ALTER TABLE areas ADD COLUMN shop_schedule TEXT NOT NULL DEFAULT 'monthly' CHECK (shop_schedule IN ('off','weekly','monthly'));
+  ALTER TABLE areas ADD COLUMN shops_refreshed_at TEXT;
+  CREATE TABLE shop_status (
+    domain TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    reason TEXT,
+    template TEXT,
+    checked_at TEXT NOT NULL
+  );
+  CREATE TABLE area_shops (
+    area_id INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+    domain TEXT NOT NULL,
+    use TEXT NOT NULL DEFAULT 'auto' CHECK (use IN ('auto','off')),
+    PRIMARY KEY (area_id,domain)
+  );
+  ''',
 ];
 
 /// The newest schema this build knows.

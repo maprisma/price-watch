@@ -15,6 +15,7 @@ import 'models.dart';
 import 'runner_lock.dart';
 import 'schedule.dart';
 import 'shop_finder.dart';
+import 'shop_lists.dart';
 import 'store.dart';
 import 'trust.dart';
 
@@ -299,6 +300,24 @@ final class PriceWatchCore {
   /// after construction: it reads pages through this core.
   ShopFinder? finder;
   final DateTime Function() _clock;
+
+  /// Shop-list API for the app and CLI. Refresh uses refresh.lock, independently of checks.
+  ShopListService get shopLists => ShopListService(this, clock: _clock);
+  Map<String, Object?> shopList(int areaId, {Area? draft}) =>
+      shopLists.shopList(areaId, draft: draft);
+  void setShopSchedule(int areaId, String schedule) =>
+      shopLists.setShopSchedule(areaId, schedule);
+  void setShopUse(int areaId, String domain, String use) =>
+      shopLists.setShopUse(areaId, domain, use);
+  Future<Map<String, Object?>> refreshShops(
+    int areaId, {
+    void Function(int done, int total, String name)? progress,
+    ShopRefreshCancel? cancel,
+  }) => shopLists.refreshShops(areaId, progress: progress, cancel: cancel);
+  Future<List<Map<String, Object?>>> refreshDue({
+    void Function(int done, int total, String name)? progress,
+    ShopRefreshCancel? cancel,
+  }) => shopLists.refreshDue(progress: progress, cancel: cancel);
 
   // --- exchange rates -------------------------------------------------------------------
 
@@ -698,19 +717,23 @@ final class PriceWatchCore {
   /// The timer's tick: every watch that is due now (schedule.dart), each checked once.
   /// A watch without pages that is due to look for shops ([ShopFinder.autoDue]) comes along,
   /// one per tick (Find shops is bounded by its own time cap).
-  Future<RunSummary> runDue({String trigger = 'timer'}) => runWatches(
-    () {
-      final all = store.watches();
-      final now = _clock();
-      final f = finder;
-      final searching = f == null
-          ? null
-          : all.where((w) => f.autoDue(w, now)).firstOrNull;
-      return [for (final w in dueWatches(all, now)) w.id, ?searching?.id];
-    },
-    trigger: trigger,
-    still: isDue,
-  );
+  Future<RunSummary> runDue({String trigger = 'timer'}) async {
+    final result = await runWatches(
+      () {
+        final all = store.watches();
+        final now = _clock();
+        final f = finder;
+        final searching = f == null
+            ? null
+            : all.where((w) => f.autoDue(w, now)).firstOrNull;
+        return [for (final w in dueWatches(all, now)) w.id, ?searching?.id];
+      },
+      trigger: trigger,
+      still: isDue,
+    );
+    if (result.status != 'busy') await refreshDue();
+    return result;
+  }
 
   String _shopName(String host, VendorList? list, List<VendorList> all) =>
       list?.vendorFor(host)?.name ??

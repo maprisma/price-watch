@@ -1021,3 +1021,35 @@ own exact input), its background search awaited.
   reach Ask AI's page through the field's clock menu.
 - Rust: the tray menu's New watch… (label, id, action, enabled while a run goes on) and
   `Programs::new_watch` (`--focus-prompt`).
+
+## Shop lists per area
+
+`PriceWatchCore.shopList(areaId)` returns a JSON-shaped map with `area_id`, `schedule`,
+`refreshed_at`, `next_at`, `refreshing`, and `shops`. Each shop has `name`, `domain`,
+`source` (`starter|candidate`), `status`, `reason`, `template`, `checked_at`, `use`,
+`searched`, and `link_only`. The catalogue is compiled from the byte-for-byte Shop Watch
+0.3 `starter_shops.json` and `candidate_shops.json` by `tools/gen-starter-shops`
+(`--check` verifies generated strings). Countries use the starter shop EU rule. Status
+and detected template are shared by domain; `use` and schedule belong to an area.
+
+The app can call `setShopSchedule(areaId, 'off|weekly|monthly')`,
+`setShopUse(areaId, domain, 'auto|off')`, `refreshShops(areaId, progress: ..., cancel: ...)`,
+and `refreshDue(progress: ..., cancel: ...)`. A `ShopRefreshCancel` token's `cancel()`
+stops the bounded fetch budget. `refreshShops` returns a map with `area_id`, `status`
+(`ok|partial|cancelled|busy`), `at`, `checked`, `works`, and `shops` (`domain`, `status`,
+`reason`). Progress receives `(done, total, shopName)`; an empty name marks the last
+completed shop. Refresh uses its own `refresh.lock`, tests up to four shops concurrently
+for at most 20 minutes, and writes each completed domain immediately. Incomplete runs
+leave `shops_refreshed_at` unchanged, so the next call resumes with unchecked or oldest
+checked domains. `runDue()` calls `refreshDue()` after due watch checks. `statusOf` includes
+`refreshing` alongside the existing `running` flag.
+
+Find shops searches unchecked starters and shops marked `works`, with working shops
+first. Candidates are searched only after `works`; use `off` excludes a shop. Other
+shops can supply browser search links without an automated fetch. The existing custom
+vendor-list `only` mode remains confined to that list.
+
+CLI commands use **`shops-tested`** to avoid the existing trust-oriented `shops` command:
+`shops-tested [--area ID]`, `shops-tested refresh --area ID`,
+`shops-tested schedule --area ID off|weekly|monthly`, and
+`shops-tested use --area ID DOMAIN auto|off`. They return JSON like other core commands.

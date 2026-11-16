@@ -26,6 +26,8 @@
 ///         address or an EAN is watched at once; a name or a wish is kept as a session)
 ///   watch --session <id> (--pick <n> | --yes) [--json]   (watch one product of that session)
 ///   vendors search-url <domain> [--detect | --set <template>|'']
+///   shops-tested [--area ID] | refresh --area ID | schedule --area ID off|weekly|monthly
+///       | use --area ID DOMAIN auto|off
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -240,7 +242,7 @@ Future<int> runCli(
     write({
       'ok': true,
       'usage':
-          'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|ask|sessions|find-shops|watch; see docs/architecture.md',
+          'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|shops-tested|ask|sessions|find-shops|watch; see docs/architecture.md',
     });
     return a.words.isEmpty && !a.has('help') ? 2 : 0;
   }
@@ -453,7 +455,9 @@ Future<Map<String, Object?>> _command(
             watchFlags(a, currency: area?.currency ?? 'EUR'),
             base: base,
           );
-          return {'watch': _watchOut(store, store.addWatch(watch, now: ctx.clock()))};
+          return {
+            'watch': _watchOut(store, store.addWatch(watch, now: ctx.clock())),
+          };
         case 'edit':
           final old = store.watch(id(2, 'watch id'));
           if (old == null) throw StoreError('not_found', 'watch');
@@ -815,6 +819,34 @@ Future<Map<String, Object?>> _command(
       if (r == null) throw StoreError('busy', 'another check is running');
       if (a.has('json')) return {'find': r.result.toJson()};
       return {'__text': findText(r.result, store.watch(watchId))};
+    case 'shops-tested':
+      final areaId = a.has('area') ? intArg(a.one('area'), '--area') : null;
+      switch (sub()) {
+        case 'list' || 'shops-tested':
+          return {
+            'shop_lists': [
+              for (final area in store.areas())
+                if (areaId == null || area.id == areaId) core.shopList(area.id),
+            ],
+          };
+        case 'refresh':
+          if (areaId == null)
+            throw UsageError('shops-tested refresh --area ID');
+          return {'refresh': await core.refreshShops(areaId)};
+        case 'schedule':
+          if (areaId == null || w.length < 3)
+            throw UsageError(
+              'shops-tested schedule --area ID off|weekly|monthly',
+            );
+          core.setShopSchedule(areaId, w[2]);
+          return {'shop_list': core.shopList(areaId)};
+        case 'use':
+          if (areaId == null || w.length < 4)
+            throw UsageError('shops-tested use --area ID DOMAIN auto|off');
+          core.setShopUse(areaId, w[2], w[3]);
+          return {'shop_list': core.shopList(areaId)};
+      }
+      throw UsageError('shops-tested [refresh|schedule|use]');
     case 'areas':
       List<String> countries() => [
         for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+')))

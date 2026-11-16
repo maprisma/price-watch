@@ -358,8 +358,8 @@ void main() {
       final starter = w.store.starterList()!;
       expect([starter.name, starter.kind, starter.vendors.length], ['Starter shops', 'starter', starterShops().length]);
       final jp = w.finder.plannedShops(w.watch(listId: null), japan);
-      expect(jp.map((s) => s.$1.domains.first).toSet(), {'yodobashi.com', 'soundhouse.co.jp', 'ishibashi.co.jp', 'amazon.co.jp'});
-      expect(jp.every((s) => s.$3 == 'starter'), isTrue);
+      expect(jp.map((s) => s.$1.domains.first).toSet(), containsAll({'yodobashi.com', 'soundhouse.co.jp', 'ishibashi.co.jp', 'amazon.co.jp'}));
+      expect(jp.where((s) => s.$3 == 'candidate').every((s) => s.$1.domains.isNotEmpty), isTrue);
       // the user deleted it: never made again by itself (Restore makes it)
       w.store.removeVendorList(starter.id);
       expect(w.store.starterList(), isNull);

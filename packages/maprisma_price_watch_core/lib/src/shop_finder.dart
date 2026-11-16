@@ -23,6 +23,7 @@ import 'models.dart';
 import 'search.dart';
 import 'service.dart';
 import 'shop_search.dart';
+import 'shop_lists.dart';
 import 'store.dart';
 
 /// Pages the AI helper proposes for [w] in [area] within [timeout], or why it wasn't asked
@@ -369,8 +370,9 @@ final class ShopFinder {
     final at = last?['started_at'] as DateTime?;
     if (w.seedUrls.isNotEmpty && at == null)
       return store.removedPages(w.id).isNotEmpty;
-    return at == null || now.difference(at) >=
-        (w.seedUrls.isEmpty ? autoFindEvery : autoRefillEvery);
+    return at == null ||
+        now.difference(at) >=
+            (w.seedUrls.isEmpty ? autoFindEvery : autoRefillEvery);
   }
 
   /// The shops a search of [w] asks, in order: its vendor list's (in "prefer" mode then the
@@ -382,10 +384,17 @@ final class ShopFinder {
         : store.vendorList(w.vendorListId!);
     final out = <(Vendor, String, String)>[];
     final seen = <String>{};
+    final state = {
+      for (final s
+          in (core.shopList(area.id, draft: area)['shops'] as List)
+              .cast<Map<String, Object?>>())
+        s['domain'] as String: s,
+    };
     void add(Iterable<Vendor> vendors, VendorList l) {
       for (final v in vendors) {
         if (v.domains.isEmpty || !v.serves(area.countries)) continue;
-        if (!seen.add(registrableDomain(v.domains.first))) continue;
+        final domain = registrableDomain(v.domains.first);
+        if (state[domain]?['use'] == 'off' || !seen.add(domain)) continue;
         out.add((v, l.name, l.starter ? 'starter' : 'list'));
       }
     }
@@ -394,13 +403,43 @@ final class ShopFinder {
       add(list.vendors, list);
       if (list.mode == 'only') return out;
     }
-    final starter = store.starterList();
-    if (starter != null) {
-      add(starter.vendors, starter);
-    } else if (list == null) {
-      for (final l in store.vendorLists()) {
-        add(l.vendors, l);
-      }
+    store
+        .starterList(); // keep the editable starter vendor list available to existing watches
+    final entries = catalogShops(area);
+    entries.sort((a, b) {
+      int rank(CatalogShop s) => state[s.domain]?['searched'] == true
+          ? (state[s.domain]?['status'] == 'works' ? 0 : 2)
+          : 4;
+      final n = rank(a).compareTo(rank(b));
+      return n != 0
+          ? n
+          : (a.source == 'starter' ? 0 : 1).compareTo(
+              b.source == 'starter' ? 0 : 1,
+            );
+    });
+    for (final s in entries) {
+      final listed = state[s.domain]!;
+      if (listed['use'] == 'off' ||
+          listed['searched'] != true &&
+              !const {
+                'blocked',
+                'robots',
+                'no_search_page',
+                'link_only',
+              }.contains(listed['status']) ||
+          !seen.add(s.domain))
+        continue;
+      out.add((
+        Vendor(
+          name: s.name,
+          domains: s.domains,
+          linkOnly: s.linkOnly,
+          searchUrl: s.searchUrl,
+          countries: area.countries,
+        ),
+        'Shop list',
+        s.source,
+      ));
     }
     return out;
   }
@@ -611,6 +650,29 @@ final class ShopFinder {
     bool Function() over,
   ) async {
     final domain = registrableDomain(run.domain);
+    {
+      final state = (core.shopList(area.id, draft: area)['shops'] as List)
+          .cast<Map<String, Object?>>()
+          .where((s) => s['domain'] == domain)
+          .firstOrNull;
+      if (state != null && state['searched'] != true) {
+        run.status = state['status'] == 'blocked'
+            ? 'error'
+            : state['status'] as String;
+        if (state['status'] == 'blocked') run.error = 'blocked';
+        final template = v.searchUrl.isNotEmpty
+            ? v.searchUrl
+            : state['template'] as String? ?? '';
+        final query = queries.isEmpty ? w.title : _browserQuery(w, queries);
+        result.browserLinks.add((
+          name: v.name,
+          url: template.isNotEmpty
+              ? searchPageUrl(template, query)
+              : '${Uri.https('duckduckgo.com', '/', {'q': 'site:$domain $query'})}',
+        ));
+        return;
+      }
+    }
     var template = v.searchUrl;
     final linkOnly = v.linkOnly || linkOnlyHost(run.domain, null, all);
     if (linkOnly) {

@@ -31,6 +31,7 @@ export 'src/ai/shared_ai.dart' show readSharedHelper, readSharedWebSearch, share
 export 'src/service.dart';
 export 'src/settings.dart';
 export 'src/shop_finder.dart';
+export 'src/shop_lists.dart';
 export 'src/shop_search.dart';
 export 'src/shops.dart';
 export 'src/starter_shops.dart' show starterShops, starterShopsVersion;
