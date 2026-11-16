@@ -14,8 +14,6 @@ import 'fx.dart';
 import 'models.dart';
 import 'runner_lock.dart';
 import 'schedule.dart';
-import 'shop_finder.dart';
-import 'shop_lists.dart';
 import 'store.dart';
 import 'trust.dart';
 
@@ -296,33 +294,9 @@ final class PriceWatchCore {
   /// The runner lock's file (null: no lock, tests).
   final String? lockPath;
 
-  /// Find shops (null: a watch without pages is never searched for; tests of other parts). Set
-  /// after construction: it reads pages through this core.
-  ShopFinder? finder;
   final DateTime Function() _clock;
 
   /// Shop-list API for the app and CLI. Refresh uses refresh.lock, independently of checks.
-  ShopListService get shopLists => ShopListService(this, clock: _clock);
-  Map<String, Object?> shopList(int areaId, {Area? draft}) =>
-      shopLists.shopList(areaId, draft: draft);
-  void setShopSchedule(int areaId, String schedule) =>
-      shopLists.setShopSchedule(areaId, schedule);
-  void setShopUse(int areaId, String domain, String use) =>
-      shopLists.setShopUse(areaId, domain, use);
-  Future<Map<String, Object?>> refreshShops(
-    int areaId, {
-    void Function(int done, int total, String name)? progress,
-    ShopRefreshCancel? cancel,
-  }) => shopLists.refreshShops(areaId, progress: progress, cancel: cancel);
-  Future<List<Map<String, Object?>>> refreshDue({
-    void Function(int done, int total, String name)? progress,
-    ShopRefreshCancel? cancel,
-  }) => shopLists.refreshDue(progress: progress, cancel: cancel);
-
-  // --- exchange rates -------------------------------------------------------------------
-
-  /// Today's ECB rates: fetched at most once per local day; the stored newest day when the ECB
-  /// can't be reached (its date says how old it is).
   Future<FxRates?> rates() async {
     final now = _clock();
     final today =
@@ -599,23 +573,9 @@ final class PriceWatchCore {
       final reports = <CheckReport>[];
       try {
         for (final id in ids) {
-          var w = store.watch(id);
+          final w = store.watch(id);
           if (w == null) continue;
-          // a watch without product pages looks for shops first (at most once a day)
-          final f = finder;
-          if (f != null && f.job == null && f.autoDue(w, _clock())) {
-            onWatch?.call(id);
-            try {
-              await f.findAndAdd(
-                id,
-                trigger: trigger == 'timer' ? 'timer' : 'auto',
-              );
-            } on Object {
-              // the check goes on without pages (and says so)
-            }
-            w = store.watch(id);
-            if (w == null) continue;
-          }
+          // nothing is searched here: offers are found only on the user's click (offer_search.dart)
           if (!still(w, _clock())) continue;
           onWatch?.call(id);
           try {
@@ -667,75 +627,10 @@ final class PriceWatchCore {
     }
   }
 
-  /// Find shops now (the window's button, the CLI's `find-shops`): under the runner lock, the
-  /// watch's shops searched and the confirmed pages added; with [thenCheck] and pages added the
-  /// watch is checked at once in the same lock. Another run holding the lock: null (busy).
-  ///
-  /// [reuse]: the check takes the offers Find shops just read on the pages it added instead of
-  /// fetching them again (a Quick watch).
-  ///
-  /// [discovery]: the watch was made moments ago (a Quick watch) and the shops found now are part
-  /// of its start: with "any drop" a cheaper new shop is no drop (this check is the baseline with
-  /// all the shops); a target or percent rule it meets still alerts.
-  Future<({ShopFindResult result, CheckReport? check})?> findShops(
-    int watchId, {
-    String trigger = 'manual',
-    bool thenCheck = true,
-    bool reuse = false,
-    Map<String, Offer> prefetched = const {},
-    bool discovery = false,
-  }) async {
-    final f = finder;
-    if (f == null) throw StateError('no shop finder');
-    if (store.watch(watchId) == null)
-      throw StoreError('not_found', 'watch $watchId');
-    final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
-    if (lockPath != null && lock == null) return null;
-    try {
-      final r = await f.findAndAdd(watchId, trigger: trigger);
-      CheckReport? report;
-      if (thenCheck && r.added > 0 && store.watch(watchId) != null) {
-        final pre = {
-          ...prefetched,
-          if (reuse)
-            for (final p in r.pages)
-              if (p.added && p.offer != null) p.url: p.offer!,
-        };
-        final s = await _runLocked(
-          () => [watchId],
-          trigger: trigger,
-          still: (_, _) => true,
-          prefetched: pre,
-          discovery: discovery,
-        );
-        report = s.reports.firstOrNull;
-      }
-      return (result: r, check: report);
-    } finally {
-      lock?.release();
-    }
-  }
-
-  /// The timer's tick: every watch that is due now (schedule.dart), each checked once.
-  /// A watch without pages that is due to look for shops ([ShopFinder.autoDue]) comes along,
-  /// one per tick (Find shops is bounded by its own time cap).
-  Future<RunSummary> runDue({String trigger = 'timer'}) async {
-    final result = await runWatches(
-      () {
-        final all = store.watches();
-        final now = _clock();
-        final f = finder;
-        final searching = f == null
-            ? null
-            : all.where((w) => f.autoDue(w, now)).firstOrNull;
-        return [for (final w in dueWatches(all, now)) w.id, ?searching?.id];
-      },
-      trigger: trigger,
-      still: isDue,
-    );
-    if (result.status != 'busy') await refreshDue();
-    return result;
-  }
+  /// The timer's tick: every watch that is due now (schedule.dart), each checked once. Nothing
+  /// is searched (offers are found only on the user's click).
+  Future<RunSummary> runDue({String trigger = 'timer'}) =>
+      runWatches(() => [for (final w in dueWatches(store.watches(), _clock())) w.id], trigger: trigger, still: isDue);
 
   String _shopName(String host, VendorList? list, List<VendorList> all) =>
       list?.vendorFor(host)?.name ??
@@ -1204,12 +1099,10 @@ final class PriceWatchCore {
   }) {
     bool active(Watch w, DateTime now) =>
         !w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty;
-    // watches without pages come along when they are to look for shops (once a day)
-    bool searching(Watch w, DateTime now) => finder?.autoDue(w, now) ?? false;
     return runWatches(
       () => [
         for (final w in store.watches())
-          if (active(w, _clock()) || searching(w, _clock())) w.id,
+          if (active(w, _clock())) w.id,
       ],
       trigger: trigger,
       onWatch: onWatch,

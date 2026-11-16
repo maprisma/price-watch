@@ -13,9 +13,9 @@ import 'domains.dart';
 import 'fetcher.dart' show FetchError, checkUrl;
 import 'models.dart';
 import 'permissions.dart';
+import 'offer_search.dart' show areaIdForCountry, userCountry;
 import 'shop_search.dart' show cleanSearchTemplate;
 import 'shops.dart';
-import 'starter_shops.dart';
 
 /// Each step brings the schema from version i to i + 1; never edit a released one.
 const _migrations = <String>[
@@ -742,9 +742,12 @@ final class PriceStore {
         [a.name, jsonEncode(a.countries), a.currency, i],
       );
     }
+    // the standard set's area: where the user is (the time zone, then the locale), else Germany
+    final areas = [for (final (i, a) in defaultAreas.indexed) Area(id: i + 1, name: a.name, countries: a.countries, currency: a.currency)];
+    final home = areaIdForCountry(areas, userCountry()) ?? 1;
     db.execute(
       'INSERT INTO param_sets (name, is_default, params, position) VALUES (?, 1, ?, 0)',
-      ['Standard', jsonEncode(ParamSet.standard.toJson()['params'])],
+      ['Standard', jsonEncode({...?ParamSet.standard.toJson()['params'] as Map<String, Object?>?, 'area_id': home})],
     );
   }
 
@@ -1110,23 +1113,6 @@ final class PriceStore {
         for (final v in l.vendors)
           if (v.domains.any((x) => registrableDomain(x) == d)) v,
     ];
-  }
-
-  /// The starter shops' list ([starterShops], built in): made the first time Find shops needs it
-  /// (meta `starter_shops` then holds its version), never again once the user deleted it.
-  /// [restore]: make it again (Vendor lists › Restore the starter shops).
-  VendorList? starterList({bool restore = false}) {
-    final existing = vendorLists().where((l) => l.starter).firstOrNull;
-    if (existing != null) return existing;
-    if (!restore && meta('starter_shops') != null) return null;
-    return transaction(() {
-      final l = addVendorList('Starter shops', kind: 'starter');
-      for (final s in starterShops()) {
-        addVendor(l.id, s);
-      }
-      setMeta('starter_shops', '${starterShopsVersion()}');
-      return vendorList(l.id);
-    });
   }
 
   void removeVendor(int id) {

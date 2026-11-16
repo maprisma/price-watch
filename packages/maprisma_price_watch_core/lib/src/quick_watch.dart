@@ -3,12 +3,14 @@
 ///
 /// - a **product page's address**: the page is read (as the user asked, like Preview) and the
 ///   watch is made at once — the user named the product exactly — with the page's offer as its
-///   first check; Find shops then looks for more shops in the background (the page's identity);
-/// - an **EAN/GTIN**: the watch is made at once; Find shops (and the AI's web search when it is
-///   allowed) fills in shops and the product's name;
-/// - a **product's name**: Find shops (no AI) and Ask AI's search (only with web search allowed)
-///   run together; what the pages confirm becomes one **Ready** product (or 2–5 to choose from
-///   when several models or variants were found), made into a watch by the user's Enter/click;
+///   first check;
+/// - an **EAN/GTIN**: the watch is made at once (pages: Find more offers, the user's pick);
+/// - a **product's name**: Ask AI's search (only with web search allowed); what the pages confirm
+///   becomes one **Ready** product (or 2–5 to choose from when several models or variants were
+///   found), made into a watch by the user's Enter/click;
+///
+/// The window's field uses offer_search.dart instead (simple first: the web search's links, the
+/// user picks the pages); this stays for the CLI's `watch` and Ask AI.
 /// - a **wish**: Ask AI's search; its products ranked, each with Watch.
 ///
 /// The parameters: the default parameter set (copied into the watch), then the prompt's words.
@@ -28,7 +30,6 @@ import 'search.dart';
 import 'search_service.dart';
 import 'search_store.dart';
 import 'service.dart';
-import 'shop_finder.dart';
 import 'shop_search.dart';
 import 'store.dart';
 
@@ -181,7 +182,6 @@ final class QuickResult {
   String aiReason = '';
   String aiMessage = '';
   int? sessionId;
-  ShopFindResult? find;
   final candidates = <QuickCandidate>[];
 
   /// Browser searches when nothing could be read (the shops', DuckDuckGo).
@@ -219,7 +219,6 @@ final class QuickResult {
     'session_id': sessionId,
     'suggested_target': suggestedTarget,
     'search_condition': searchCondition,
-    'find': find?.toJson(),
     'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
     'candidates': [
       for (final c in candidates)
@@ -249,8 +248,7 @@ final class QuickResult {
       ..aiMessage = '${j['ai_message'] ?? ''}'
       ..sessionId = j['session_id'] as int?
       ..suggestedTarget = j['suggested_target'] as int?
-      ..searchCondition = '${j['search_condition'] ?? 'new'}'
-      ..find = j['find'] is Map ? ShopFindResult.fromJson(j['find'] as Map) : null;
+      ..searchCondition = '${j['search_condition'] ?? 'new'}';
     for (final l in (j['browser_links'] as List? ?? const [])) {
       if (l is Map) r.browserLinks.add((name: '${l['name']}', url: '${l['url']}'));
     }
@@ -289,7 +287,6 @@ final class QuickResult {
     'candidates': [for (final c in candidates) c.toJson()],
     'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
     'created_watch_id': createdWatchId,
-    if (find != null) 'find': {'status': find!.status, 'shops': [for (final s in find!.shops) s.toJson()], 'queries': find!.queries},
   };
 }
 
@@ -306,11 +303,10 @@ final class QuickJob {
 String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
 
 final class QuickWatch {
-  QuickWatch({required this.store, required this.core, this.finder, this.search, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  QuickWatch({required this.store, required this.core, this.search, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   final PriceStore store;
   final PriceWatchCore core;
-  final ShopFinder? finder;
   final PriceSearch? search;
   final DateTime Function() _clock;
 
@@ -320,9 +316,6 @@ final class QuickWatch {
 
   QuickJob? _job;
   QuickJob? get job => _job;
-
-  /// Find shops after an address or an EAN made a watch, by watch (tests await it).
-  final background = <int, Future<void>>{};
 
   /// The input as the app reads it (no AI, no network).
   QuickInput read(String prompt) {
@@ -346,7 +339,6 @@ final class QuickWatch {
     final j = _job;
     if (j == null) return;
     j.cancelled = true;
-    finder?.cancel();
     search?.cancel();
     _changed();
   }
@@ -503,18 +495,7 @@ final class QuickWatch {
 
   Future<void> _name(QuickResult r, QuickJob job) async {
     final input = r.input;
-    final f = finder;
     final s = search;
-    final probe = r.draft.copyWith(title: input.rest, model: input.model);
-    Future<ShopFindResult?> shops() async {
-      if (f == null || f.job != null) return null;
-      try {
-        return await f.find(probe, trigger: 'quick', useAi: false, inArea: r.area);
-      } on StateError {
-        return null;
-      }
-    }
-
     Future<SearchSession?> ai() async {
       if (s == null) {
         r.aiReason = 'no_helper';
@@ -546,26 +527,15 @@ final class QuickWatch {
       }
     }
 
-    final results = await Future.wait<Object?>([shops(), ai()]);
-    r.find = results[0] as ShopFindResult?;
-    _assemble(r, results[1] as SearchSession?);
+    _assemble(r, await ai());
   }
 
-  /// A name's products from what Find shops ([QuickResult.find]) and the AI's search
-  /// ([session]) found.
+  /// A name's products from what the AI's search ([session]) found.
   void _assemble(QuickResult r, SearchSession? session) {
     final input = r.input;
     final local = QuickCandidate(title: input.rest, brand: input.brand, model: input.model, condition: r.draft.condition);
-    final find = r.find;
     r.candidates.clear();
     r.browserLinks.clear();
-    if (find != null) {
-      for (final p in find.pages) {
-        if (p.offer == null || !(p.confirmed || p.offered)) continue;
-        local.pages.add(QuickPage(url: p.url, status: p.confirmed ? 'confirmed' : 'possible', reason: p.reason, offer: p.offer!, source: p.source, shop: p.shop));
-      }
-      r.browserLinks.addAll(find.browserLinks);
-    }
     // the AI's products: one that is the named product joins it, the others stay apart
     final others = <QuickCandidate>[];
     for (final p in session?.sorted ?? const <SearchProduct>[]) {
@@ -817,12 +787,6 @@ final class QuickWatch {
         'created_at': _clock().toUtc().toIso8601String(),
       });
       if (c.productId != null && store.hasSearchProduct(c.productId!)) store.setProductWatch(c.productId!, s.id);
-      // the shop search this came from counts as the watch's (Find shops runs again only a day later)
-      final find = r.find;
-      if (find != null) {
-        final id = store.startShopSearch(s.id, trigger: 'quick', at: find.startedAt);
-        store.finishShopSearch(id, status: find.status, added: pages.where((p) => p.source == 'shop').length, result: find.toJson(), at: find.finishedAt ?? _clock());
-      }
       return s;
     });
     c.watchId = saved.id;
@@ -831,39 +795,8 @@ final class QuickWatch {
     if (pages.isNotEmpty) {
       await core.check(saved.id, trigger: 'quick', prefetched: reuse ? {for (final p in pages) if (!included.contains(p.url)) p.url: p.offer} : const {});
     }
-    // an address or an EAN: more shops in the background (the page's identity), the name filled in
-    final kind = r.input.kind;
-    if (!everyPage && (kind == QuickKind.url || kind == QuickKind.gtin || pages.isEmpty && kind == QuickKind.wish)) {
-      background[saved.id] = _findMore(saved.id);
-    }
     _changed();
     return saved.id;
-  }
-
-  /// Find shops for a watch just made (under the runner lock), the pages it adds checked with the
-  /// offers it read; an EAN's watch gets the cheapest confirmed page's name.
-  Future<void> _findMore(int watchId) async {
-    try {
-      // the pages of the first check (moments ago) are not read again either
-      final fresh = {for (final o in store.offers(watchId)) if (reusableOffer(o)) o.url: o};
-      // with "any drop" a cheaper shop found in these first minutes is no drop (decided in the
-      // check, so the run, the batch and the alerts agree); a target it meets alerts
-      final r = await core.findShops(watchId, trigger: 'quick', thenCheck: true, reuse: true, prefetched: fresh, discovery: true);
-      final q = store.watchQuick(watchId);
-      final w = store.watch(watchId);
-      if (r == null || q == null || w == null) return;
-      if (q['title_pending'] == true) {
-        final named = [for (final p in r.result.confirmed) if (p.title.isNotEmpty) p].firstOrNull;
-        if (named != null) {
-          store.updateWatch(w.copyWith(title: clipTitle(named.title)), now: _clock());
-          store.setWatchQuick(watchId, {...q, 'title_pending': false});
-        }
-      }
-    } on Object {
-      // the watch stays; its first check looks again (once a day)
-    } finally {
-      _changed();
-    }
   }
 
   // --- results kept for a while (CLI `watch --session <id> --pick <n>`) ----------------------
@@ -890,8 +823,6 @@ final class QuickWatch {
     if (store.watch(watchId) == null) return;
     // work still running for it stops (Find shops, its helper); a check that is under way
     // finds the watch gone and writes nothing (ids are never reused)
-    if (finder?.job?.watchId == watchId) finder!.cancel();
-    background.remove(watchId);
     // the watch, its offers, samples and runs; areas a prompt made that nothing uses any more
     store.removeWatch(watchId);
     _changed();

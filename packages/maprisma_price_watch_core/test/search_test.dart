@@ -377,7 +377,7 @@ void main() {
       expect([draft.id, draft.title, draft.model, draft.gtin, draft.condition, draft.areaId, draft.vendorListId], [0, 'Yamaha C40 II', 'C40II', '4006381333931', 'new', 1, list.id]);
       expect(draft.seedUrls, ['https://musik.example/yamaha-c40ii', 'https://gitarren.example/p/c40', 'https://www.amazon.de/dp/B0001']);
       expect(draft.dropRule.kind, 'any');
-      expect([draft.periodDays, draft.intervalMinutes, draft.sellerLimit], [30, 1440, 10]);
+      expect([draft.periodDays, draft.intervalMinutes, draft.sellerLimit], [90, 1440, 50]);
       final saved = w.store.addWatch(draft);
       w.store.setProductWatch(yamaha.id, saved.id);
       expect(w.store.searchSession(s.id)!.products.firstWhere((p) => p.id == yamaha.id).watchId, saved.id);

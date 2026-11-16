@@ -3,7 +3,6 @@
 /// (attention), checks paused, background checks on, the last batch and the next due check.
 library;
 
-import 'dart:io';
 
 import 'models.dart';
 import 'runner_lock.dart';
@@ -42,12 +41,6 @@ Map<String, Object?> statusOf(
   final next = settings['checks_paused'] == true ? null : nextDue(watches, now);
   return {
     'running': RunnerLock.holder(lockPath, procLocks: procLocks) != null,
-    'refreshing':
-        RunnerLock.holder(
-          '${File(lockPath).parent.path}/refresh.lock',
-          procLocks: procLocks,
-        ) !=
-        null,
     'unread': unread,
     'attention': attentionCount(store, now),
     'paused': settings['checks_paused'] == true,

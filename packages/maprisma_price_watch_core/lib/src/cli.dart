@@ -21,13 +21,12 @@
 ///         | assign <unassigned-id> <domain> | delete <unassigned-id>
 ///   ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]   (Ask AI: discovery + page checks)
 ///   sessions list | show <id> | delete <id>
-///   find-shops <watch-id> [--json] [--no-ai]   (shops' own search pages, + the helper's web search when allowed)
+///   search "<prompt>" [--watch <id>] [--json]   (simple first: the web search's links, no prices;
+///         nothing is stored or made)
 ///   watch "<prompt>" [--country XX] [--json] [--no-ai]   (Quick watch: one prompt → a watch; an
 ///         address or an EAN is watched at once; a name or a wish is kept as a session)
 ///   watch --session <id> (--pick <n> | --yes) [--json]   (watch one product of that session)
-///   vendors search-url <domain> [--detect | --set <template>|'']
-///   shops-tested [--area ID] | refresh --area ID | schedule --area ID off|weekly|monthly
-///       | use --area ID DOMAIN auto|off
+///   vendors search-url <domain> [--set <template>|'']
 ///
 /// Watch flags: --title, --url (repeatable), --gtin, --model, --variant, --condition,
 /// --area <id>, --days N, --from yyyy-mm-dd, --to yyyy-mm-dd, --interval 1h|3h|6h|12h|1d|7d|<minutes>,
@@ -49,6 +48,7 @@ import 'i18n.dart';
 import 'money.dart';
 import 'models.dart';
 import 'notify.dart';
+import 'offer_search.dart';
 import 'paths.dart';
 import 'runner_lock.dart';
 import 'quick_prompt.dart';
@@ -59,7 +59,6 @@ import 'search_store.dart';
 import 'service.dart';
 import 'domains.dart';
 import 'settings.dart';
-import 'shop_finder.dart';
 import 'shop_search.dart';
 import 'shops.dart';
 import 'status.dart';
@@ -242,7 +241,7 @@ Future<int> runCli(
     write({
       'ok': true,
       'usage':
-          'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|shops-tested|ask|sessions|find-shops|watch; see docs/architecture.md',
+          'watches|preview|check|run|status|background|alerts|snooze|pause-all|areas|vendors|params|shops|ask|sessions|search|watch; see docs/architecture.md',
     });
     return a.words.isEmpty && !a.has('help') ? 2 : 0;
   }
@@ -286,12 +285,6 @@ Future<int> runCli(
       statesOverride: helperStates,
       clock: clock,
     );
-    core.finder = ShopFinder(
-      store: store,
-      core: core,
-      ai: search.pagesFor,
-      clock: clock,
-    )..aiCancel = search.cancelPages;
     final ctx = _Context(
       where,
       settingsStore,
@@ -744,12 +737,9 @@ Future<Map<String, Object?>> _command(
       const usage =
           'watch "<prompt>" [--country XX] [--json] [--no-ai] | watch --session <id> (--pick <n> | --yes) [--json]';
       if (prompt.isEmpty && !a.has('session')) throw UsageError(usage);
-      final f = core.finder!;
-      if (a.has('no-ai')) f.ai = null;
       final quick = QuickWatch(
         store: store,
         core: core,
-        finder: f,
         search: a.has('no-ai') ? null : ctx.search,
         clock: ctx.clock,
       );
@@ -795,10 +785,6 @@ Future<Map<String, Object?>> _command(
             ? null
             : quick.saveResult(r);
       }
-      // the background search of a watch made from an address or an EAN finishes before we end
-      for (final b in quick.background.values.toList()) {
-        await b;
-      }
       if (a.has('json')) {
         return {
           'quick': r.toJson(),
@@ -811,42 +797,18 @@ Future<Map<String, Object?>> _command(
         '__text': quickText(r, store, session: sessionId),
         '__exit': r.status == 'failed' ? 1 : 0,
       };
-    case 'find-shops':
-      final watchId = id(1, 'watch id');
-      final f = core.finder!;
-      if (a.has('no-ai')) f.ai = null;
-      final r = await core.findShops(watchId, trigger: 'cli', thenCheck: false);
-      if (r == null) throw StoreError('busy', 'another check is running');
-      if (a.has('json')) return {'find': r.result.toJson()};
-      return {'__text': findText(r.result, store.watch(watchId))};
-    case 'shops-tested':
-      final areaId = a.has('area') ? intArg(a.one('area'), '--area') : null;
-      switch (sub()) {
-        case 'list' || 'shops-tested':
-          return {
-            'shop_lists': [
-              for (final area in store.areas())
-                if (areaId == null || area.id == areaId) core.shopList(area.id),
-            ],
-          };
-        case 'refresh':
-          if (areaId == null)
-            throw UsageError('shops-tested refresh --area ID');
-          return {'refresh': await core.refreshShops(areaId)};
-        case 'schedule':
-          if (areaId == null || w.length < 3)
-            throw UsageError(
-              'shops-tested schedule --area ID off|weekly|monthly',
-            );
-          core.setShopSchedule(areaId, w[2]);
-          return {'shop_list': core.shopList(areaId)};
-        case 'use':
-          if (areaId == null || w.length < 4)
-            throw UsageError('shops-tested use --area ID DOMAIN auto|off');
-          core.setShopUse(areaId, w[2], w[3]);
-          return {'shop_list': core.shopList(areaId)};
+    case 'search':
+      final prompt = w.skip(1).join(' ').trim();
+      if (prompt.isEmpty) throw UsageError('search "<prompt>" [--watch <id>] [--json]');
+      final offers = OfferSearch(quick: QuickWatch(store: store, core: core, clock: ctx.clock), core: core, store: store);
+      final r = await offers.search(prompt, watchId: a.has('watch') ? intArg(a.one('watch'), '--watch') : null);
+      if (a.has('json')) return {'search': r.toJson()};
+      final b = StringBuffer('Search: ${r.query} · ${r.status}${r.source == null ? '' : ' (${r.source})'}\n');
+      for (final c in r.cards) {
+        b.writeln('${c.kind == 'product' ? '-' : ' '} ${c.result.title} · ${c.url}${c.hints.isEmpty ? '' : ' [${c.hints.join(', ')}]'}');
       }
-      throw UsageError('shops-tested [refresh|schedule|use]');
+      if (r.cards.isEmpty && r.browser.isNotEmpty) b.writeln('Nothing came back. In the browser: ${r.browser}');
+      return {'__text': '$b'};
     case 'areas':
       List<String> countries() => [
         for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+')))
@@ -959,9 +921,7 @@ Future<Map<String, Object?>> _command(
           return {};
         case 'search-url':
           if (w.length < 3)
-            throw UsageError(
-              "vendors search-url <domain> [--detect | --set <template>|'']",
-            );
+            throw UsageError("vendors search-url <domain> [--set <template>|'']");
           final domain = registrableDomain(
             Uri.tryParse(w[2])?.host.isNotEmpty == true
                 ? Uri.parse(w[2]).host
@@ -985,8 +945,6 @@ Future<Map<String, Object?>> _command(
                 },
             ],
           };
-          if (a.has('set') && a.has('detect'))
-            throw UsageError('vendors search-url: --detect or --set, not both');
           if (a.has('set')) {
             // a missing value is no template ('' clears one explicitly)
             if (a.one('set') == 'on')
@@ -1010,31 +968,6 @@ Future<Map<String, Object?>> _command(
               );
             }
             return {'search_url': out({})};
-          }
-          if (a.has('detect')) {
-            final d = await core.finder!.detectTemplate(domain);
-            for (final v in vendors) {
-              if (d.template != null) {
-                store.setVendorSearch(
-                  v.id,
-                  d.template!,
-                  'detected',
-                  ctx.clock(),
-                );
-              } else if (d.error.isEmpty) {
-                store.setVendorSearch(v.id, '', 'none', ctx.clock());
-              }
-            }
-            return {
-              'search_url': out({
-                'detected': d.template,
-                'how': d.how,
-                if (d.error.isNotEmpty) 'error': d.error,
-                'stored': d.template != null || d.error.isEmpty
-                    ? vendors.length
-                    : 0,
-              }),
-            };
           }
           return {'search_url': out({})};
       }
@@ -1079,54 +1012,6 @@ Future<Map<String, Object?>> _command(
   throw UsageError('unknown command: ${w.join(' ')}');
 }
 
-/// What a Find shops run did, as lines of text (`find-shops` without --json).
-String findText(ShopFindResult r, Watch? w) {
-  final b = StringBuffer();
-  b.writeln('Find shops for ${w?.title ?? 'watch ${r.watchId}'}: ${r.status}');
-  b.writeln('Searched: ${r.queries.join(' | ')}');
-  if (r.identity == 'title')
-    b.writeln(
-      'Only a title: pages are offered, never added (name a model or EAN/GTIN to have them added).',
-    );
-  b.writeln(
-    'AI web search: ${r.aiUsed ? 'used (${r.aiPages} pages proposed)' : 'not used (${r.aiReason.isEmpty ? 'off' : r.aiReason})'}',
-  );
-  b.writeln('');
-  for (final s in r.shops) {
-    final why = switch (s.status) {
-      'found' => 'found',
-      'maybe' => 'only pages that are not confirmed',
-      'no_match' => 'pages read, none is the product',
-      'no_results' => 'no product links on the result page',
-      'no_search_page' => 'no search page known',
-      'robots' => 'the shop asks not to be searched automatically',
-      'link_only' => 'link only (search in the browser)',
-      'error' => 'could not be read (${s.error})',
-      'not_reached' => 'not reached (time ran out)',
-      'cancelled' => 'cancelled',
-      _ => s.status,
-    };
-    b.writeln(
-      '  ${s.name} (${s.domain}): $why${s.query.isEmpty ? '' : ' · searched "${s.query}"'}${s.links > 0 ? ' · ${s.links} links' : ''}',
-    );
-  }
-  if (r.pages.isNotEmpty) b.writeln('');
-  for (final p in r.pages) {
-    final price = p.comparedMinor != null && p.comparedCurrency != null
-        ? formatMoney(p.comparedMinor!, p.comparedCurrency!)
-        : 'no price';
-    b.writeln(
-      '  ${p.confirmed ? (p.added ? '+ added' : '+ confirmed') : '? not confirmed (${p.reason})'}: ${p.shop} · $price · ${p.title}  ${p.url}',
-    );
-  }
-  if (r.browserLinks.isNotEmpty) b.writeln('');
-  for (final l in r.browserLinks) {
-    b.writeln('  search in the browser: ${l.name}  ${l.url}');
-  }
-  b.writeln('');
-  b.writeln('${r.added} pages added to the watch.');
-  return b.toString();
-}
 
 /// A Quick watch's result as lines of text (`watch` without --json).
 String quickText(QuickResult r, PriceStore store, {int? session}) {
@@ -1196,12 +1081,6 @@ String quickText(QuickResult r, PriceStore store, {int? session}) {
     final x => x,
   };
   b.writeln('AI: $ai');
-  if (r.find != null) {
-    final f = r.find!;
-    b.writeln(
-      'Find shops: ${f.shops.length} shops (${f.shops.where((s) => s.status == 'found').length} found, ${f.shops.where((s) => s.status == 'robots').length} skipped by robots.txt, ${f.shops.where((s) => s.status == 'link_only').length} link only) · ${f.status}',
-    );
-  }
   if (r.status == 'failed') b.writeln('Failed: ${r.message}');
   if (r.message == 'no_rate_target')
     b.writeln(

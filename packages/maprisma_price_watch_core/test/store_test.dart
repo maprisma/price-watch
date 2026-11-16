@@ -172,7 +172,7 @@ void main() {
     expect(renamed.name, 'Fast');
     // broken stored params fall back to the standard values
     store.db.execute("UPDATE param_sets SET params = '{\"seller_limit\": \"lots\"}'");
-    expect(store.paramSets().single.sellerLimit, 10);
+    expect(store.paramSets().single.sellerLimit, 50);
   });
 
   test('watch period, progress and next check', () {

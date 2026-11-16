@@ -7,7 +7,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
-import 'package:maprisma_price_watch_core/src/cli.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_http.dart';
@@ -95,8 +94,6 @@ final class World {
         return answer ?? '{"products": []}';
       },
     );
-    finder = ShopFinder(store: store, core: core, ai: search.pagesFor, clock: () => now);
-    core.finder = finder;
     list = store.addVendorList('Quick shops', mode: 'only');
     for (final d in ['a.example', 'b.example', 'c.example', 'u.example']) {
       store.addVendor(list.id, Vendor(name: d[0].toUpperCase(), domains: [d], searchUrl: 'https://$d/s?q={q}'));
@@ -104,7 +101,7 @@ final class World {
     // the default set searches these shops; 30 days, daily, any delivery, any payment, any drop
     final set = store.defaultParamSet();
     store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: set.areaId, vendorListId: list.id));
-    quick = QuickWatch(store: store, core: core, finder: finder, search: search, clock: () => now);
+    quick = QuickWatch(store: store, core: core, search: search, clock: () => now);
   }
   final asked = <(String, bool)>[];
   late final Directory dir;
@@ -112,7 +109,6 @@ final class World {
   late final FakeTransport transport;
   late final PriceWatchCore core;
   late final PriceSearch search;
-  late final ShopFinder finder;
   late final QuickWatch quick;
   late final String shared;
   late final VendorList list;
@@ -227,64 +223,6 @@ void main() {
   });
 
   group('a name', () {
-    test('Find shops (no AI with web search off) → one Ready product; Watch copies the pages in as the first check', () async {
-      final w = World();
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover mit PayPal innerhalb von 3 Tagen');
-      expect([r.status, r.view, r.aiReason], ['done', 'ready', 'off']);
-      expect(w.asked, isEmpty, reason: 'web search off: the helper is not asked for a name');
-      final c = r.ready!;
-      expect([c.title, c.model, c.gtin], ['Cordoba C9 Crossover', 'C9 Crossover', g1]);
-      expect([for (final p in c.confirmed) p.url], ['https://b.example/p/cordoba-c9-crossover', 'https://a.example/p/cordoba-c9-crossover-natural']);
-      expect(r.made, ['delivery', 'payment']);
-      expect(w.store.watches(), isEmpty, reason: 'nothing is made before the user says so');
-      final before = w.fetched('https://a.example/p/cordoba-c9-crossover-natural') + w.fetched('https://b.example/p/cordoba-c9-crossover');
-      final id = await w.quick.createWatch(r, c);
-      expect(w.fetched('https://a.example/p/cordoba-c9-crossover-natural') + w.fetched('https://b.example/p/cordoba-c9-crossover'), before, reason: 'no second fetch');
-      final watch = w.store.watch(id)!;
-      expect([watch.title, watch.model, watch.maxDeliveryDays, watch.paymentMethods, watch.vendorListId], ['Cordoba C9 Crossover', 'C9 Crossover', 3, ['paypal'], w.list.id]);
-      expect(watch.seedUrls, ['https://b.example/p/cordoba-c9-crossover', 'https://a.example/p/cordoba-c9-crossover-natural']);
-      expect(watch.lastCheckAt, isNotNull);
-      expect(w.store.samples(id).length, 2);
-      // b doesn't name PayPal (unknown, flagged) and delivers in 5 days (> 3): a at €899 is the best
-      expect(w.store.bestPrice(id)!.minor, 89900);
-      expect(w.store.runs(watchId: id).single['trigger'], 'quick');
-      // the shop search counts as the watch's: Find shops runs by itself again only a day later
-      expect(w.finder.autoDue(watch.copyWith(seedUrls: const []), w.now), isFalse);
-      // the chips: the prompt's first, removable (they differ from the set's)
-      final chips = quickChips(watch, w.store.watchQuick(id));
-      expect([for (final x in chips.take(2)) (x.field, x.fromPrompt, x.removable)], [('delivery', true, true), ('payment', true, true)]);
-      expect(chips.skip(2).every((x) => !x.fromPrompt), isTrue);
-    });
-
-    test('the chips: × goes back to the set’s value and the newest check is judged again at once', () async {
-      final w = World();
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover innerhalb von 3 Tagen');
-      final id = await w.quick.createWatch(r, r.ready!);
-      expect(w.store.bestPrice(id)!.minor, 89900, reason: 'b delivers in 5 days');
-      final requests = w.transport.requests.length;
-      final back = w.quick.revert(id, 'delivery')!;
-      expect(back.maxDeliveryDays, isNull);
-      expect(w.store.bestPrice(id)!.minor, 87900, reason: 'b counts again');
-      expect(w.transport.requests.length, requests, reason: 'without fetching');
-      expect(quickChips(back, w.store.watchQuick(id)).any((c) => c.fromPrompt), isFalse);
-      w.quick.setField(id, 'delivery', 3);
-      expect(w.store.bestPrice(id)!.minor, 89900);
-    });
-
-    test('several variants (different GTINs) → choices, each its own watch', () async {
-      final w = World(variants: true);
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover');
-      expect(r.view, 'choices');
-      expect([for (final c in r.candidates) c.gtin], unorderedEquals([g1, g2]));
-      final cutaway = r.candidates.firstWhere((c) => c.gtin == g2);
-      expect(cutaway.title, 'Cordoba C9 Crossover Cutaway');
-      final id = await w.quick.createWatch(r, cutaway);
-      expect(w.store.watch(id)!.seedUrls, ['https://c.example/p/cordoba-c9-crossover-cutaway']);
-      expect(cutaway.watchId, id);
-    });
 
     test('nothing confirmed: the product with possible matches; Watch anyway keeps looking', () async {
       final w = World();
@@ -306,40 +244,6 @@ void main() {
   });
 
   group('an address, an EAN', () {
-    test('an address: watched at once with the page’s offer, more shops in the background, no false drop, Undo', () async {
-      final w = World();
-      addTearDown(w.close);
-      final r = await w.quick.run('https://u.example/item/77?utm_source=x#top mit PayPal');
-      expect([r.view, r.status], ['created', 'done']);
-      final id = r.createdWatchId!;
-      var watch = w.store.watch(id)!;
-      expect([watch.title, watch.gtin, watch.paymentMethods, watch.seedUrls], ['Cordoba C9 Crossover Natural', g1, ['paypal'], ['https://u.example/item/77']]);
-      expect(w.fetched('https://u.example/item/77'), 1);
-      expect(w.store.bestPrice(id)!.minor, 92000);
-      await w.quick.background[id];
-      watch = w.store.watch(id)!;
-      expect(watch.seedUrls, containsAll(['https://u.example/item/77', 'https://a.example/p/cordoba-c9-crossover-natural']));
-      expect(w.fetched('https://u.example/item/77'), 1, reason: 'the first page is not read again');
-      expect(w.store.bestPrice(id)!.minor, 89900);
-      expect(w.store.alerts(watchId: id), isEmpty, reason: 'a cheaper shop found at once is no drop');
-      w.quick.undo(id);
-      expect(w.store.watch(id), isNull);
-      expect(w.store.offers(id), isEmpty);
-      expect(w.store.samples(id), isEmpty);
-    });
-
-    test('an EAN: watched at once, Find shops fills in the shops and the name', () async {
-      final w = World();
-      addTearDown(w.close);
-      final r = await w.quick.run(g1);
-      final id = r.createdWatchId!;
-      expect(w.store.watch(id)!.title, 'EAN $g1');
-      await w.quick.background[id];
-      final watch = w.store.watch(id)!;
-      expect(watch.title, 'Cordoba C9 Crossover Natural');
-      expect(watch.seedUrls, contains('https://a.example/p/cordoba-c9-crossover-natural'));
-      expect(w.store.bestPrice(id), isNotNull);
-    });
 
     test('a country makes a single-country area (never a wider one); Undo takes it away again', () async {
       final w = World();
@@ -349,7 +253,6 @@ void main() {
       final id = r.createdWatchId!;
       final area = w.store.area(w.store.watch(id)!.areaId)!;
       expect([area.name, area.countries, area.currency], ['Austria', ['AT'], 'EUR']);
-      await w.quick.background[id];
       w.quick.undo(id);
       expect(w.store.areas().any((a) => a.name == 'Austria'), isFalse);
     });
@@ -374,60 +277,6 @@ void main() {
     });
   });
 
-  test('CLI: watch "<prompt>" prints the Ready product and makes nothing; --yes makes it; --json', () async {
-    final w = World();
-    addTearDown(w.close);
-    final dir = Directory('${w.dir.path}/cli')..createSync();
-    final paths = PricePaths(home: dir.path, config: '${dir.path}/config/maprisma-price-watch', state: '${dir.path}/state/maprisma-price-watch');
-    Future<(int, String)> run(List<String> argv) async {
-      final out = File('${dir.path}/out.txt');
-      final sink = out.openWrite();
-      final code = await runCli(
-        argv,
-        paths: paths,
-        out: sink,
-        fetcher: Fetcher(transport: w.transport, resolver: fakeResolver(), cache: MemoryFetchCache(), gap: Duration.zero),
-        environment: {'HOME': w.dir.path, 'XDG_CONFIG_HOME': '${w.dir.path}/config'},
-        askOverride: (id, prompt, web) async => '{"products": []}',
-        helperStates: () async => [{'id': 'claude', 'name': 'Claude Code', 'installed': true, 'signed_in': true, 'local': false}],
-        clock: () => w.now,
-      );
-      await sink.close();
-      return (code, out.readAsStringSync());
-    }
-
-    final (_, l) = await run(['vendors', 'add-list', '--name', 'Quick shops', '--mode', 'only']);
-    final listId = ((jsonDecode(l) as Map)['vendor_list'] as Map)['id'] as int;
-    for (final d in ['a.example', 'b.example']) {
-      await run(['vendors', 'add', '$listId', '--name', d, '--domain', d]);
-      await run(['vendors', 'search-url', d, '--set', 'https://$d/s?q={q}']);
-    }
-    await run(['params', 'edit', '1', '--vendor-list', '$listId']);
-    final (code, text) = await run(['watch', 'Cordoba C9 Crossover unter 1100 € mit PayPal in Deutschland']);
-    expect(code, 0, reason: text);
-    expect(text, contains('Read as: a product\'s name: Cordoba C9 Crossover (brand Cordoba, model C9 Crossover)'));
-    expect(text, contains('[pay with paypal ×]'));
-    expect(text, contains('[alert below €1,100.00 ×]'));
-    expect(text, contains('Ready: Cordoba C9 Crossover'));
-    expect(text, matches(RegExp(r'Nothing was created\. Watch it: maprisma-price-watch-core watch --session \d+ --yes')));
-    final (_, list0) = await run(['watches', 'list']);
-    expect((jsonDecode(list0) as Map)['watches'], isEmpty);
-    final (_, shown) = await run(['watch', 'Cordoba C9 Crossover mit PayPal', '--json']);
-    final session = (jsonDecode(shown) as Map)['session'] as int;
-    // the session's product is watched as it was shown: nothing is searched again
-    int pages() => w.transport.urls.where((u) => u.contains('/s?q=') || u.contains('/p/')).length;
-    final requests = pages();
-    final (yesCode, yes) = await run(['watch', '--session', '$session', '--yes', '--json']);
-    expect(yesCode, 0, reason: yes);
-    expect(pages(), requests, reason: 'no new search, no second fetch (only the shops\' evidence is looked up)');
-    final j = jsonDecode(yes) as Map;
-    expect((j['watch'] as Map)['payment_methods'], ['paypal']);
-    expect(((j['quick'] as Map)['candidates'] as List).first['shops'], 2);
-    // an address is watched without --yes
-    final (_, url) = await run(['watch', 'https://u.example/item/77', '--json']);
-    expect(((jsonDecode(url) as Map)['quick'] as Map)['created_watch_id'], isNotNull);
-  });
-
   group('Codex review of Quick watch', () {
     test('1: a watch id is never used again; Undo stops the work still running for it', () async {
       final w = World();
@@ -437,29 +286,11 @@ void main() {
       expect(w.store.addWatch(Watch(title: 'B', areaId: 1)).id, greaterThan(a.id));
       final r = await w.quick.run('https://u.example/item/77');
       final id = r.createdWatchId!;
-      final job = w.finder.job;
-      final running = w.quick.background[id];
-      expect(job?.watchId, id, reason: 'Find shops runs in the background');
       w.quick.undo(id);
-      expect(job!.cancelled, isTrue);
-      await running;
+      expect(w.store.watch(id), isNull);
       final next = await w.quick.run('https://u.example/item/77');
       expect(next.createdWatchId, greaterThan(id));
-      await w.quick.background[next.createdWatchId];
       expect(w.store.offers(next.createdWatchId!).every((o) => o.watchId == next.createdWatchId), isTrue);
-    });
-
-    test('2: another destination chosen on the card: the pages are read again for it', () async {
-      final w = World();
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover in Österreich');
-      expect([r.area.id, r.area.countries], [0, ['AT']]);
-      r.setDraft('area', 1);
-      final before = w.fetched('https://a.example/p/cordoba-c9-crossover-natural');
-      final id = await w.quick.createWatch(r, r.ready!);
-      expect(w.store.watch(id)!.areaId, 1);
-      expect(w.fetched('https://a.example/p/cordoba-c9-crossover-natural'), before + 1, reason: 'read for Germany, not copied from Austria');
-      expect(w.store.areas().any((a) => a.name == 'Austria'), isFalse, reason: 'no area made for a destination not taken');
     });
 
     test('3: a target keeps its currency (converted at the ECB rate); amounts without one are the area’s', () async {
@@ -471,23 +302,6 @@ void main() {
       expect(usd.draft.dropRule.value, isNot(30000));
       final yen = await w.quick.run('Yamaha C40 unter 20000 in Japan');
       expect([yen.area.currency, yen.draft.dropRule], ['JPY', const DropRule.below(20000)]);
-    });
-
-    test('4: GTIN-less pages of a GTIN split stay possible; offers are checked against the final identity; a changed condition reads again', () async {
-      final w = World(variants: true);
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover');
-      final natural = r.candidates.firstWhere((c) => c.gtin == g1);
-      expect([for (final p in natural.confirmed) p.url], ['https://a.example/p/cordoba-c9-crossover-natural']);
-      expect(natural.possible.map((p) => (p.url, p.reason)), contains(('https://b.example/p/cordoba-c9-crossover', 'gtin_unknown')));
-      final other = Offer(watchId: 0, url: 'x', domain: 'x', gtin: g2, title: 'Cordoba C9 Crossover Cutaway', status: 'ok');
-      expect(offerFitsIdentity(other, Watch(title: 't', areaId: 1, gtin: g1, model: 'C9 Crossover')), isFalse);
-      expect(offerFitsIdentity(other, Watch(title: 't', areaId: 1, gtin: g2, model: 'C9 Crossover')), isTrue);
-      expect(offerFitsIdentity(Offer(watchId: 0, url: 'x', domain: 'x', title: 'Cordoba C5', status: 'ok'), Watch(title: 't', areaId: 1, gtin: g1, model: 'C9 Crossover')), isFalse);
-      r.setDraft('condition', 'used');
-      final before = w.fetched('https://a.example/p/cordoba-c9-crossover-natural');
-      await w.quick.createWatch(r, natural);
-      expect(w.fetched('https://a.example/p/cordoba-c9-crossover-natural'), before + 1, reason: 'read for the used condition');
     });
 
     test('5: capital letters never make a name; a known brand with a model name does', () {
@@ -532,46 +346,11 @@ void main() {
       expect([picked.status, picked.area.id], ['done', 1]);
     });
 
-    test('8: the first shops of an address: "any drop" is the baseline, a target they meet alerts; the batch agrees', () async {
-      final w = World();
-      addTearDown(w.close);
-      final any = await w.quick.run('https://u.example/item/77');
-      await w.quick.background[any.createdWatchId];
-      expect(w.store.alerts(watchId: any.createdWatchId), isEmpty);
-      Map<String, Object?> lastRun(int id) => w.store.runs(watchId: id).first;
-      expect(w.store.batch(lastRun(any.createdWatchId!)['batch_id'] as int)!.drops, 0);
-      w.quick.undo(any.createdWatchId!);
-      final target = await w.quick.run('https://u.example/item/77 unter 900 €');
-      final id = target.createdWatchId!;
-      expect(w.store.watch(id)!.dropRule, const DropRule.below(90000));
-      await w.quick.background[id];
-      expect(w.store.bestPrice(id)!.minor, 89900);
-      final alerts = w.store.alerts(watchId: id);
-      expect([alerts.length, alerts.single.newMinor], [1, 89900], reason: 'the target is met');
-      expect(w.store.batch(lastRun(id)['batch_id'] as int)!.drops, 1);
-    });
-
-    test('9: a chip judges the check again from what its samples kept, not from later offers', () async {
-      final w = World();
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover innerhalb von 3 Tagen');
-      final id = await w.quick.createWatch(r, r.ready!);
-      expect(w.store.bestPrice(id)!.minor, 89900, reason: 'b delivers in 5 days');
-      // a later check that found no price changed b's offer, without samples of its own
-      w.store.db.execute("UPDATE offers SET delivery_max_days = 2 WHERE watch_id = ? AND url LIKE 'https://b.example/%'", [id]);
-      w.quick.setField(id, 'delivery', 4);
-      expect(w.store.bestPrice(id)!.minor, 89900, reason: 'the sample said 5 days');
-      w.quick.setField(id, 'delivery', null);
-      expect(w.store.bestPrice(id)!.minor, 87900);
-    });
-
     test('10: an area a prompt made goes when the last watch using it goes', () async {
       final w = World();
       addTearDown(w.close);
       final a = await w.quick.run('$g1 in Österreich');
-      await w.quick.background[a.createdWatchId];
       final b = await w.quick.run('https://u.example/item/77 in Österreich');
-      await w.quick.background[b.createdWatchId];
       final austria = w.store.watch(b.createdWatchId!)!.areaId;
       expect(w.store.watch(a.createdWatchId!)!.areaId, austria);
       w.quick.undo(a.createdWatchId!);
@@ -580,26 +359,11 @@ void main() {
       expect(w.store.area(austria), isNull);
       // one the user edited is theirs and stays
       final c = await w.quick.run('$g1 in Österreich');
-      await w.quick.background[c.createdWatchId];
       final at = w.store.area(w.store.watch(c.createdWatchId!)!.areaId)!;
       w.store.updateArea(at.copyWith(name: 'Österreich'));
       w.store.removeWatch(c.createdWatchId!);
       expect(w.store.area(at.id), isNotNull);
     });
 
-    test('notes: other schemes are refused as addresses; a kept session can be picked from without searching again', () async {
-      expect([classifyPrompt('ftp://shop.example/p/1').urlReject, classifyPrompt('javascript:alert(1)').kind, classifyPrompt('javascript:alert(1)').urlReject], ['not_https', QuickKind.url, 'bad_url']);
-      final w = World(variants: true);
-      addTearDown(w.close);
-      final r = await w.quick.run('Cordoba C9 Crossover mit PayPal');
-      final session = w.quick.saveResult(r);
-      final kept = w.quick.loadResult(session)!;
-      expect([kept.view, kept.candidates.length, kept.made], [r.view, r.candidates.length, ['payment']]);
-      expect(kept.candidates[1].confirmed.map((p) => p.url), r.candidates[1].confirmed.map((p) => p.url));
-      final requests = w.transport.requests.length;
-      final id = await w.quick.createWatch(kept, kept.candidates[1]);
-      expect(w.transport.requests.length, requests);
-      expect(w.store.watch(id)!.gtin, kept.candidates[1].gtin);
-    });
   });
 }
