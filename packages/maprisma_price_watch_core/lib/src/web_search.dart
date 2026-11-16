@@ -120,7 +120,7 @@ bool publicServer(String u) {
   final ip = InternetAddress.tryParse(host);
   if (ip != null) return isPublicAddress(ip);
   if (!host.contains('.')) return false;
-  return !['.lan', '.home', '.corp', '.intranet', '.private', '.localdomain', '.home.arpa', '.fritz.box'].any(host.endsWith);
+  return !['.lan', '.home', '.corp', '.intranet', '.private', '.localdomain', '.arpa', '.fritz.box', '.local', '.localhost', '.internal', '.test', '.invalid', '.onion'].any(host.endsWith);
 }
 
 /// The fields of each engine in Settings › Web search (meta keys); the secret ones are hidden.
@@ -138,6 +138,9 @@ String? saveEngineFields(PriceStore store, String engine, Map<String, String> va
     var v = (values[f] ?? '').trim();
     if (v.isEmpty && secretFields.contains(f)) v = store.meta(f) ?? '';
     if (v.isEmpty) return 'missing:$f';
+    // an https address in the home network (localhost, .local, 192.168.…): said as such, not as a bad address
+    final u = f == searxngMeta ? Uri.tryParse(v) : null;
+    if (u != null && u.scheme == 'https' && u.host.isNotEmpty && !publicServer(v)) return 'not_public';
     final ok = switch (f) {
       braveKeyMeta => validBraveKey(v),
       googleKeyMeta => validGoogleKey(v),
@@ -145,7 +148,6 @@ String? saveEngineFields(PriceStore store, String engine, Map<String, String> va
       _ => validSearxngUrl(v),
     };
     if (!ok) return 'invalid:$f';
-    if (f == searxngMeta && !publicServer(v)) return 'not_public';
     out[f] = v;
   }
   for (final e in out.entries) {

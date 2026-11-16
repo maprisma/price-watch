@@ -4860,7 +4860,7 @@ const catalogs = <String, Map<String, String>>{
     "Stopped": "Zatrzymano",
     "Suggestions only": "Tylko propozycje",
     "Switched on, but its address is missing": "Włączone, ale brakuje adresu",
-    "Switched on, but its key is missing": "To nie wygląda poprawnie; sprawdź, co zostało wklejone",
+    "Switched on, but its key is missing": "Włączone, ale brakuje klucza",
     "System ({0})": "System ({0})",
     "Target price ({0})": "Cena docelowa ({0})",
     "That is a search page, not a product page.": "To strona wyszukiwania, nie strona produktu.",

@@ -575,7 +575,10 @@ void main() {
       for (final u in ['https://192.168.1.5', 'https://127.0.0.1', 'https://[::1]', 'https://10.0.0.2/sx', 'https://searx', 'https://searx.lan', 'https://box.fritz.box', 'https://searx.home.arpa']) {
         expect(saveEngineFields(w.store, 'searxng', {searxngMeta: u}), isNot(isNull), reason: u);
       }
-      expect(saveEngineFields(w.store, 'searxng', {searxngMeta: 'https://192.168.1.5'}), 'not_public');
+      for (final u in ['https://192.168.1.5', 'https://localhost', 'https://searx.local', 'https://searx.home.arpa', 'https://searx.lan/sx']) {
+        expect(saveEngineFields(w.store, 'searxng', {searxngMeta: u}), 'not_public', reason: u);
+      }
+      expect(saveEngineFields(w.store, 'searxng', {searxngMeta: 'http://searx.example'}), 'invalid:$searxngMeta');
       expect(w.store.meta(searxngMeta) ?? '', '');
       expect(saveEngineFields(w.store, 'searxng', {searxngMeta: 'https://searx.example'}), isNull);
     });
