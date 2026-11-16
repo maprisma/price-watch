@@ -436,11 +436,8 @@ final class PriceModel extends ChangeNotifier {
     }
     final w = store.watch(watchId);
     if (w == null) return null;
-    if (w.seedUrls.length >= w.sellerLimit)
-      return trf('The watch already has {0} shops (“Shops to check”).', [
-        w.sellerLimit,
-      ]);
-    store.addFoundPages(watchId, [c.url!], at: now, note: false, user: true);
+    if (w.seedUrls.length >= maxSellerLimit) return trf('A watch checks at most {0} pages.', [maxSellerLimit]);
+    store.addPages(watchId, [c.url!]);
     reload();
     return null;
   }

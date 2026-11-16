@@ -191,8 +191,13 @@ final class OfferSearch {
     QuickResult r;
     if (w != null) {
       // Find more offers: the watch's own words (its title is no prompt: no wishes read from it)
-      final words = [w.title, if (w.model.isNotEmpty && !w.title.toLowerCase().contains(w.model.toLowerCase())) w.model, if (w.variant.isNotEmpty && !w.title.toLowerCase().contains(w.variant.toLowerCase())) w.variant].join(' ').trim();
-      final input = QuickInput(kind: QuickKind.name, prompt: words, rest: words, gtin: w.gtin, params: QuickParams());
+      // a placeholder name (a pasted page's address, "EAN <n>" of a bare EAN) is no search word;
+      // the EAN in it is (picked pages carry no EAN filter: the watch itself has none)
+      final placeholder = RegExp(r'^EAN (\d{8,14})$').firstMatch(w.title);
+      final title = w.title.startsWith('https://') || placeholder != null ? '' : w.title;
+      final ean = w.gtin.isNotEmpty ? w.gtin : (placeholder?.group(1) ?? '');
+      final words = [title, if (w.model.isNotEmpty && !w.title.toLowerCase().contains(w.model.toLowerCase())) w.model, if (w.variant.isNotEmpty && !w.title.toLowerCase().contains(w.variant.toLowerCase())) w.variant].join(' ').trim();
+      final input = QuickInput(kind: QuickKind.name, prompt: words, rest: words, gtin: ean, params: QuickParams());
       r = QuickResult(input: input, draft: w, made: const [], area: store.area(w.areaId) ?? store.areas().first);
     } else {
       r = await quick.draftFor(prompt, country: country);
@@ -261,8 +266,16 @@ final class OfferSearch {
   /// Reads one result page like a watched page (robots.txt honoured, nothing cached) with the
   /// search's area and parameters. A cancel ends it with FetchError `aborted`.
   Future<OfferPreview> preview(OfferSearchResult s, String url, {FetchBudget? budget, FxRates? fx}) async {
+    // a vendor list in "only" mode: its shops alone (a check would never read the others)
+    final listId = s.quick.draft.vendorListId;
+    final list = listId == null ? null : store.vendorList(listId);
+    final only = list != null && list.mode == 'only' ? list : null;
+    final uri = Uri.tryParse(url);
+    if (only != null && (uri == null || only.vendorFor(uri.host.toLowerCase()) == null)) {
+      return OfferPreview(offer: Offer(watchId: 0, url: url, domain: uri?.host ?? '', status: 'blocked', error: 'not_in_list'), hints: const []);
+    }
     final rates = fx ?? await core.rates();
-    final read = await core.readProductPage(url, identities: [s.identity], area: s.quick.area, fx: rates, automated: true, budget: budget, useCache: false);
+    final read = await core.readProductPage(url, identities: [s.identity], area: s.quick.area, fx: rates, automated: true, budget: budget, useCache: false, allow: only == null ? null : (u) => only.vendorFor(u.host.toLowerCase()) != null);
     if (read.offer.error == 'aborted' && budget != null && budget.cancelled) throw FetchError('aborted', 'cancelled');
     final o = read.offer;
     final terms = s.query;
@@ -278,9 +291,15 @@ final class OfferSearch {
   Future<int> watchSelected(OfferSearchResult s, List<String> urls, {Map<String, Offer> previews = const {}}) async {
     if (s.watchId != null) throw StateError('use addSelected');
     final picked = [for (final u in {...urls}) u];
-    if (picked.isEmpty || picked.length > 50) throw StoreError('invalid', 'pick at least one page');
+    if (picked.isEmpty) throw StoreError('invalid', 'pick at least one page');
+    if (picked.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
     final r = s.quick;
-    final title = r.input.rest.isNotEmpty ? r.input.rest : (r.input.gtin.isNotEmpty ? trf('EAN {0}', [r.input.gtin]) : s.query);
+    // a pasted page or a bare EAN names no product: the name a read page shows, else a
+    // placeholder the first check replaces
+    final named = [for (final u in picked) if (previews[u]?.title case final t? when t.isNotEmpty) t].firstOrNull;
+    final title = r.input.kind != QuickKind.url && r.input.rest.isNotEmpty
+        ? r.input.rest
+        : named ?? (r.input.gtin.isNotEmpty ? trf('EAN {0}', [r.input.gtin]) : (Uri.tryParse(s.query)?.host ?? s.query));
     // every picked page goes in: no identity filter, the seller limit at least the pages picked
     r.draft = r.draft.copyWith(sellerLimit: picked.length > r.draft.sellerLimit ? picked.length : null);
     final c = QuickCandidate(
@@ -296,7 +315,14 @@ final class OfferSearch {
           ),
       ],
     );
-    return quick.createWatch(r, c, include: {for (final p in c.pages) if (!p.confirmed) p.url}, everyPage: true);
+    final id = await quick.createWatch(r, c, include: {for (final p in c.pages) if (!p.confirmed) p.url}, everyPage: true, titlePending: named == null && (r.input.kind == QuickKind.url || r.input.rest.isEmpty));
+    // still a placeholder: the first check's product name becomes the watch's name
+    final w = store.watch(id);
+    if (w != null && named == null && (r.input.kind == QuickKind.url || r.input.rest.isEmpty)) {
+      final read = [for (final o in store.offers(id)) if (o.title.isNotEmpty) o.title].firstOrNull;
+      if (read != null) store.updateWatch(w.copyWith(title: clipTitle(read)));
+    }
+    return id;
   }
 
   /// Find more offers: the picked pages join the watch and it is checked (the previews read with

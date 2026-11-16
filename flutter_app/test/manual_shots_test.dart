@@ -89,8 +89,8 @@ Future<({int guitar, int strings, int stringsList, int guitarList})> manualDemo(
   });
 
   final mine = store.addVendorList('My shops', mode: 'only');
-  store.addVendor(mine.id, Vendor(name: 'Gitarrenwelt', domains: ['qa.example'], searchUrl: 'https://qa.example/s?q={q}'));
-  store.addVendor(mine.id, Vendor(name: 'Saitenklang', domains: ['qb.example'], searchUrl: 'https://qb.example/s?q={q}'));
+  store.addVendor(mine.id, Vendor(name: 'Gitarrenwelt', domains: ['qa.example']));
+  store.addVendor(mine.id, Vendor(name: 'Saitenklang', domains: ['qb.example']));
   final set = store.defaultParamSet();
   store.updateParamSet(ParamSet(id: set.id, name: set.name, isDefault: true, areaId: 1, vendorListId: mine.id));
   store.addParamSet(ParamSet(name: 'Quick look', periodDays: 7, intervalMinutes: 180, maxDeliveryDays: 3, paymentMethods: ['paypal']));
@@ -98,13 +98,13 @@ Future<({int guitar, int strings, int stringsList, int guitarList})> manualDemo(
   final guitars = store.addVendorList('Guitar shops');
   store.addVendor(guitars.id, Vendor(name: 'Musikhaus Beispiel', domains: ['shop.example'], note: 'Ordered here before: fast delivery.'));
   store.addVendor(guitars.id, Vendor(name: 'Laden Beispiel', domains: ['laden.example']));
-  store.addVendor(guitars.id, Vendor(name: 'Marktplatz Beispiel', domains: ['marketplace.example'], linkOnly: true, searchUrl: 'https://marketplace.example/find?k={q}'));
+  store.addVendor(guitars.id, Vendor(name: 'Marktplatz Beispiel', domains: ['marketplace.example'], linkOnly: true));
 
   final stringsList = store.addVendorList('String shops', mode: 'only');
-  store.addVendor(stringsList.id, Vendor(name: 'Saitenhaus', domains: ['s1.example'], searchUrl: 'https://s1.example/search?q={q}'));
-  store.addVendor(stringsList.id, Vendor(name: 'Gitarrenladen', domains: ['s2.example'], searchUrl: 'https://s2.example/suche?text={q}'));
-  store.addVendor(stringsList.id, Vendor(name: 'Musik Drei', domains: ['s3.example'], searchUrl: 'https://s3.example/search?q={q}'));
-  store.addVendor(stringsList.id, Vendor(name: 'Marktplatz Beispiel', domains: ['marketplace.example'], linkOnly: true, searchUrl: 'https://marketplace.example/find?k={q}'));
+  store.addVendor(stringsList.id, Vendor(name: 'Saitenhaus', domains: ['s1.example']));
+  store.addVendor(stringsList.id, Vendor(name: 'Gitarrenladen', domains: ['s2.example']));
+  store.addVendor(stringsList.id, Vendor(name: 'Musik Drei', domains: ['s3.example']));
+  store.addVendor(stringsList.id, Vendor(name: 'Marktplatz Beispiel', domains: ['marketplace.example'], linkOnly: true));
 
   final guitar = store.addWatch(
     Watch(

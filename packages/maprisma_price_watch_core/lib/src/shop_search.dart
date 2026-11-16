@@ -1,28 +1,9 @@
-/// What is left of Find shops (removed in the simple-first rework): a vendor's search URL
-/// template as the user may type it in the vendor editor ([cleanSearchTemplate]) and whether a
-/// text names a product ([linkNamesProduct], Quick watch's identity check).
+/// What is left of Find shops (removed in the simple-first rework): whether a text names a
+/// product ([linkNamesProduct], Quick watch's identity check).
 library;
 
 import 'domains.dart';
 import 'models.dart';
-
-/// The placeholder of a search URL template.
-const searchPlaceholder = '{q}';
-
-/// [template] as a search URL template Price Watch may use for the shop at [domain]: https on
-/// 443, no user info, on [domain] or a subdomain of it (by registrable domain), with [searchPlaceholder]
-/// exactly once (in the path or the query), at most 512 characters. Null when it can't be one.
-String? cleanSearchTemplate(String template, {String? domain}) {
-  final t = template.trim();
-  if (t.isEmpty || t.length > 512 || t.contains(RegExp(r'\s'))) return null;
-  if (searchPlaceholder.allMatches(t).length != 1) return null;
-  final uri = Uri.tryParse(t.replaceAll(searchPlaceholder, 'QQQ'));
-  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) return null;
-  if (uri.hasPort && uri.port != 443) return null;
-  if (uri.fragment.contains('QQQ') || uri.host.contains('QQQ')) return null;
-  if (domain != null && domain.isNotEmpty && registrableDomain(uri.host) != registrableDomain(domain)) return null;
-  return t;
-}
 
 /// Lower-case words of [s] (letters and digits).
 List<String> _words(String s) => s.toLowerCase().split(RegExp(r'[^\p{L}\p{N}]+', unicode: true)).where((t) => t.isNotEmpty).toList();

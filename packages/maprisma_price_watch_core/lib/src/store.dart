@@ -14,7 +14,6 @@ import 'fetcher.dart' show FetchError, checkUrl;
 import 'models.dart';
 import 'permissions.dart';
 import 'offer_search.dart' show areaIdForCountry, userCountry;
-import 'shop_search.dart' show cleanSearchTemplate;
 import 'shops.dart';
 
 /// Each step brings the schema from version i to i + 1; never edit a released one.
@@ -955,9 +954,6 @@ final class PriceStore {
     note: r['note'] as String,
     linkOnly: r['link_only'] == 1,
     position: r['position'] as int,
-    searchUrl: r['search_url'] as String? ?? '',
-    searchSource: r['search_source'] as String? ?? '',
-    searchCheckedAt: _date(r['search_checked_at']),
     countries: _strings(r['countries']),
   );
 
@@ -1023,18 +1019,15 @@ final class PriceStore {
     return out;
   }
 
-  /// A vendor's search template and countries as given. Nothing uses a search template since
-  /// simple first: one that doesn't fit the vendor's domain is dropped, never an error (it can't
-  /// be seen or changed in the window any more). The countries must be ISO codes.
-  static (String, List<String>) _checkSearch(Vendor v, List<String> domains) {
-    var t = v.searchUrl.trim();
-    if (t.isNotEmpty && cleanSearchTemplate(t, domain: domains.first) == null) t = '';
+  /// A vendor's countries as given: ISO codes. (Its search page columns stay empty since simple
+  /// first.)
+  static List<String> _checkCountries(Vendor v) {
     final countries = [
       for (final c in v.countries) c.trim().toUpperCase(),
     ].where((c) => c.isNotEmpty).toSet().toList();
     if (countries.any((c) => !RegExp(r'^[A-Z]{2}$').hasMatch(c)))
       throw StoreError('invalid', 'countries must be ISO 3166 alpha-2 codes');
-    return (t, countries);
+    return countries;
   }
 
   Vendor addVendor(int listId, Vendor v) {
@@ -1042,10 +1035,7 @@ final class PriceStore {
       throw StoreError('invalid', 'a vendor needs a name');
     final domains = cleanDomains(v.domains);
     if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
-    final (template, countries) = _checkSearch(v, domains);
-    final source = template.isEmpty
-        ? (v.searchSource == 'none' ? 'none' : '')
-        : (v.searchSource.isEmpty ? 'user' : v.searchSource);
+    final countries = _checkCountries(v);
     return transaction(() {
       if (vendorList(listId) == null)
         throw StoreError('not_found', 'vendor list $listId');
@@ -1060,7 +1050,7 @@ final class PriceStore {
         name: v.name.trim(),
       );
       db.execute(
-        'INSERT INTO vendors (list_id, position, name, domains, note, link_only, shop_id, search_url, search_source, search_checked_at, countries) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO vendors (list_id, position, name, domains, note, link_only, shop_id, countries) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         [
           listId,
           next,
@@ -1069,9 +1059,6 @@ final class PriceStore {
           v.note.trim(),
           v.linkOnly ? 1 : 0,
           shop.id,
-          template,
-          source,
-          v.searchCheckedAt == null ? null : stamp(v.searchCheckedAt!),
           jsonEncode(countries),
         ],
       );
@@ -1088,32 +1075,20 @@ final class PriceStore {
       throw StoreError('invalid', 'a vendor needs a name');
     final domains = cleanDomains(v.domains);
     if (domains.isEmpty) throw StoreError('invalid', 'a vendor needs a domain');
-    final (template, countries) = _checkSearch(v, domains);
+    final countries = _checkCountries(v);
     return transaction(() {
-      final old = db.select(
-        'SELECT search_url, search_source FROM vendors WHERE id = ?',
-        [v.id],
-      );
-      if (old.isEmpty) throw StoreError('not_found', 'vendor ${v.id}');
-      // a template the user typed is theirs; one unchanged keeps where it came from
-      final same = old.first['search_url'] == template;
-      final source = same
-          ? old.first['search_source'] as String
-          : (template.isEmpty ? '' : 'user');
       final shop = ensureShop(
         registrableDomain(domains.first),
         name: v.name.trim(),
       );
       db.execute(
-        'UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ?, shop_id = ?, search_url = ?, search_source = ?, countries = ? WHERE id = ?',
+        'UPDATE vendors SET name = ?, domains = ?, note = ?, link_only = ?, shop_id = ?, search_url = \'\', search_source = \'\', countries = ? WHERE id = ?',
         [
           v.name.trim(),
           jsonEncode(domains),
           v.note.trim(),
           v.linkOnly ? 1 : 0,
           shop.id,
-          template,
-          source,
           jsonEncode(countries),
           v.id,
         ],
@@ -1290,8 +1265,6 @@ final class PriceStore {
     updatedAt: _date(r['updated_at']) ?? DateTime.now(),
     lastCheckAt: _date(r['last_check_at']),
     lastCheckStatus: r['last_check_status'] as String,
-    shopsFound: r['shops_found'] as int? ?? 0,
-    shopsFoundAt: _date(r['shops_found_at']),
   );
 
   void _checkWatch(Watch w) {
@@ -1388,39 +1361,27 @@ final class PriceStore {
 
   /// Adds product pages Find shops confirmed to the watch (each once, up to its seller limit) and
   /// notes how many it found by itself ([auto]); returns the pages added.
-  List<String> addFoundPages(
-    int watchId,
-    List<String> urls, {
-    required DateTime at,
-    bool note = true,
-    bool user = false,
-  }) => transaction(() {
+  /// Pages the user added by hand (a pasted address): they join the watch (its page limit raised
+  /// to them, at most 50); a page the user removed earlier may come back.
+  List<String> addPages(int watchId, List<String> urls) => transaction(() {
     final w = watch(watchId);
     if (w == null) return const <String>[];
     final seeds = [...w.seedUrls];
     final added = <String>[];
     for (final u in urls) {
-      if (seeds.length >= w.sellerLimit) break;
+      if (seeds.length >= maxSellerLimit) break;
       if (seeds.contains(u)) continue;
-      if (!user && wasRemoved(watchId, u)) continue;
-      if (user)
-        db.execute('DELETE FROM removed_pages WHERE watch_id = ? AND url = ?', [
-          watchId,
-          u,
-        ]);
+      db.execute('DELETE FROM removed_pages WHERE watch_id = ? AND url = ?', [watchId, u]);
+      db.execute('DELETE FROM page_failures WHERE watch_id = ? AND url = ?', [watchId, u]);
       seeds.add(u);
       added.add(u);
     }
     if (added.isEmpty) return added;
-    db.execute('UPDATE watches SET seed_urls = ? WHERE id = ?', [
+    db.execute('UPDATE watches SET seed_urls = ?, seller_limit = MAX(seller_limit, ?) WHERE id = ?', [
       jsonEncode(seeds),
+      seeds.length,
       watchId,
     ]);
-    if (note)
-      db.execute(
-        'UPDATE watches SET shops_found = shops_found + ?, shops_found_at = ? WHERE id = ?',
-        [added.length, stamp(at), watchId],
-      );
     return added;
   });
 

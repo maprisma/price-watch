@@ -21,7 +21,7 @@
 ///         | assign <unassigned-id> <domain> | delete <unassigned-id>
 ///   ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]   (Ask AI: discovery + page checks)
 ///   sessions list | show <id> | delete <id>
-///   search "<prompt>" [--watch <id>] [--json]   (simple first: the web search's links, no prices;
+///   search "<prompt>" | search --watch <id> [--json]   (simple first: the web search's links, no prices;
 ///         nothing is stored or made)
 ///   watch "<prompt>" [--country XX] [--json] [--no-ai]   (Quick watch: one prompt → a watch; an
 ///         address or an EAN is watched at once; a name or a wish is kept as a session)
@@ -797,7 +797,8 @@ Future<Map<String, Object?>> _command(
       };
     case 'search':
       final prompt = w.skip(1).join(' ').trim();
-      if (prompt.isEmpty) throw UsageError('search "<prompt>" [--watch <id>] [--json]');
+      // with --watch the watch's own words are searched (Find more offers): no prompt needed
+      if (prompt.isEmpty && !a.has('watch')) throw UsageError('search "<prompt>" | search --watch <id> [--json]');
       final offers = OfferSearch(quick: QuickWatch(store: store, core: core, clock: ctx.clock), core: core, store: store);
       final r = await offers.search(prompt, watchId: a.has('watch') ? intArg(a.one('watch'), '--watch') : null);
       if (a.has('json')) return {'search': r.toJson()};

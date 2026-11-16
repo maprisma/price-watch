@@ -87,9 +87,6 @@ final class Vendor {
     this.note = '',
     this.linkOnly = false,
     this.position = 0,
-    this.searchUrl = '',
-    this.searchSource = '',
-    this.searchCheckedAt,
     this.countries = const [],
   });
   final int id, listId;
@@ -99,16 +96,8 @@ final class Vendor {
   final bool linkOnly;
   final int position;
 
-  /// The shop's own search page (Find shops): `https://…{q}…`, '' = none known.
-  final String searchUrl;
-
-  /// Where [searchUrl] came from: user · detected · starter, 'none' = looked for on the home page
-  /// and not found ([searchCheckedAt]), '' = never looked for.
-  final String searchSource;
-  final DateTime? searchCheckedAt;
-
-  /// The destination countries the shop serves (ISO codes; empty = any area). Starter shops
-  /// name theirs, so a watch's area picks the right ones.
+  /// The destination countries the shop serves (ISO codes; empty = any area), as stored; the
+  /// window no longer edits them (nothing reads them since simple first).
   final List<String> countries;
 
   /// Whether [host] is one of the vendor's domains or below one ("www.thomann.de" for "thomann.de").
@@ -117,10 +106,7 @@ final class Vendor {
     return domains.any((d) => h == d || h.endsWith('.$d'));
   }
 
-  /// Whether the shop serves one of [areaCountries] (or says nothing).
-  bool serves(List<String> areaCountries) => countries.isEmpty || countries.any(areaCountries.contains);
-
-  Vendor copyWith({String? name, List<String>? domains, String? note, bool? linkOnly, String? searchUrl, String? searchSource, List<String>? countries}) => Vendor(
+  Vendor copyWith({String? name, List<String>? domains, String? note, bool? linkOnly, List<String>? countries}) => Vendor(
     id: id,
     listId: listId,
     name: name ?? this.name,
@@ -128,9 +114,6 @@ final class Vendor {
     note: note ?? this.note,
     linkOnly: linkOnly ?? this.linkOnly,
     position: position,
-    searchUrl: searchUrl ?? this.searchUrl,
-    searchSource: searchSource ?? this.searchSource,
-    searchCheckedAt: searchCheckedAt,
     countries: countries ?? this.countries,
   );
 
@@ -197,8 +180,6 @@ final class Watch {
     DateTime? updatedAt,
     this.lastCheckAt,
     this.lastCheckStatus = '',
-    this.shopsFound = 0,
-    this.shopsFoundAt,
   }) : createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? createdAt ?? DateTime.now();
 
@@ -233,10 +214,6 @@ final class Watch {
   final DateTime? lastCheckAt;
   final String lastCheckStatus;
 
-  /// Find shops added this many product pages by itself, at [shopsFoundAt] (the note on the
-  /// watch: "N shops found automatically on …"); 0 = none.
-  final int shopsFound;
-  final DateTime? shopsFoundAt;
 
   DateTime get periodStart => periodFrom ?? DateTime(createdAt.year, createdAt.month, createdAt.day);
 
@@ -319,8 +296,6 @@ final class Watch {
     updatedAt: updatedAt,
     lastCheckAt: lastCheckAt ?? this.lastCheckAt,
     lastCheckStatus: lastCheckStatus ?? this.lastCheckStatus,
-    shopsFound: shopsFound,
-    shopsFoundAt: shopsFoundAt,
   );
 
   /// What a watch can be made from (CLI `--json`, the dialog): unknown keys are ignored,
@@ -381,8 +356,6 @@ final class Watch {
       updatedAt: b?.updatedAt,
       lastCheckAt: b?.lastCheckAt,
       lastCheckStatus: b?.lastCheckStatus ?? '',
-      shopsFound: b?.shopsFound ?? 0,
-      shopsFoundAt: b?.shopsFoundAt,
     );
   }
 

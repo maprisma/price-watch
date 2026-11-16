@@ -96,7 +96,7 @@ final class World {
     );
     list = store.addVendorList('Quick shops', mode: 'only');
     for (final d in ['a.example', 'b.example', 'c.example', 'u.example']) {
-      store.addVendor(list.id, Vendor(name: d[0].toUpperCase(), domains: [d], searchUrl: 'https://$d/s?q={q}'));
+      store.addVendor(list.id, Vendor(name: d[0].toUpperCase(), domains: [d]));
     }
     // the default set searches these shops; 30 days, daily, any delivery, any payment, any drop
     final set = store.defaultParamSet();

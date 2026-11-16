@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_price_watch_core/src/cli.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_http.dart';
@@ -284,7 +285,7 @@ void main() {
       st.migrate();
       expect(st.vendorList(starter.id), isNull);
       expect(st.vendorList(used.id)!.starter, isFalse);
-      expect(st.vendorLists().expand((l) => l.vendors).every((x) => x.searchUrl.isEmpty), isTrue);
+      expect(st.db.select("SELECT 1 FROM vendors WHERE search_url != ''"), isEmpty);
       expect((st.defaultParamSet().periodDays, st.defaultParamSet().sellerLimit), (90, 50));
       // a shop's domains can be changed again (no hidden template in the way)
       st.db.execute("UPDATE vendors SET search_url = 'https://shop.de/s?q={q}' WHERE id = ?", [v.id]);
@@ -341,6 +342,58 @@ void main() {
       expect(w.store.unreadCounts()[id] ?? 0, 0);
       final many = [for (var i = 0; i < 49; i++) 'https://s$i.example/p'];
       expect(() => w.offers.addSelected(s, many), throwsA(isA<StoreError>()));
+    });
+  });
+
+  group('Antigravity round 2', () {
+    test('M2: a pasted page\'s watch is named after the product; a bare EAN\'s watch searches its EAN', () async {
+      final w = World(more: {
+        'https://html.duckduckgo.com/html/?q=4006381333931&kl=de-de': Canned(200, body: ddgPage),
+        'https://html.duckduckgo.com/html/?q=Cordoba+C9+Cedar&kl=de-de': Canned(200, body: ddgPage),
+      });
+      const url = 'https://www.thomann.example/de/cordoba_c9.htm';
+      final s = await w.offers.search(url);
+      final id = await w.offers.watchSelected(s, [url]);              // not previewed: named by the first check
+      expect(w.store.watch(id)!.title, 'Cordoba C9 Cedar');
+      final p = await w.offers.preview(s, url);
+      final id2 = await w.offers.watchSelected(s, [url], previews: {url: p.offer});
+      expect(w.store.watch(id2)!.title, 'Cordoba C9 Cedar');
+      expect((await w.offers.search('', watchId: id2)).query, 'Cordoba C9 Cedar');
+      final e = await w.offers.search('4006381333931');
+      final id3 = await w.offers.watchSelected(e, ['https://www.noprice.example/p/1']);
+      expect(w.store.watch(id3)!.title, 'EAN 4006381333931');
+      expect((await w.offers.search('', watchId: id3)).query, '4006381333931');
+    });
+
+    test('M3: a vendor list in "only" mode: other shops are not read, and say so', () async {
+      final w = World();
+      final list = w.store.addVendorList('Only Thomann', mode: 'only');
+      w.store.addVendor(list.id, Vendor(name: 'Thomann', domains: ['thomann.example']));
+      final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1, vendorListId: list.id)).id;
+      final s = await w.offers.search('', watchId: id);
+      final before = w.fetched.length;
+      final other = await w.offers.preview(s, 'https://www.shop.example/de/cordoba-c9-gigbag.htm');
+      expect((other.offer.status, other.offer.error), ('blocked', 'not_in_list'));
+      expect(w.fetched.length, before, reason: 'nothing fetched from a shop outside the list');
+      final mine = await w.offers.preview(s, 'https://www.thomann.example/de/cordoba_c9.htm');
+      expect(mine.offer.status, 'ok');
+    });
+
+    test('M5: CLI search --watch <id> needs no prompt', () async {
+      final dir = Directory.systemTemp.createTempSync('pw-cli-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final paths = PricePaths(home: dir.path, config: '${dir.path}/config', state: '${dir.path}/state');
+      paths.ensure();
+      final st = PriceStore.open(paths.database);
+      final id = st.addWatch(Watch(title: 'Cordoba C9', areaId: 1)).id;
+      st.close();
+      final t = FakeTransport({'https://html.duckduckgo.com/html/?q=Cordoba+C9&kl=wt-wt': Canned(200, body: ddgPage), ddg: Canned(200, body: ddgPage)});
+      final file = File('${dir.path}/out.txt');
+      final sink = file.openWrite();
+      final exit = await runCli(['search', '--watch', '$id', '--json'], paths: paths, fetcher: Fetcher(transport: t, resolver: fakeResolver(), gap: Duration.zero), out: sink);
+      await sink.close();
+      expect(exit, 0, reason: file.readAsStringSync());
+      expect(file.readAsStringSync(), contains('"query": "Cordoba C9"'));
     });
   });
 }
