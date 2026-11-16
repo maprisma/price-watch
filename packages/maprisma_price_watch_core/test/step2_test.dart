@@ -287,7 +287,7 @@ void main() {
     });
 
     test('Check all now and Check now are batches too, with errors and blocked pages counted', () async {
-      final w = store.addWatch(Watch(title: 'Two', areaId: 1, seedUrls: [shopUrl, 'https://blocked.example/p', 'https://gone.example/p']));
+      final w = store.addWatch(Watch(title: 'Two', areaId: 1, seedUrls: [shopUrl, 'https://blocked.example/p', 'https://gone.example/p']), now: now);
       t.answers['https://blocked.example/robots.txt'] = Canned(200, body: 'User-agent: *\nDisallow: /\n');
       t.answers['https://gone.example/p'] = Canned(500);
       final seen = <int>[];

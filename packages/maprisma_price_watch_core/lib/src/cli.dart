@@ -453,7 +453,7 @@ Future<Map<String, Object?>> _command(
             watchFlags(a, currency: area?.currency ?? 'EUR'),
             base: base,
           );
-          return {'watch': _watchOut(store, store.addWatch(watch))};
+          return {'watch': _watchOut(store, store.addWatch(watch, now: ctx.clock()))};
         case 'edit':
           final old = store.watch(id(2, 'watch id'));
           if (old == null) throw StoreError('not_found', 'watch');
