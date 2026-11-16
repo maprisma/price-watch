@@ -780,5 +780,8 @@
   "{0} h": "{0} godz.",
   "{0} min": "{0} min",
   "{0} shops are searched": "Przeszukiwane sklepy: {0}",
-  "{0} work": "Działa: {0}"
+  "{0} work": "Działa: {0}",
+  "Manual": "Instrukcja",
+  "The user manual (PDF) in the window’s language": "Instrukcja obsługi (PDF) w języku okna",
+  "The manual is not there": "Brak instrukcji"
 }

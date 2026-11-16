@@ -167,6 +167,18 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
           title: tr('About'),
           children: [
             SettingsItem(title: tr('Maprisma Price Watch'), description: tr('Watches product prices in an area for a while, in the Maprisma family.')),
+            SettingsItem(
+              key: const ValueKey('settings-manual'),
+              leading: const Icon(Icons.menu_book_outlined, size: 20),
+              title: tr('Manual'),
+              description: tr('The user manual (PDF) in the window’s language'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () {
+                if (!model.services.openManual(currentLanguage)) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('The manual is not there'))));
+                }
+              },
+            ),
             SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. Nothing leaves this PC but the page requests, the shops’ domains to their registries and, with a Safe Browsing key, their addresses to Google.')),
           ],
         ),

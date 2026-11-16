@@ -780,5 +780,8 @@
   "{0} h": "{0} h",
   "{0} min": "{0} min",
   "{0} shops are searched": "{0} lojas são pesquisadas",
-  "{0} work": "{0} funcionam"
+  "{0} work": "{0} funcionam",
+  "Manual": "Manual",
+  "The user manual (PDF) in the window’s language": "O manual do utilizador (PDF) no idioma da janela",
+  "The manual is not there": "O manual não está lá"
 }

@@ -1,0 +1,19 @@
+{
+  "product": "Maprisma Price Watch",
+  "version": {"file": "flutter_app/pubspec.yaml", "regex": "^version: ([0-9.]+)"},
+  "build_name": "Maprisma-Price-Watch-User-Manual",
+  "output_dir": "flutter_app/assets/manual",
+  "output_name": "price-watch-manual",
+  "marketplace_check": false,
+  "keywords": "Maprisma, Price Watch, price watch, price drop, shops, product pages",
+  "subject": {
+    "en": "User manual for Maprisma Price Watch, the desktop app that watches prices",
+    "de": "Benutzerhandbuch für Maprisma Price Watch, die Desktop-App, die Preise beobachtet",
+    "es": "Manual de usuario de Maprisma Price Watch, la app de escritorio que vigila precios",
+    "fr": "Manuel d'utilisation de Maprisma Price Watch, l'application qui surveille les prix",
+    "it": "Manuale utente di Maprisma Price Watch, l'app desktop che sorveglia i prezzi",
+    "nl": "Gebruikershandleiding voor Maprisma Price Watch, de desktop-app die prijzen volgt",
+    "pl": "Instrukcja obsługi Maprisma Price Watch, aplikacji, która śledzi ceny",
+    "pt": "Manual do utilizador do Maprisma Price Watch, a aplicação que vigia preços"
+  }
+}

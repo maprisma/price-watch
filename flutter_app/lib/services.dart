@@ -119,6 +119,32 @@ final class PriceServices {
     );
   }
 
+  /// The user manual in [lang] (else English), a PDF among the app's own assets; null: not there.
+  /// [assetsRoot] is for tests (the bundle's flutter_assets folder by default).
+  static String? manualPath(String lang, {String? assetsRoot}) {
+    final root = assetsRoot ?? '${File(Platform.resolvedExecutable).parent.path}/data/flutter_assets';
+    for (final code in [lang, 'en']) {
+      if (!RegExp(r'^[a-z]{2}$').hasMatch(code)) continue;
+      final path = '$root/assets/manual/price-watch-manual${code == 'en' ? '' : '.$code'}.pdf';
+      if (FileSystemEntity.typeSync(path, followLinks: false) == FileSystemEntityType.file) return path;
+    }
+    return null;
+  }
+
+  /// Opens the manual in the PDF viewer (xdg-open; tests record the file:// address). False: not there.
+  bool openManual(String lang, {String? assetsRoot}) {
+    final path = manualPath(lang, assetsRoot: assetsRoot);
+    if (path == null) return false;
+    final url = Uri.file(path).toString();
+    final custom = openUrl;
+    if (custom != null) {
+      custom(url);
+      return true;
+    }
+    unawaited(Process.start('xdg-open', [url], mode: ProcessStartMode.detached).then((_) {}, onError: (_) {}));
+    return true;
+  }
+
   Future<bool> openAi() async {
     final custom = openAiSettings;
     if (custom != null) return custom();
