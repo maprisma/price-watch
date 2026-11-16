@@ -3,7 +3,6 @@ import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
 import 'home.dart';
-import 'labels.dart';
 import 'services.dart';
 import 'settings_widgets.dart';
 import 'trust_widgets.dart';
@@ -35,17 +34,14 @@ class VendorListsPage extends StatelessWidget {
         action: FilledButton.icon(key: const ValueKey('overview-new-list'), onPressed: onNewList, icon: const Icon(Icons.playlist_add), label: Text(tr('New list…'))),
       );
     }
-    final hasStarter = model.vendorLists.any((l) => l.starter);
     return SettingsPage(
       title: tr('Vendor lists'),
       actions: [
-        if (!hasStarter)
-          OutlinedButton.icon(key: const ValueKey('restore-starter'), onPressed: model.restoreStarter, icon: const Icon(Icons.storefront_outlined), label: Text(tr('Add the starter shops'))),
         FilledButton.icon(key: const ValueKey('overview-new-list'), onPressed: onNewList, icon: const Icon(Icons.playlist_add), label: Text(tr('New list…'))),
       ],
       children: [
         SettingsSection(
-          note: tr('A watch can name one list (in its parameters). Find shops searches the starter shops of a watch’s area when it names none.'),
+          note: tr('A watch can name one list (in its parameters).'),
           children: [
             for (final l in model.vendorLists)
               SettingsItem(
@@ -158,7 +154,6 @@ class _VendorRow extends StatelessWidget {
         description: [
           vendor.domains.join(', '),
           if (vendor.countries.isNotEmpty) vendor.countries.length > 8 ? trf('{0} countries', [vendor.countries.length]) : vendor.countries.join(', '),
-          if (vendor.searchUrl.isNotEmpty) tr('search page known') else if (vendor.searchSource == 'none') tr('no search page found'),
           if (vendor.note.isNotEmpty) vendor.note,
         ].join(' · '),
         trailing: Row(
@@ -202,45 +197,17 @@ class _VendorDialogState extends State<_VendorDialog> {
   late final name = TextEditingController(text: widget.vendor?.name ?? '');
   late final domains = TextEditingController(text: widget.vendor?.domains.join(', ') ?? '');
   late final note = TextEditingController(text: widget.vendor?.note ?? '');
-  late final search = TextEditingController(text: widget.vendor?.searchUrl ?? '');
   late final countries = TextEditingController(text: widget.vendor?.countries.join(', ') ?? '');
   late bool linkOnly = widget.vendor?.linkOnly ?? false;
   String? error;
-  bool detecting = false;
-  String? detected;
 
   @override
   void dispose() {
     name.dispose();
     domains.dispose();
     note.dispose();
-    search.dispose();
     countries.dispose();
     super.dispose();
-  }
-
-  /// Detect: the shop's search page from its home page (SearchAction, OpenSearch, a form).
-  Future<void> _detect() async {
-    final d = domains.text.split(RegExp(r'[,\s]+')).where((d) => d.isNotEmpty).firstOrNull;
-    if (d == null) {
-      setState(() => error = tr('The shop needs its web address (thomann.de).'));
-      return;
-    }
-    setState(() {
-      detecting = true;
-      detected = null;
-    });
-    final r = await widget.model.detectSearch(d.replaceFirst(RegExp(r'^[a-z]+://'), '').split('/').first);
-    if (!mounted) return;
-    setState(() {
-      detecting = false;
-      if (r.template != null) {
-        search.text = r.template!;
-        detected = tr('Found on the shop’s home page.');
-      } else {
-        detected = r.error.isEmpty ? tr('The home page names no search page.') : trf('The home page could not be read: {0}', [problemText(r.error)]);
-      }
-    });
   }
 
   void _save() {
@@ -249,7 +216,6 @@ class _VendorDialogState extends State<_VendorDialog> {
       domains: domains.text.split(RegExp(r'[,\s]+')).where((d) => d.isNotEmpty).toList(),
       note: note.text,
       linkOnly: linkOnly,
-      searchUrl: search.text.trim(),
       countries: countries.text.split(RegExp(r'[,\s]+')).where((c) => c.isNotEmpty).toList(),
     );
     try {
@@ -282,27 +248,7 @@ class _VendorDialogState extends State<_VendorDialog> {
           const SizedBox(height: AppSpace.md),
           TextField(key: const ValueKey('vendor-note'), controller: note, decoration: InputDecoration(labelText: tr('Note'))),
           const SizedBox(height: AppSpace.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('vendor-search'),
-                  controller: search,
-                  decoration: InputDecoration(labelText: tr('Search page (Find shops)'), hintText: 'https://www.thomann.de/de/search.html?sw={q}', helperText: detected ?? tr('{q} is where the search goes; empty: found on the home page when needed.'), helperMaxLines: 2),
-                ),
-              ),
-              const SizedBox(width: AppSpace.sm),
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm),
-                child: detecting
-                    ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                    : OutlinedButton(key: const ValueKey('vendor-detect'), onPressed: _detect, child: Text(tr('Detect'))),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpace.md),
-          TextField(key: const ValueKey('vendor-countries'), controller: countries, decoration: InputDecoration(labelText: tr('Delivers to (countries)'), hintText: 'DE, AT', helperText: tr('Empty: any area. Find shops searches a shop only for watches whose area it serves.'), helperMaxLines: 2)),
+          TextField(key: const ValueKey('vendor-countries'), controller: countries, decoration: InputDecoration(labelText: tr('Delivers to (countries)'), hintText: 'DE, AT')),
           const SizedBox(height: AppSpace.sm),
           SwitchListTile(
             key: const ValueKey('vendor-link-only'),

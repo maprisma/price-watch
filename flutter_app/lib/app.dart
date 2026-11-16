@@ -49,7 +49,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final home = GlobalKey<PriceHomeState>();
-  Timer? _relook, _lookCooling, _poll, _shopTests, _shopTestsFirst;
+  Timer? _relook, _lookCooling, _poll;
   /// Maprisma Settings › App windows: see-through windows for all Maprisma apps (window_style.dart).
   WindowStyleWatcher? _windowStyle;
   bool _busy = false;
@@ -99,9 +99,6 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
       _windowStyle = WindowStyleWatcher();
       // the timer's runs, the tray's Check all now and the CLI write the database too
       _poll = Timer.periodic(const Duration(seconds: 3), (_) => pollExternal());
-      // shop tests that are due by their area's schedule: soon after the start, then hourly
-      _shopTests = Timer.periodic(const Duration(hours: 1), (_) => unawaited(model.testDueShops()));
-      _shopTestsFirst = Timer(const Duration(seconds: 20), () => unawaited(model.testDueShops()));
     }
     if (widget.words.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => openWords(widget.words));
     _titlebar();
@@ -118,8 +115,6 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     _windowPlace.dispose();
     _relook?.cancel();
     _poll?.cancel();
-    _shopTests?.cancel();
-    _shopTestsFirst?.cancel();
     _windowStyle?.dispose();
     _lookCooling?.cancel();
     super.dispose();

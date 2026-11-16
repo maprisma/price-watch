@@ -17,21 +17,21 @@ final class PriceServices {
     this.trust,
     this.copyText,
     this.search,
-    this.finder,
     BackgroundControl? background,
   }) : background = background ?? BackgroundControl();
 
-  /// Find shops (null: none, tests of other parts); also the core's, so checks search first.
-  final ShopFinder? finder;
-
-  /// Quick watch: the one prompt "What would you like to watch?" (Find shops + Ask AI's search).
+  /// Quick watch: the prompt's reading (draft, area, chips), the watch made from picked pages,
+  /// Undo; Ask AI's search for a wish.
   late final QuickWatch quick = QuickWatch(
     store: store,
     core: core,
-    finder: finder,
     search: search,
     clock: now,
   );
+
+  /// The field's search (simple first): the web search's links, a price per card, the watch from
+  /// the pages the user picked.
+  late final OfferSearch offers = OfferSearch(quick: quick, core: core, store: store);
 
   /// Ask AI's search (step 4; null: no Ask AI, tests of other parts).
   final PriceSearch? search;
@@ -90,11 +90,7 @@ final class PriceServices {
       stateDir: where.state,
       debugLog: () => settings.read()['ai_debug_log'] == true,
     )..pruneDebugLog();
-    final finder = ShopFinder(store: store, core: core, ai: search.pagesFor)
-      ..aiCancel = search.cancelPages;
-    core.finder = finder;
     return PriceServices(
-      finder: finder,
       store: store,
       core: core,
       settings: settings,
@@ -182,101 +178,173 @@ final class PriceServices {
 final class PriceModel extends ChangeNotifier {
   PriceModel(this.services) {
     services.search?.onChange = _searchChanged;
-    services.finder?.onChange = _findChanged;
     services.quick.onChange = notifyListeners;
     reload();
   }
 
-  // --- Quick watch ------------------------------------------------------------------------
+  // --- the field's search (simple first) ----------------------------------------------------
 
-  /// What the last prompt led to (null: none shown).
-  QuickResult? quickResult;
+  /// Prices of one search are read at most this many at a time (one per shop) and for at most
+  /// [offersSeconds] together.
+  static const offersWorkers = 4, offersPreviewLimit = 10, offersSeconds = 90;
 
-  /// A prompt is being looked into.
-  bool get quickRunning => services.quick.job != null;
+  /// The search shown under the field (null: none).
+  OffersState? offerSearch;
+  int _offersGen = 0;
 
-  /// The watch Quick watch made last and when (the "Watching …" line with Undo).
+  /// The watch made last and when (the "Watching …" line with Undo).
   ({int watchId, DateTime at})? lastCreated;
 
   /// Each Quick watch's record (its chips).
   Map<int, Map<String, Object?>> quickRecords = const {};
 
-  /// The prompt: read, searched, and for an address or an EAN watched at once (then selected).
-  ///
-  /// [country]: the destination picked when the prompt named several.
-  Future<QuickResult?> runQuick(String prompt, {String? country}) async {
-    if (prompt.trim().isEmpty || quickRunning) return null;
-    quickResult = null;
+  /// The field's Enter (or Find more offers with [watchId]): the web search's links at once, then
+  /// the prices card by card. Nothing is added before the user picks.
+  Future<void> searchOffers(String prompt, {int? watchId, String? country}) async {
+    if (prompt.trim().isEmpty) return;
+    offerSearch?.budget.cancel();
+    final s = offerSearch = OffersState(prompt: prompt.trim(), watchId: watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now));
     notifyListeners();
     try {
-      final r = await services.quick.run(prompt, country: country);
-      quickResult = r;
-      if (r.createdWatchId != null) _created(r.createdWatchId!);
-      return r;
-    } on StateError {
-      return null;
+      final r = await services.offers.search(s.prompt, watchId: watchId, country: country, budget: s.budget);
+      if (!identical(offerSearch, s)) return;
+      s.result = r;
+      if (r.status == 'url') s.picked.add(r.cards.first.url);
+      s.pending.addAll([for (final c in r.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
+      s.fx = s.pending.isEmpty ? null : await services.core.rates();
+    } on Object catch (e) {
+      if (!identical(offerSearch, s)) return;
+      s.error = e is StoreError ? e.message : '$e';
     } finally {
-      reload();
-      final id = quickResult?.createdWatchId;
-      if (id != null) {
-        final b = services.quick.background[id];
-        if (b != null) unawaited(b.whenComplete(reload));
+      if (identical(offerSearch, s)) {
+        s.searching = false;
+        notifyListeners();
+        _pumpOffers(s);
       }
     }
   }
 
-  void _created(int id) {
-    selected = id;
-    lastCreated = (watchId: id, at: now);
-    unawaited(refreshTimer());
+  void _pumpOffers(OffersState s) {
+    if (!identical(offerSearch, s)) return;
+    if (!s.searching && s.pending.isEmpty && s.reading.isEmpty) {
+      // everything read: the budget (and its timer) ends here
+      if (!s.budget.isOver) s.budget.cancel();
+      notifyListeners();
+      return;
+    }
+    if (s.budget.isOver) {
+      for (final u in s.pending) {
+        s.failed[u] = s.budget.cancelled ? 'cancelled' : 'timeout';
+      }
+      s.pending.clear();
+      notifyListeners();
+      return;
+    }
+    while (s.reading.length < offersWorkers) {
+      // one request per shop at a time: the next card of a shop waits for the one being read
+      final url = s.pending.where((u) => !s.hosts.contains(Uri.parse(u).host)).firstOrNull;
+      if (url == null) break;
+      s.pending.remove(url);
+      s.reading.add(url);
+      final host = Uri.parse(url).host;
+      s.hosts.add(host);
+      unawaited(() async {
+        try {
+          final p = await services.offers.preview(s.result!, url, budget: s.budget, fx: s.fx);
+          if (identical(offerSearch, s)) s.previews[url] = p;
+        } on FetchError catch (e) {
+          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (s.budget.cancelled ? 'cancelled' : 'timeout') : 'error';
+        } on Object {
+          if (identical(offerSearch, s)) s.failed[url] = 'error';
+        } finally {
+          s.reading.remove(url);
+          s.hosts.remove(host);
+          if (identical(offerSearch, s)) {
+            notifyListeners();
+            _pumpOffers(s);
+          }
+        }
+      }());
+    }
+    notifyListeners();
   }
 
-  /// Watch on a product of the last prompt (Enter on the Ready card): made from the existing
-  /// save path with the pages read copied in, then selected; the list of products stays.
-  Future<int?> quickWatch(
-    QuickCandidate c, {
-    Set<String> include = const {},
-    int? target,
-  }) async {
-    final r = quickResult;
-    if (r == null || c.watchId != null && watches.any((w) => w.id == c.watchId))
-      return c.watchId;
-    checking.add(0);
+  void togglePick(String url) {
+    final s = offerSearch;
+    if (s == null) return;
+    s.picked.contains(url) ? s.picked.remove(url) : s.picked.add(url);
     notifyListeners();
+  }
+
+  /// A parameter chip's × on the results: the draft goes back to the set's value; prices read
+  /// with the old parameters are read again when the watch is made.
+  void revertOfferChip(String field) {
+    final r = offerSearch?.result?.quick;
+    if (r == null) return;
+    r.revertDraft(field);
+    offerSearch!.stale = true;
+    notifyListeners();
+  }
+
+  /// A parameter chip's popover on the results: the draft changes (prices read before are read
+  /// again when the watch is made).
+  void setOfferChip(String field, Object? value) {
+    final r = offerSearch?.result?.quick;
+    if (r == null) return;
+    r.setDraft(field, value);
+    offerSearch!.stale = true;
+    notifyListeners();
+  }
+
+  /// Watch selected / Add selected pages: the watch is made (or the pages join it); the prices
+  /// read with the same parameters are its first check. The watch's id.
+  Future<int?> watchPicked() async {
+    final s = offerSearch;
+    final r = s?.result;
+    if (s == null || r == null || s.picked.isEmpty || s.saving) return null;
+    s.saving = true;
+    s.budget.cancel();
+    s.pending.clear();
+    notifyListeners();
+    final previews = s.stale ? const <String, Offer>{} : {for (final u in s.picked) if (s.previews[u] case final p?) u: p.offer};
     try {
-      final id = await services.quick.createWatch(
-        r,
-        c,
-        include: include,
-        targetMinor: target,
-      );
-      _created(id);
-      final b = services.quick.background[id];
-      if (b != null) unawaited(b.whenComplete(reload));
+      int id;
+      if (r.watchId != null) {
+        final report = await services.offers.addSelected(r, s.picked, previews: previews);
+        id = r.watchId!;
+        if (report.drop != null) store.markNotified([report.drop!.id]);
+      } else {
+        id = await services.offers.watchSelected(r, s.picked, previews: previews);
+        lastCreated = (watchId: id, at: now);
+        unawaited(refreshTimer());
+      }
+      if (identical(offerSearch, s)) offerSearch = null;
+      selected = id;
       return id;
+    } on StoreError catch (e) {
+      s.error = e.message;
+      return null;
     } finally {
-      checking.remove(0);
+      s.saving = false;
       reload();
     }
   }
+
+  /// Closes the results (Esc, Back): the search and its price reading stop.
+  void closeOffers() {
+    offerSearch?.budget.cancel();
+    offerSearch = null;
+    notifyListeners();
+  }
+
+  bool get offersRunning => offerSearch != null && (offerSearch!.searching || offerSearch!.reading.isNotEmpty || offerSearch!.pending.isNotEmpty);
 
   /// Undo: the watch made a moment ago goes, with its data.
   void undoQuick(int watchId) {
     services.quick.undo(watchId);
     if (lastCreated?.watchId == watchId) lastCreated = null;
-    for (final c in quickResult?.candidates ?? const <QuickCandidate>[]) {
-      if (c.watchId == watchId) c.watchId = null;
-    }
-    if (quickResult?.createdWatchId == watchId) quickResult = null;
     reload();
   }
-
-  void closeQuick() {
-    quickResult = null;
-    notifyListeners();
-  }
-
-  void cancelQuick() => services.quick.cancel();
 
   /// A watch chip's ×: the parameter goes back to the set's value (judged again at once).
   void revertChip(int watchId, String field) {
@@ -290,55 +358,6 @@ final class PriceModel extends ChangeNotifier {
     services.quick.setField(watchId, field, value);
     reload();
     if (field == 'area') unawaited(check(watchId));
-  }
-
-  bool _finding = false;
-
-  /// Find shops changed: redraw; when it ended, read everything again (the pages it added).
-  void _findChanged() {
-    final running = services.finder?.job != null;
-    if (_finding && !running) {
-      _finding = false;
-      reload();
-      return;
-    }
-    _finding = running;
-    notifyListeners();
-  }
-
-  /// The running Find shops (null: none); its watch id is 0 for the watch dialog's draft.
-  ShopFindJob? get findJob => services.finder?.job;
-
-  /// Each watch's newest Find shops result (null: never searched).
-  final lastFind = <int, ShopFindResult?>{};
-
-  /// Find shops now for [watchId]: searched under the runner lock, the confirmed pages added and
-  /// then checked. Another run holding the lock: [notice] busy.
-  Future<ShopFindResult?> findShops(int watchId) async {
-    final f = services.finder;
-    if (f == null || f.job != null) return null;
-    checking.add(watchId);
-    notifyListeners();
-    try {
-      final r = await services.core.findShops(watchId);
-      if (r == null) {
-        notice = 'busy';
-        return null;
-      }
-      if (r.check?.drop != null) store.markNotified([r.check!.drop!.id]);
-      return r.result;
-    } finally {
-      checking.remove(watchId);
-      reload();
-    }
-  }
-
-  void cancelFind() => services.finder?.cancel();
-
-  /// "Add" on a page Find shops offered (not confirmed): it joins the watch's pages.
-  void addFoundPage(int watchId, String url, {int? searchId}) {
-    services.finder?.addPage(watchId, url, searchId: searchId);
-    reload();
   }
 
   /// A product page pasted in the empty vendor view: a shop page address, added to the watch.
@@ -367,21 +386,6 @@ final class PriceModel extends ChangeNotifier {
   void removePage(int watchId, String url) {
     store.removeSeedUrl(watchId, url);
     reload();
-  }
-
-  /// Vendor lists › Restore the starter shops.
-  void restoreStarter() {
-    store.starterList(restore: true);
-    reload();
-  }
-
-  /// Detects a shop's search page from its home page now (the vendor dialog's Detect).
-  Future<({String? template, String how, String error})> detectSearch(
-    String domain,
-  ) async {
-    final f = services.finder;
-    if (f == null) return (template: null, how: '', error: 'unavailable');
-    return f.detectTemplate(registrableDomain(domain));
   }
 
   bool _searching = false;
@@ -454,8 +458,7 @@ final class PriceModel extends ChangeNotifier {
       checking.isNotEmpty ||
       checkingAll ||
       services.search?.job != null ||
-      services.finder?.job != null ||
-      quickRunning;
+      offersRunning;
 
   Watch? get selectedWatch =>
       watches.where((w) => w.id == selected).firstOrNull;
@@ -469,11 +472,9 @@ final class PriceModel extends ChangeNotifier {
     paramSets = store.paramSets();
     offers.clear();
     best.clear();
-    lastFind.clear();
     for (final w in watches) {
       offers[w.id] = store.offers(w.id);
       best[w.id] = store.bestPrice(w.id);
-      lastFind[w.id] = services.finder?.lastResult(w.id);
     }
     unread = store.unreadCounts();
     latestDrop.clear();
@@ -595,6 +596,19 @@ final class PriceModel extends ChangeNotifier {
     }
   }
 
+  /// The Brave Search API key (Settings; kept in the private database, '' = none): the field's
+  /// search asks Brave when DuckDuckGo refuses. Sent only to api.search.brave.com.
+  String get braveKey => store.meta(braveKeyMeta) ?? '';
+
+  /// False: not a key (letters, digits, - and _, 16–128).
+  bool setBraveKey(String key) {
+    final k = key.trim();
+    if (k.isNotEmpty && !RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(k)) return false;
+    store.setMeta(braveKeyMeta, k);
+    notifyListeners();
+    return true;
+  }
+
   /// The Google Safe Browsing key (Settings; kept in the private database, '' = off).
   String get safeBrowsingKey => store.meta(safeBrowsingMeta) ?? '';
 
@@ -668,72 +682,6 @@ final class PriceModel extends ChangeNotifier {
       checking.clear();
       checkingAll = false;
       reload();
-    }
-  }
-
-  // --- Shop tests per area (as Shop Watch 0.3) ----------------------------------------------
-
-  /// Tests running in this window, per area: progress and its cancel. A test by another process
-  /// (the timer) shows through shopList()['refreshing'].
-  final shopTests = <int, ({int done, int total, String shop, ShopRefreshCancel cancel})>{};
-  bool _dueTestsRunning = false;
-
-  /// The area's shops with their state, schedule and dates (null: no such area).
-  Map<String, Object?>? shopList(int areaId) {
-    try {
-      return services.core.shopList(areaId);
-    } on StoreError {
-      return null;
-    }
-  }
-
-  void setShopSchedule(int areaId, String schedule) {
-    services.core.setShopSchedule(areaId, schedule);
-    notifyListeners();
-  }
-
-  void setShopUse(int areaId, String domain, bool on) {
-    services.core.setShopUse(areaId, domain, on ? 'auto' : 'off');
-    notifyListeners();
-  }
-
-  /// Test now: every shop of [areaId]; another test of it (here or by the timer): busy notice.
-  Future<Map<String, Object?>?> testShops(int areaId) async {
-    if (shopTests.containsKey(areaId)) return null;
-    final cancel = ShopRefreshCancel();
-    shopTests[areaId] = (done: 0, total: 0, shop: '', cancel: cancel);
-    notifyListeners();
-    try {
-      final r = await services.core.refreshShops(areaId, cancel: cancel, progress: (done, total, shop) {
-        if (!shopTests.containsKey(areaId)) return;
-        shopTests[areaId] = (done: done, total: total, shop: shop, cancel: cancel);
-        notifyListeners();
-      });
-      if (r['status'] == 'busy') notice = 'shops_busy';
-      return r;
-    } finally {
-      shopTests.remove(areaId);
-      notifyListeners();
-    }
-  }
-
-  void stopShopTest(int areaId) => shopTests[areaId]?.cancel.cancel();
-
-  /// The areas whose test is due by their schedule (never tested: due), one after another, each
-  /// shown like Test now. On start and hourly while the window runs; the timer does the same.
-  Future<void> testDueShops() async {
-    if (_dueTestsRunning) return;
-    _dueTestsRunning = true;
-    try {
-      for (final area in List.of(areas)) {
-        final list = shopList(area.id);
-        if (list == null || list['schedule'] == 'off' || list['refreshing'] == true || shopTests.containsKey(area.id)) continue;
-        final next = list['next_at'] as String?;
-        if (list['refreshed_at'] != null && (next == null || DateTime.parse(next).isAfter(DateTime.now()))) continue;
-        await testShops(area.id);
-      }
-    } finally {
-      _dueTestsRunning = false;
     }
   }
 
@@ -867,4 +815,38 @@ final class PriceModel extends ChangeNotifier {
   }
 
   ParamSet get defaultSet => store.defaultParamSet();
+
+  /// Settings › Web search: the area searches and new watches use (the default set's area).
+  void setDefaultArea(int areaId) {
+    final s = store.defaultParamSet();
+    if (s.id == 0 || s.areaId == areaId) return;
+    saveParamSet(ParamSet(id: s.id, name: s.name, isDefault: true, areaId: areaId, periodDays: s.periodDays, intervalMinutes: s.intervalMinutes, maxDeliveryDays: s.maxDeliveryDays, paymentMethods: s.paymentMethods, unknownHandling: s.unknownHandling, sellerLimit: s.sellerLimit, vendorListId: s.vendorListId, dropRule: s.dropRule, notify: s.notify, position: s.position));
+  }
+}
+
+/// One search under the field: its links, the prices read so far, what the user picked.
+final class OffersState {
+  OffersState({required this.prompt, required this.watchId, required this.gen, required this.budget});
+  final String prompt;
+
+  /// Find more offers: the watch the pages go to.
+  final int? watchId;
+  final int gen;
+
+  /// Ends the search and its price reading (90 s, or Close/Esc/Back).
+  final FetchBudget budget;
+  OfferSearchResult? result;
+  bool searching = true, saving = false;
+
+  /// A chip changed after prices were read: they are read again when the watch is made.
+  bool stale = false;
+  String? error;
+  FxRates? fx;
+  final previews = <String, OfferPreview>{};
+
+  /// Pages whose price could not be read: timeout · cancelled · error.
+  final failed = <String, String>{};
+  final pending = <String>[];
+  final reading = <String>{}, hosts = <String>{};
+  final picked = <String>[];
 }

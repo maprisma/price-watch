@@ -60,7 +60,15 @@ String stringsPage(String name, {String mpn = '540J', String price = '12.90'}) =
 Future<({int guitar, int strings, int stringsList, int guitarList})> manualDemo(TestWindow w) async {
   final store = w.store, core = w.services.core;
   w.pages.addAll({
-    // Quick watch: two shops with their own search pages carry the Cordoba C9 Crossover
+    // the field's web search: DuckDuckGo lists two shops' pages of the Cordoba C9 Crossover, a
+    // gig bag and an encyclopedia page
+    ddgAddress('Cordoba C9 Crossover', defaultAreas.first): Canned(200, body: ddgResults([
+      ('Cordoba C9 Crossover Natural – Gitarrenwelt', 'https://qa.example/p/cordoba-c9-crossover-natural', 'Solid cedar top, solid mahogany back and sides, crossover neck.'),
+      ('Cordoba C9 Crossover – Saitenklang', 'https://qb.example/p/cordoba-c9-crossover', 'Nylon string crossover guitar with a slim neck.'),
+      ('Cordoba C9 Gigbag – Saitenklang', 'https://qb.example/p/cordoba-c9-gigbag', 'Padded bag for the Cordoba Luthier series.'),
+      ('Cordoba Guitars – Encyclopedia', 'https://de.wikipedia.org/wiki/Cordoba_Guitars', 'Cordoba Guitars is a guitar maker founded in 1997.'),
+    ])),
+    'https://qb.example/p/cordoba-c9-gigbag': Canned(200, body: productPage('Cordoba C9 Gigbag', price: '59.00', days: 3)),
     'https://qa.example/s?q=Cordoba+C9+Crossover': Canned(200, body: itemList(['https://qa.example/p/cordoba-c9-crossover-natural'])),
     'https://qa.example/s?q=$gtin': Canned(200, body: itemList(['https://qa.example/p/cordoba-c9-crossover-natural'])),
     'https://qa.example/p/cordoba-c9-crossover-natural': Canned(
@@ -127,17 +135,13 @@ Future<({int guitar, int strings, int stringsList, int guitarList})> manualDemo(
   return (guitar: guitar.id, strings: strings.id, stringsList: stringsList.id, guitarList: guitars.id);
 }
 
-/// Lets the prompt's work, Find shops and the checks after them finish.
+/// Lets the search, its price reading and the checks after it finish.
 Future<void> allDone(WidgetTester tester, TestWindow w) async {
   final model = w.state(tester).model;
   for (var i = 0; i < 400; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
     await tester.pump();
-    final background = model.services.quick.background.values.toList();
-    if (!model.quickRunning && model.checking.isEmpty && model.findJob == null && model.services.search?.job == null && w.services.finder?.job == null && !model.busy) {
-      await tester.runAsync(() => Future.wait(background).timeout(const Duration(seconds: 5), onTimeout: () => const []));
-      break;
-    }
+    if (model.checking.isEmpty && model.services.search?.job == null && !model.busy) break;
   }
   await settle(tester);
 }
@@ -157,6 +161,11 @@ Future<void> someFrames(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 50));
   }
 }
+
+String ddgResults(List<(String, String, String)> results) => [
+  for (final (title, url, snippet) in results)
+    '<div class="result"><a class="result__a" href="$url">$title</a><a class="result__snippet">$snippet</a></div>',
+].join();
 
 void setWebSearch(TestWindow w, bool on) => File('${w.dir.path}/config/maprisma-ai/settings.json').writeAsStringSync(jsonEncode({'helper': 'claude', 'web_search': on}));
 
@@ -279,35 +288,30 @@ Future<void> manualShots(WidgetTester tester, String lang) async {
   expect(find.byKey(ValueKey('unread-${demo.guitar}')), findsOneWidget);
   await saveShot(tester, 'watches');
 
-  // Quick watch: a product's name with its wishes → the Ready card with its chips
+  // the field: a product's name with its wishes → the web search's cards with their prices and
+  // the chips; two shops' pages selected → Watch selected
   await prompt(tester, w, namePrompt[lang] ?? namePrompt['en']!);
-  expect(find.byKey(const ValueKey('quick-ready')), findsOneWidget);
+  expect(find.byKey(const ValueKey('offers-results')), findsOneWidget);
   expect(find.byKey(const ValueKey('chip-x-payment')), findsOneWidget);
-  expect(find.byKey(const ValueKey('chip-x-delivery')), findsOneWidget);
+  expect(find.byKey(const ValueKey('offer-hint-accessory-https://qb.example/p/cordoba-c9-gigbag')), findsOneWidget);
   await saveShot(tester, 'quick');
-  // Enter on the same words: the watch, selected, with the prompt's chips in its header
-  await tester.showKeyboard(find.byKey(const ValueKey('quick-field')));
-  await tester.testTextInput.receiveAction(TextInputAction.go);
-  await tester.pump();
+  for (final u in ['https://qa.example/p/cordoba-c9-crossover-natural', 'https://qb.example/p/cordoba-c9-crossover']) {
+    await tap(tester, find.byKey(ValueKey('offer-pick-$u')));
+  }
+  await tap(tester, find.byKey(const ValueKey('offers-watch')));
   await allDone(tester, w);
   final cordoba = w.store.watches().last;
   expect(cordoba.title, 'Cordoba C9 Crossover');
+  expect(cordoba.seedUrls.length, 2);
+  // the list was scrolled down to the button: back to its top, where the "Watching" line is
+  await tester.fling(find.byKey(const ValueKey('watch-list')), const Offset(0, 3000), 5000);
+  await settle(tester);
   expect(find.byKey(const ValueKey('quick-created')), findsOneWidget);
-  expect(find.byKey(ValueKey('watch-chips-${cordoba.id}')), findsOneWidget);
   await saveShot(tester, 'quick-watching');
   await tap(tester, find.byKey(const ValueKey('quick-created-close')));
-  await tap(tester, find.byKey(const ValueKey('quick-close')));
-
-  // a wish, with the AI's web search on: ranked products, each with Watch
-  setWebSearch(w, true);
-  await prompt(tester, w, wishPrompt[lang] ?? wishPrompt['en']!);
-  expect(find.byKey(const ValueKey('quick-wish-0')), findsOneWidget);
-  await saveShot(tester, 'quick-wish');
-  await tap(tester, find.byKey(const ValueKey('quick-close')));
   await tester.enterText(find.byKey(const ValueKey('quick-field')), '');
   FocusManager.instance.primaryFocus?.unfocus();
   await settle(tester);
-  setWebSearch(w, false);
 
   // the whole parameter dialog of a watch
   await tap(tester, find.byKey(ValueKey('watch-params-${demo.guitar}')));
@@ -318,27 +322,10 @@ Future<void> manualShots(WidgetTester tester, String lang) async {
 
   // Find shops: a watch without product pages
   await tap(tester, find.byKey(ValueKey('watch-${demo.strings}')));
-  expect(find.byKey(const ValueKey('find-shops-view')), findsOneWidget);
+  expect(find.byKey(const ValueKey('no-pages-view')), findsOneWidget);
   await saveShot(tester, 'find-shops');
-  final gate = Completer<void>();
-  w.gated.gate = gate;
-  await tester.tap(find.byKey(const ValueKey('find-shops')));
-  await someFrames(tester);
-  expect(find.byKey(const ValueKey('finding')), findsOneWidget);
-  await saveShot(tester, 'find-searching');
-  w.gated.gate = null;
-  gate.complete();
-  await allDone(tester, w);
-  expect(w.store.watch(demo.strings)!.seedUrls, ['https://s1.example/p/savarez-540j-high']);
-  expect(find.byKey(const ValueKey('offered-https://s2.example/saiten/savarez-540j')), findsOneWidget);
-  await saveShot(tester, 'find-results');
 
-  // Ask AI's page: the wish's search, its products with Define watch
-  final session = w.store.searchSessions().first.id;
-  await openAskPage(tester, session: session);
-  expect(find.byKey(ValueKey('ask-session-$session')), findsOneWidget);
-  await saveShot(tester, 'ask');
-  await tap(tester, find.byKey(const ValueKey('ask-back')));
+  // Ask AI's page
   await openAskPage(tester);
   expect(find.byKey(const ValueKey('ask-prompt')), findsOneWidget);
   await saveShot(tester, 'ask-prompt');
@@ -357,8 +344,8 @@ Future<void> manualShots(WidgetTester tester, String lang) async {
   // Shops: their evidence (a warning someone attached, a note)
   final laden = w.store.shopByKey('laden.example')!;
   w.store.setShopNotes(laden.id, 'Phoned them on Monday: nobody answered.');
-  final us = w.store.shopByKey('us.example')!;
-  w.store.addWarning(ShopWarning(shopId: us.id, source: 'Example Consumer Watch', url: 'https://consumer-watch.example/warnings/us-example', date: DateTime(2026, 11, 2)));
+  final us = w.store.shopByKey('qb.example')!;
+  w.store.addWarning(ShopWarning(shopId: us.id, source: 'Example Consumer Watch', url: 'https://consumer-watch.example/warnings/qb-example', date: DateTime(2026, 11, 2)));
   model.reload();
   await settle(tester);
   await tap(tester, find.byKey(const ValueKey('nav-shops')));
@@ -372,22 +359,6 @@ Future<void> manualShots(WidgetTester tester, String lang) async {
   await saveShot(tester, 'areas');
   await tap(tester, find.byKey(const ValueKey('nav-params')));
   await saveShot(tester, 'params');
-
-  // Shop tests of an area: the schedule and the built-in shops, then a test running
-  final germany = model.areas.first;
-  await tap(tester, find.byKey(ValueKey('nav-tests-${germany.id}')));
-  expect(find.byKey(const ValueKey('shop-test-schedule')), findsOneWidget);
-  await saveShot(tester, 'shop-tests');
-  final shops = (model.shopList(germany.id)!['shops'] as List).cast<Map<String, Object?>>();
-  model.shopTests[germany.id] = (done: 5, total: shops.length, shop: shops[5]['name'] as String, cancel: ShopRefreshCancel());
-  model.notifyListeners();
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 400));
-  expect(find.byKey(const ValueKey('shop-test-now')), findsOneWidget);
-  await saveShot(tester, 'shop-tests-testing');
-  model.shopTests.remove(germany.id);
-  model.notifyListeners();
-  await settle(tester);
 
   // Settings: the window's part, then the checks in the background
   w.systemctl.enabled = true;

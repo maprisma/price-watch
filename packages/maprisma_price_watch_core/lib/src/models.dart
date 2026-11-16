@@ -761,7 +761,8 @@ final class ParamSet {
     this.position = 0,
   });
 
-  /// What a new database starts with: Germany, 30 days, daily, 10 sellers, any drop.
+  /// What a new database starts with: the user's country's area (else Germany), 90 days, daily,
+  /// every picked page (50), any drop.
   static final standard = ParamSet(name: 'Standard', isDefault: true);
 
   final int id;

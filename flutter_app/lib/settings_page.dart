@@ -122,6 +122,7 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
             ),
           ],
         ),
+        _webSearchSection(context),
         _trustSection(context),
         _backgroundSection(context),
         SettingsSection(
@@ -184,6 +185,46 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
         ),
       ],
     );
+  }
+
+  Widget _webSearchSection(BuildContext context) {
+    final key = model.braveKey;
+    final set = model.defaultSet;
+    return SettingsSection(
+      title: tr('Web search'),
+      note: tr('A search asks DuckDuckGo first. When DuckDuckGo refuses it, Brave Search answers with this key (yours, free for about 2,000 searches a month); it is sent only to Brave.'),
+      children: [
+        SettingsChoice<int>(
+          key: const ValueKey('settings-search-area'),
+          title: tr('Area for searches and new watches'),
+          description: tr('Delivery and currency of the prices; a watch can use another one in its parameters.'),
+          value: model.areas.any((a) => a.id == set.areaId) ? set.areaId : model.areas.first.id,
+          choices: [for (final a in model.areas) (a.id, a.name)],
+          onChanged: (v) => setState(() => model.setDefaultArea(v)),
+        ),
+        SettingsItem(
+          key: const ValueKey('settings-brave'),
+          title: tr('Brave Search API key'),
+          description: key.isEmpty ? tr('No key: only DuckDuckGo is asked') : tr('Key saved: Brave answers when DuckDuckGo refuses'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(key: const ValueKey('settings-brave-get'), onPressed: () => model.services.open(braveKeyPage), child: Text(tr('Get a free key at Brave'))),
+              TextButton(key: const ValueKey('settings-brave-edit'), onPressed: () => _braveKey(context), child: Text(key.isEmpty ? tr('Set…') : tr('Change…'))),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _braveKey(BuildContext context) async {
+    final result = await showDialog<String>(context: context, builder: (_) => _BraveKeyDialog(current: model.braveKey));
+    if (result == null || !context.mounted) return;
+    if (!model.setBraveKey(result)) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('That is not a Brave Search API key'))));
+    }
+    setState(() {});
   }
 
   Widget _trustSection(BuildContext context) {
@@ -311,6 +352,45 @@ class _SafeBrowsingDialogState extends State<_SafeBrowsingDialog> {
       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
       if (widget.current.isNotEmpty) TextButton(key: const ValueKey('safe-browsing-remove'), onPressed: () => Navigator.pop(context, ''), child: Text(tr('Turn off'))),
       FilledButton(key: const ValueKey('safe-browsing-save'), onPressed: () => Navigator.pop(context, controller.text), child: Text(tr('Save'))),
+    ],
+  );
+}
+
+class _BraveKeyDialog extends StatefulWidget {
+  const _BraveKeyDialog({required this.current});
+  final String current;
+  @override
+  State<_BraveKeyDialog> createState() => _BraveKeyDialogState();
+}
+
+class _BraveKeyDialogState extends State<_BraveKeyDialog> {
+  late final controller = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr('Brave Search API key')),
+    content: SizedBox(
+      width: 460,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(tr('A key of the Brave Search API (free plan) from api-dashboard.search.brave.com. It is kept in Price Watch’s private database and sent only to Brave.'), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
+          TextField(key: const ValueKey('brave-field'), controller: controller, autofocus: true, obscureText: true, decoration: InputDecoration(labelText: tr('Key'))),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+      if (widget.current.isNotEmpty) TextButton(key: const ValueKey('brave-remove'), onPressed: () => Navigator.pop(context, ''), child: Text(tr('Remove'))),
+      FilledButton(key: const ValueKey('brave-save'), onPressed: () => Navigator.pop(context, controller.text), child: Text(tr('Save'))),
     ],
   );
 }

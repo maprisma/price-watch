@@ -211,7 +211,6 @@ Future<TestWindow> openWindow(
   Completer<void>? askGate,
   String helper = 'claude',
   List<Map<String, dynamic>>? helperStates,
-  bool finder = true,
 }) async {
   configureLanguage('en');
   // no real voice service in tests: the mic button stays hidden
@@ -254,10 +253,7 @@ Future<TestWindow> openWindow(
       return askAnswer ?? (web ? askWebAnswer : askSuggestAnswer);
     },
   );
-  final shopFinder = finder ? (ShopFinder(store: store, core: core, ai: search.pagesFor, clock: () => testNow)..aiCancel = search.cancelPages) : null;
-  core.finder = shopFinder;
   final services = PriceServices(
-    finder: shopFinder,
     search: search,
     background: BackgroundControl(run: systemctl.call, systemctl: 'fake-systemctl'),
     store: store,

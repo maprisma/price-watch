@@ -1,25 +1,20 @@
-// Quick watch in the window: the field "What would you like to watch?" at the top of the
-// Watches column (centred when there are no watches), what a prompt led to (one Ready product,
-// products to choose from, a wish's ranked products), the "Watching …" line with Undo, and the
-// parameter chips (on the Ready card and in a Quick watch's header).
+// The field "What are you looking for?" at the top of the Watches column (centred when there are
+// no watches; its results: offers_view.dart), the "Watching …" line with Undo, and the parameter
+// chips (on the results and in a Quick watch's header).
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
-import 'ask_page.dart' show NoteCard, NoteLevel;
 import 'labels.dart';
 import 'mic_button.dart';
 import 'services.dart';
 import 'theme.dart';
-import 'trust_widgets.dart';
 import 'watch_dialog.dart';
-import 'watches_page.dart' show ProductPicture;
 
-/// The one field: a product's name, a shop page, an EAN or a wish; Enter looks (and on a Ready
-/// product with the same words, watches it). The mic button dictates; the clock button lists
-/// Ask AI's earlier searches.
+/// The one field: a product's name, a shop page or an EAN; Enter searches the web (offers_view.dart).
+/// The mic button dictates; the clock button lists Ask AI's earlier searches.
 class QuickField extends StatefulWidget {
   const QuickField({super.key, required this.model, required this.controller, required this.focusNode, required this.onOpenSession});
   final PriceModel model;
@@ -53,24 +48,12 @@ class _QuickFieldState extends State<QuickField> {
     if (mounted) setState(() {});
   }
 
-  /// Enter: a Ready product of these same words is watched; anything else is looked into.
+  /// Enter: the web search for these words (or the pasted page); the results show under the
+  /// field, the user picks the pages to watch.
   void submit() {
     final text = widget.controller.text.trim();
-    if (text.isEmpty || model.quickRunning) return;
-    final r = model.quickResult;
-    final c = r?.ready;
-    final same = r != null && r.status == 'done' && r.input.prompt == text.replaceAll(RegExp(r'\s+'), ' ');
-    // the same words again: the watch made from them is opened, never made twice
-    final made = same ? (r.createdWatchId ?? c?.watchId) : null;
-    if (made != null && model.watches.any((w) => w.id == made)) {
-      model.select(made);
-      return;
-    }
-    if (same && r.view == 'ready' && c != null && c.best != null && c.watchId == null) {
-      unawaited(model.quickWatch(c));
-      return;
-    }
-    unawaited(model.runQuick(text));
+    if (text.isEmpty) return;
+    unawaited(model.searchOffers(text));
   }
 
   @override
@@ -84,7 +67,7 @@ class _QuickFieldState extends State<QuickField> {
       textInputAction: TextInputAction.go,
       onSubmitted: (_) => submit(),
       decoration: InputDecoration(
-        hintText: tr('What would you like to watch?'),
+        hintText: tr('What are you looking for?'),
         helperText: heard.isEmpty ? null : heard,
         helperStyle: TextStyle(color: scheme.onSurfaceVariant.withValues(alpha: .7), fontStyle: FontStyle.italic),
         fillColor: scheme.surfaceContainerHighest,
@@ -95,8 +78,8 @@ class _QuickFieldState extends State<QuickField> {
             if (widget.controller.text.isNotEmpty)
               IconButton(
                 key: const ValueKey('quick-go'),
-                tooltip: tr('Look (Enter)'),
-                onPressed: model.quickRunning ? null : submit,
+                tooltip: tr('Search (Enter)'),
+                onPressed: submit,
                 icon: const Icon(Icons.arrow_forward, size: 20),
               ),
             PopupMenuButton<int>(
@@ -121,414 +104,6 @@ class _QuickFieldState extends State<QuickField> {
         ),
       ),
     );
-  }
-}
-
-/// What the last prompt led to, under the field.
-class QuickResults extends StatefulWidget {
-  const QuickResults({super.key, required this.model, required this.onPrompt});
-  final PriceModel model;
-
-  /// Puts words into the field and looks (a pasted page).
-  final void Function(String text) onPrompt;
-
-  @override
-  State<QuickResults> createState() => _QuickResultsState();
-}
-
-class _QuickResultsState extends State<QuickResults> {
-  /// Possible matches the user took (Include).
-  final include = <String>{};
-  bool target = false;
-  final paste = TextEditingController();
-  QuickResult? _shown;
-
-  PriceModel get model => widget.model;
-
-  @override
-  void dispose() {
-    paste.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final r = model.quickResult;
-    if (!identical(r, _shown)) {
-      _shown = r;
-      include.clear();
-      target = false;
-    }
-    if (model.quickRunning) return _running(context);
-    if (r == null || r.view == 'created' && r.status == 'done') return const SizedBox.shrink();
-    final children = <Widget>[];
-    if (r.status == 'ask') {
-      // several destinations named: which one (nothing searched yet)
-      children.add(SectionCard(
-        key: const ValueKey('quick-ask-country'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(tr('Where do the goods go? The words name more than one country.'), style: Theme.of(context).textTheme.bodyMedium),
-            const SizedBox(height: AppSpace.sm),
-            Wrap(
-              spacing: AppSpace.xs,
-              runSpacing: AppSpace.xs,
-              children: [
-                for (final code in r.countryChoices)
-                  ActionChip(
-                    key: ValueKey('quick-country-$code'),
-                    avatar: const Icon(Icons.local_shipping_outlined, size: 16),
-                    label: Text(model.areas.where((a) => a.countries.length == 1 && a.countries.first == code).firstOrNull?.name ?? quickCountries[code]?.$1 ?? code),
-                    onPressed: () => unawaited(model.runQuick(r.input.prompt, country: code)),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ));
-    } else if (r.status == 'failed') {
-      children.add(NoteCard(key: const ValueKey('quick-failed'), level: NoteLevel.warning, title: tr('This can’t be watched like this'), text: _failText(r.message)));
-    } else {
-      switch (r.view) {
-        case 'ready':
-          final c = r.candidates.first;
-          children.add(QuickProductCard(key: const ValueKey('quick-ready'), model: model, result: r, candidate: c, full: true, include: include, onInclude: _toggle));
-          if (c.best == null) children.addAll(_nothing(context, r));
-          if (r.candidates.length > 1) {
-            children.add(_heading(context, tr('Other products found')));
-            for (final o in r.candidates.skip(1)) {
-              children.add(QuickProductCard(key: ValueKey('quick-other-${r.candidates.indexOf(o)}'), model: model, result: r, candidate: o, include: include, onInclude: _toggle));
-            }
-          }
-        case 'choices':
-          children.add(_heading(context, tr('Several products match: which one?')));
-          for (final (i, c) in r.candidates.indexed) {
-            children.add(QuickProductCard(key: ValueKey('quick-choice-$i'), model: model, result: r, candidate: c, include: include, onInclude: _toggle));
-          }
-        case 'wish':
-          children.add(_wishHead(context, r));
-          for (final (i, c) in r.candidates.indexed) {
-            children.add(QuickProductCard(key: ValueKey('quick-wish-$i'), model: model, result: r, candidate: c, include: include, onInclude: _toggle, target: target ? r.suggestedTarget : null));
-          }
-          if (r.candidates.isEmpty) children.addAll(_nothing(context, r));
-      }
-      if (r.message == 'no_rate_target') {
-        children.add(NoteCard(key: const ValueKey('quick-no-rate'), level: NoteLevel.warning, title: tr('No target price set'), text: trf('The price you named could not be converted to {0} (no exchange rate yet).', [r.area.currency])));
-      }
-      if (r.aiReason == 'off' || r.aiReason == 'no_web') children.add(_webOff(context));
-      if (r.aiReason == 'no_helper' && r.aiMessage.isNotEmpty) {
-        children.add(NoteCard(key: const ValueKey('quick-no-helper'), level: NoteLevel.info, title: tr('The AI helper can’t be used'), text: r.aiMessage, action: TextButton(onPressed: () => unawaited(model.services.openAi()), child: Text(tr('Open Maprisma Settings')))));
-      }
-      if (model.services.quick.canContinue(r)) {
-        children.add(Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(key: const ValueKey('quick-continue'), onPressed: () => unawaited(model.services.quick.continueSearch(r).whenComplete(model.reload)), icon: const Icon(Icons.play_arrow, size: 18), label: Text(tr('Continue checking'))),
-        ));
-      }
-    }
-    return Column(
-      key: const ValueKey('quick-results'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text(trf('For “{0}”', [r.input.prompt]), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))),
-            IconButton(key: const ValueKey('quick-close'), tooltip: tr('Close (Esc)'), onPressed: model.closeQuick, icon: const Icon(Icons.close, size: 18)),
-          ],
-        ),
-        for (final c in children) ...[c, const SizedBox(height: AppSpace.sm)],
-      ],
-    );
-  }
-
-  void _toggle(String url) => setState(() => include.contains(url) ? include.remove(url) : include.add(url));
-
-  Widget _heading(BuildContext context, String text) => Padding(padding: const EdgeInsets.only(top: AppSpace.xs), child: Text(text, style: Theme.of(context).textTheme.titleSmall));
-
-  Widget _wishHead(BuildContext context, QuickResult r) {
-    final t = r.suggestedTarget;
-    return Wrap(
-      spacing: AppSpace.sm,
-      runSpacing: AppSpace.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(r.candidates.length == 1 ? tr('1 product to choose from') : trf('{0} products to choose from', [r.candidates.length]), style: Theme.of(context).textTheme.titleSmall),
-        if (t != null)
-          FilterChip(
-            key: const ValueKey('quick-set-target'),
-            selected: target,
-            onSelected: (v) => setState(() => target = v),
-            label: Text(trf('Set target ≤ {0}', [money(t, r.area.currency)])),
-            tooltip: tr('Your budget is only used for the search; with this a drop below it alerts you.'),
-          ),
-      ],
-    );
-  }
-
-  Widget _running(BuildContext context) {
-    final f = model.findJob;
-    final s = model.services.search?.job;
-    final q = model.services.quick.job;
-    final lines = <String>[
-      if (q?.phase == 'reading') tr('Reading the page…'),
-      if (q?.phase == 'creating') tr('Making the watch…'),
-      if (f != null) trf('Looking in the shops: {0} of {1}', [f.done, f.total]),
-      if (s != null) s.phase == 'asking' ? trf('Asking {0}…', [s.helperName.isEmpty ? tr('the AI') : s.helperName]) : trf('Reading the AI’s pages: {0} of {1}', [s.done, s.total]),
-    ];
-    return SectionCard(
-      key: const ValueKey('quick-running'),
-      child: Row(
-        children: [
-          const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-          const SizedBox(width: AppSpace.md),
-          Expanded(child: Text(lines.isEmpty ? tr('Looking…') : lines.join(' · '), style: Theme.of(context).textTheme.bodyMedium)),
-          TextButton(key: const ValueKey('quick-cancel'), onPressed: model.cancelQuick, child: Text(tr('Cancel'))),
-        ],
-      ),
-    );
-  }
-
-  /// Nothing verified: browser searches, a field to paste a product page.
-  List<Widget> _nothing(BuildContext context, QuickResult r) => [
-    if (r.browserLinks.isNotEmpty)
-      Wrap(
-        key: const ValueKey('quick-browser-links'),
-        spacing: AppSpace.xs,
-        runSpacing: AppSpace.xs,
-        children: [
-          for (final l in r.browserLinks.take(8))
-            ActionChip(avatar: const Icon(Icons.open_in_new, size: 14), label: Text(l.name), tooltip: tr('Search in the browser'), onPressed: () => model.services.open(l.url)),
-        ],
-      ),
-    TextField(
-      key: const ValueKey('quick-paste'),
-      controller: paste,
-      decoration: InputDecoration(isDense: true, hintText: tr('Found it in a shop? Paste the product page here'), prefixIcon: const Icon(Icons.link, size: 18)),
-      onSubmitted: (v) {
-        if (v.trim().isEmpty) return;
-        widget.onPrompt(v.trim());
-        paste.clear();
-      },
-    ),
-  ];
-
-  Widget _webOff(BuildContext context) => NoteCard(
-    key: const ValueKey('quick-web-off'),
-    level: NoteLevel.info,
-    title: tr('Web search is off'),
-    text: tr('Price Watch looked in the shops’ own search pages. Switch web search on in Maprisma Settings › AI and the AI looks in more shops too.'),
-    action: TextButton(key: const ValueKey('quick-open-ai'), onPressed: () => unawaited(model.services.openAi()), child: Text(tr('Open Maprisma Settings'))),
-  );
-
-  String _failText(String code) => switch (code) {
-    'not_https' => tr('Only https:// addresses can be read.'),
-    'search_page' => tr('That is a search page, not a product page.'),
-    'link_only' => tr('This shop is not read automatically: type the product’s name and Price Watch looks in shops that are.'),
-    'bad_gtin' => tr('That is no valid EAN/GTIN: its check digit is wrong.'),
-    _ => tr('That is not the address of a shop page.'),
-  };
-}
-
-/// One product: picture, name, identity, the best checked delivered price and the number of
-/// shops, the shops' trust, the chips ([full]: the Ready card), possible matches with Include,
-/// and Watch (or Watching · Open).
-class QuickProductCard extends StatefulWidget {
-  const QuickProductCard({super.key, required this.model, required this.result, required this.candidate, this.full = false, required this.include, required this.onInclude, this.target});
-  final PriceModel model;
-  final QuickResult result;
-  final QuickCandidate candidate;
-  final bool full;
-  final Set<String> include;
-  final ValueChanged<String> onInclude;
-
-  /// A wish's "Set target ≤ N" is on: the watch alerts below it.
-  final int? target;
-
-  @override
-  State<QuickProductCard> createState() => _QuickProductCardState();
-}
-
-class _QuickProductCardState extends State<QuickProductCard> {
-  bool possibleOpen = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final model = widget.model, c = widget.candidate, r = widget.result;
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final muted = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    // the best price the watch would count (the prompt's delivery time, payment …), else the
-    // best one at all, said so
-    final fitting = c.bestFor(r.draft);
-    final best = fitting ?? c.best, cheapest = c.cheapest;
-    final watching = c.watchId != null && model.watches.any((w) => w.id == c.watchId);
-    final identity = [if (c.model.isNotEmpty) trf('Model {0}', [c.model]), if (c.variant.isNotEmpty) trf('Variant {0}', [c.variant]), if (c.gtin.isNotEmpty) trf('EAN {0}', [c.gtin])].join(' · ');
-    final shops = c.confirmed.length;
-    final price = best != null
-        ? Text.rich(
-            TextSpan(children: [
-              TextSpan(text: money(best.offer.comparedMinor!, best.offer.comparedCurrency!), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
-              TextSpan(text: '  ${best.offer.shippingMinor == null ? trf('at {0} · shipping unknown', [best.shopName]) : trf('delivered at {0}', [best.shopName])}', style: muted),
-              if (fitting == null) TextSpan(text: ' · ${tr('not within the parameters')}', style: muted?.copyWith(color: markColors(context).fresh)),
-            ]),
-            key: ValueKey('quick-price-${c.title}'),
-          )
-        : Text(
-            cheapest != null ? trf('{0} at {1}, but out of stock', [money(cheapest.offer.comparedMinor!, cheapest.offer.comparedCurrency!), cheapest.shopName]) : tr('No verified price yet'),
-            key: ValueKey('quick-price-${c.title}'),
-            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-          );
-    final trust = <Widget>[
-      for (final p in c.confirmed.take(4))
-        if (model.shopByKey[p.shopKeyOf] case final shop?)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: Text(p.shopName, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant))),
-              const SizedBox(width: AppSpace.xs),
-              TrustBadge(assessment: model.assessmentOf(shop), onTap: () => showEvidenceDialog(context, model, shop.id)),
-            ],
-          ),
-    ];
-    final busy = model.checking.contains(0);
-    final Widget action = watching
-        ? OutlinedButton.icon(
-            key: ValueKey('quick-open-${c.watchId}'),
-            onPressed: () => model.select(c.watchId!),
-            icon: Icon(Icons.check, size: 18, color: markColors(context).running),
-            label: Text(tr('Watching · Open')),
-          )
-        : best != null || c.confirmed.isNotEmpty
-        ? FilledButton.icon(
-            key: ValueKey('quick-watch-${r.candidates.indexOf(c)}'),
-            onPressed: busy ? null : () => unawaited(model.quickWatch(c, include: widget.include, target: widget.target)),
-            icon: const Icon(Icons.visibility_outlined, size: 18),
-            label: Text(widget.full ? tr('Watch (Enter)') : tr('Watch')),
-          )
-        : OutlinedButton.icon(
-            key: ValueKey('quick-watch-anyway-${r.candidates.indexOf(c)}'),
-            onPressed: busy ? null : () => unawaited(model.quickWatch(c, include: widget.include, target: widget.target)),
-            icon: const Icon(Icons.travel_explore, size: 18),
-            label: Text(tr('Watch anyway (keep looking)')),
-          );
-    final possible = c.possible;
-    return Material(
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(corners(context)), side: BorderSide(color: widget.full ? scheme.primary : scheme.outlineVariant, width: widget.full ? 1.5 : 1)),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.full || c.image.isNotEmpty) ...[ProductPicture(model: model, url: c.image), const SizedBox(width: AppSpace.md)],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.full) Text(tr('Ready to watch'), style: text.labelSmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700)),
-                      Text(c.title, style: text.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      if (identity.isNotEmpty) Text(identity, style: muted),
-                      const SizedBox(height: AppSpace.xs),
-                      price,
-                      Text(
-                        [
-                          shops == 1 ? tr('1 shop checked') : trf('{0} shops checked', [shops]),
-                          if (possible.isNotEmpty) possible.length == 1 ? tr('1 possible match') : trf('{0} possible matches', [possible.length]),
-                          if (c.searchTerms.isNotEmpty && shops == 0) tr('suggested by the AI, not checked'),
-                        ].join(' · '),
-                        style: muted,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (trust.isNotEmpty) ...[const SizedBox(height: AppSpace.sm), Wrap(spacing: AppSpace.md, runSpacing: AppSpace.xs, children: trust)],
-            if (widget.full && !watching) ...[
-              const SizedBox(height: AppSpace.sm),
-              ParamChips(
-                key: const ValueKey('ready-chips'),
-                model: model,
-                watch: r.draft,
-                areaName: r.areaNew && r.draft.areaId == 0 ? r.area.name : null,
-                chips: [
-                  for (final f in r.made) (field: f, fromPrompt: true, removable: r.differs(f)),
-                  for (final f in quickFields)
-                    if (!r.made.contains(f) && f != 'condition') (field: f, fromPrompt: false, removable: false),
-                ],
-                onRemove: (f) => setState(() => r.revertDraft(f)),
-                onSet: (f, v) => setState(() => r.setDraft(f, v)),
-                onSettings: () => _settings(context),
-              ),
-            ],
-            if (possible.isNotEmpty) ...[
-              const SizedBox(height: AppSpace.sm),
-              InkWell(
-                key: ValueKey('quick-possible-${r.candidates.indexOf(c)}'),
-                onTap: () => setState(() => possibleOpen = !possibleOpen),
-                child: Row(
-                  children: [
-                    Icon(possibleOpen ? Icons.expand_more : Icons.chevron_right, size: 18, color: markColors(context).fresh),
-                    const SizedBox(width: AppSpace.xs),
-                    Expanded(child: Text(tr('Possible matches — check variant'), style: text.bodySmall?.copyWith(color: markColors(context).fresh, fontWeight: FontWeight.w600))),
-                  ],
-                ),
-              ),
-              if (possibleOpen)
-                for (final p in possible)
-                  CheckboxListTile(
-                    key: ValueKey('quick-include-${p.url}'),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: widget.include.contains(p.url),
-                    onChanged: watching ? null : (_) => widget.onInclude(p.url),
-                    title: Text('${p.shopName} · ${p.offer.comparedMinor == null ? tr('no price') : money(p.offer.comparedMinor!, p.offer.comparedCurrency!)}', style: text.bodyMedium),
-                    subtitle: Text('${p.offer.title.isEmpty ? p.url : p.offer.title} — ${_reason(p.reason)}', style: muted, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    secondary: IconButton(tooltip: tr('Open in the browser'), onPressed: () => model.services.open(p.url), icon: const Icon(Icons.open_in_new, size: 16)),
-                  ),
-            ],
-            for (final t in c.searchTerms.take(2))
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(onPressed: () => model.services.open(browserSearchUrl(t)), icon: const Icon(Icons.open_in_new, size: 14), label: Text(trf('Search “{0}” in the browser', [t]))),
-              ),
-            const SizedBox(height: AppSpace.sm),
-            Align(alignment: Alignment.centerRight, child: action),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _reason(String code) => switch (code) {
-    'gtin_differs' => tr('another EAN than the others'),
-    'variant_unconfirmed' => tr('the variant isn’t named on the page'),
-    'title_only' => tr('only the name matches'),
-    'aggregate' => tr('the lowest of several offers'),
-    'no_price' => tr('no price on the page'),
-    'no_rate' => tr('no exchange rate yet'),
-    _ => tr('not confirmed'),
-  };
-
-  /// ⚙ on the Ready card: the whole parameter dialog with the product filled in (its Save makes
-  /// the watch the usual way).
-  Future<void> _settings(BuildContext context) async {
-    final r = widget.result, c = widget.candidate;
-    final w = r.draft.copyWith(
-      title: c.title,
-      gtin: c.gtin,
-      model: c.model,
-      variant: c.variant,
-      areaId: r.draft.areaId == 0 ? r.set?.areaId : null,
-      seedUrls: [for (final p in c.confirmed) p.url, for (final p in c.pages) if (widget.include.contains(p.url)) p.url],
-    );
-    await showWatchDialog(context, widget.model, initial: w);
   }
 }
 
@@ -579,12 +154,10 @@ class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
     final text = Theme.of(context).textTheme;
     final left = QuickCreatedBanner.undoFor - Duration(seconds: _seconds);
     final next = w.seedUrls.isEmpty ? null : w.nextCheck(model.now);
-    final looking = model.findJob?.watchId == w.id || model.services.quick.background.containsKey(w.id) && model.checking.isEmpty && model.findJob != null;
     final line = [
       w.seedUrls.isEmpty ? tr('no shop yet') : (w.seedUrls.length == 1 ? tr('1 shop') : trf('{0} shops', [w.seedUrls.length])),
       if (w.lastCheckAt != null) tr('checked now'),
       if (next != null) trf('next check {0}', [fromNow(next, model.now)]),
-      if (looking) tr('looking for more shops…'),
     ].join(' · ');
     final timer = model.timer;
     final off = timer != null && timer.state != 'on';

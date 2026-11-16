@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
-import 'find_shops_view.dart';
+import 'offers_view.dart';
 import 'labels.dart';
 import 'quick_watch_view.dart';
 import 'services.dart';
@@ -183,15 +183,9 @@ class _WatchesPageState extends State<WatchesPage> {
         focusNode: widget.quickFocus,
         onOpenSession: widget.onOpenSession,
       ),
-      if (model.quickRunning || model.quickResult != null) ...[
+      if (model.offerSearch != null) ...[
         const SizedBox(height: AppSpace.sm),
-        QuickResults(
-          model: model,
-          onPrompt: (t) {
-            widget.quickController.text = t;
-            unawaited(model.runQuick(t));
-          },
-        ),
+        OffersResults(model: model),
       ],
     ],
   );
@@ -261,8 +255,7 @@ class _WatchesPageState extends State<WatchesPage> {
             separatorBuilder: (_, i) =>
                 i == 0 &&
                     !(model.lastCreated != null ||
-                        model.quickRunning ||
-                        model.quickResult != null)
+                        model.offerSearch != null)
                 ? const SizedBox.shrink()
                 : const SizedBox(height: AppSpace.md),
             itemBuilder: (context, i) {
@@ -272,16 +265,10 @@ class _WatchesPageState extends State<WatchesPage> {
                   children: [
                     QuickCreatedBanner(model: model),
                     if (model.lastCreated != null &&
-                        (model.quickRunning || model.quickResult != null))
+                        model.offerSearch != null)
                       const SizedBox(height: AppSpace.sm),
-                    if (model.quickRunning || model.quickResult != null)
-                      QuickResults(
-                        model: model,
-                        onPrompt: (t) {
-                          widget.quickController.text = t;
-                          unawaited(model.runQuick(t));
-                        },
-                      ),
+                    if (model.offerSearch != null)
+                      OffersResults(model: model),
                   ],
                 );
               }
@@ -504,14 +491,7 @@ class WatchCard extends StatelessWidget {
     final unread = model.unread[watch.id] ?? 0;
     final drop = model.latestDrop[watch.id];
     final badges = <Widget>[
-      if (model.findJob?.watchId == watch.id && watch.id != 0)
-        Badge2(
-          tr('Looking for shops…'),
-          key: ValueKey('finding-${watch.id}'),
-          color: scheme.primary,
-          icon: Icons.travel_explore,
-        )
-      else if (checking)
+      if (checking)
         Badge2(tr('Checking…'), color: scheme.primary, icon: Icons.sync),
       if (unread > 0)
         Badge2(
@@ -747,9 +727,6 @@ class _VendorColumnState extends State<VendorColumn> {
         if (!offers.any((o) => o.url == u)) u,
     ];
     final checking = model.checking.contains(w.id);
-    final job = model.findJob;
-    final finding = job != null && job.watchId == w.id;
-    final found = model.lastFind[w.id];
     final removed = model.services.store.removedPages(w.id);
     final autoRemoved = model.services.store.autoRemovedCount(w.id);
     return Column(
@@ -789,21 +766,6 @@ class _VendorColumnState extends State<VendorColumn> {
                       const SizedBox(height: AppSpace.xs),
                       watchChips(context, model, w, quick),
                     ],
-                    if (w.shopsFound > 0 && w.shopsFoundAt != null)
-                      Text(
-                        w.shopsFound == 1
-                            ? trf('1 shop found automatically on {0}', [
-                                day(w.shopsFoundAt!),
-                              ])
-                            : trf('{0} shops found automatically on {1}', [
-                                w.shopsFound,
-                                day(w.shopsFoundAt!),
-                              ]),
-                        key: ValueKey('shops-found-${w.id}'),
-                        style: text.bodySmall?.copyWith(
-                          color: markColors(context).running,
-                        ),
-                      ),
                     if (autoRemoved > 0)
                       Text(
                         trf('{0} pages removed automatically', [autoRemoved]),
@@ -818,11 +780,9 @@ class _VendorColumnState extends State<VendorColumn> {
               const SizedBox(width: AppSpace.sm),
               if (w.seedUrls.isNotEmpty) ...[
                 IconButton(
-                  key: const ValueKey('header-find-shops'),
-                  tooltip: tr('Find shops'),
-                  onPressed: job != null || checking || model.checkingAll
-                      ? null
-                      : () => unawaited(model.findShops(w.id)),
+                  key: const ValueKey('header-find-more'),
+                  tooltip: tr('Find more offers'),
+                  onPressed: () => unawaited(model.searchOffers(w.title, watchId: w.id)),
                   icon: const Icon(Icons.travel_explore),
                 ),
                 const SizedBox(width: AppSpace.xs),
@@ -854,10 +814,11 @@ class _VendorColumnState extends State<VendorColumn> {
         ),
         Expanded(
           child: offers.isEmpty && pending.isEmpty
-              ? FindShopsView(
+              ? NoPagesView(
                   key: ValueKey('find-${w.id}'),
                   model: model,
                   watch: w,
+                  onFindMore: () => unawaited(model.searchOffers(w.title, watchId: w.id)),
                 )
               : ListView(
                   padding: const EdgeInsets.fromLTRB(
@@ -867,10 +828,6 @@ class _VendorColumnState extends State<VendorColumn> {
                     AppSpace.lg,
                   ),
                   children: [
-                    if (finding) ...[
-                      FindingCard(model: model, job: job),
-                      const SizedBox(height: AppSpace.md),
-                    ],
                     for (final o in offers) ...[
                       VendorCard(
                         key: ValueKey('vendor-${o.url}'),
@@ -937,14 +894,6 @@ class _VendorColumnState extends State<VendorColumn> {
                               model.services.open(page['url'] as String),
                         ),
                     ],
-                    // pages Find shops offered but couldn't confirm
-                    if (found != null && !finding)
-                      FindResultSummary(
-                        model: model,
-                        watch: w,
-                        result: found,
-                        onlyOffered: true,
-                      ),
                   ],
                 ),
         ),
