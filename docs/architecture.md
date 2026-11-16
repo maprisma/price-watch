@@ -632,195 +632,29 @@ window tests' fixture had only a transit time, so their delivery stayed unknown 
 real-world-shaped test added). `ShippingOption.deliveryMax` no longer takes a minimum for the
 maximum: a minimum-only duration leaves the maximum unknown.
 
-## Find shops: a watch without pages looks for them
-
-### Managed product pages
+## Product pages that stop working
 
 After each check, a page that returns HTTP 404 or 410 (`gone`), shows another
 product (`other_product`), or cannot be read (`failing`) advances its own
 consecutive failure count. A successful check or a readable page with no price resets it.
 On the third failed check the page and its current offer leave the watch in the
 same database transaction; `removed_pages` records its URL, shop, reason and
-time. **Remove from this watch** records `user` in the same history. Find shops
-excludes these addresses, including redirects to them; a user can explicitly
-add one again, which clears its exclusion. The vendor column shows the count
+time. **Remove from this watch** records `user` in the same history. The offers search marks
+these addresses ("You removed it from this watch"); a user can explicitly add one again,
+which clears its exclusion. The vendor column shows the count
 of automatic removals and the history with browser links. `watches show <id>`
 includes `removed_pages`.
 
-An active watch below its seller limit searches automatically when its last
-shop search is at least seven days old. An empty watch keeps the existing
-24-hour interval. Timer `run --due` and **Check all now** use this rule, so a
-subsequent due search refills spaces up to the limit, one page per shop.
-
-Uwe's note on a screenshot (2026-11-15): "if no product pages are defined then look for them" —
-"or search without [AI]". A watch with no product pages (or **Find shops** pressed) searches the
-shops itself: in their **own search pages** (no AI), and with the shared helper's **web search**
-only when Maprisma Settings › AI allows it.
-
-### What is searched where (`shop_search.dart`, `shop_finder.dart`)
-
-- **Queries** (`shopQueries`): the GTIN first, then model + variant (the title's words up to the
-  model when the title names it, else the title's first word as the brand in front), then the
-  title. A shop gets at most two searches (the next only when the first finds no product link).
-- **Shops** (`ShopFinder.plannedShops`): the watch's vendor list; in "prefer" mode then also the
-  **starter shops** of its area, in "only" mode just the list; without a list the starter shops of
-  its area (the user's own lists when the starter list was deleted). A vendor's `countries` (empty
-  = any) must meet the area's. One shop per registrable domain.
-- **Search page** = a vendor's URL template `https://…{q}…` (`vendors.search_url`; https on 443, on
-  the vendor's registrable domain, `{q}` once; the query encoded for where it stands). Without one
-  it is **detected once from the home page** (`https://<domain>/`, else `www.`; robots.txt honoured;
-  redirects only within the domain): a schema.org `WebSite.potentialAction` `SearchAction` target
-  (string or `EntryPoint.urlTemplate`, its `query-input` name), else the OpenSearch description
-  (`<link rel="search" type="application/opensearchdescription+xml">` → `<Url type="text/html">`,
-  `{searchTerms}`, optional `{x?}` parameters dropped, other required ones refused), else a GET form
-  with a search field (`type="search"`, a usual name such as q/query/search/sSearch/sw, or search
-  words in its id/class/placeholder; hidden fields kept, tokens and session ids not). Kept on every
-  vendor of that domain with its source (`detected`; `user` for one typed in the vendor editor,
-  never replaced by a detected one; `starter`); not found → `none`, looked for again after 30 days.
-- **Result links** (`resultLinks`): first the URLs of a JSON-LD `ItemList`'s elements and of
-  `Product`s on the result page, then `<a href>` links; only https on the shop's own registrable
-  domain, never navigation (cart, account, help, the search itself, paging/sorting parameters),
-  and only links whose address or words name the product (the GTIN; the model as whole words, also
-  written apart: "C9" in "C 9"; with only a title ¾ of its words); at most 5 per shop. A search that
-  lands on the product's own page (a GTIN search sent straight to it) is taken as it is.
-- **Verification** (`ShopFinder._verify`): each link through the polite fetcher and
-  `PriceWatchCore.readProductPage`, with **step 4's strict identity**: GTIN + model + variant as a
-  watch's check takes them → **confirmed**; the same model with another GTIN (`gtin_differs`), the
-  model without the variant (`variant_unconfirmed`), an AggregateOffer, no price or no exchange rate
-  → **not confirmed** (offered, never added); another product → dropped. A watch with **only a
-  title** never confirms: a page whose product names most of the title's words is offered
-  (`title_only`). One confirmed page per shop is enough (the rest of its links are not read).
-- **Never read:** link-only vendors, Amazon and comparison sites (`linkOnlyHost`); they become
-  "search in the browser" links (their template if they have one), like shops whose robots.txt
-  disallows their search and shops that refused or failed; plus a DuckDuckGo search.
-- **Politeness:** robots.txt for home pages, search pages and products (a disallowed search: the
-  shop is skipped, "the shop asks not to be searched automatically"); every request through the
-  fetcher's host queue (one at a time per host, `politeness_seconds` apart); 4 shops at once; an
-  overall **time cap** (4 min when asked, 3 min when the app starts it), then the rest is
-  "not reached"; **Cancel** (also the helper's process group).
-- **AI** (`PriceSearch.pagesFor`): only when the shared `web_search` is true and the helper can
-  search the web — exactly step 4's rule (with web search off nothing is asked; the helper's
-  "no web" profile isn't needed then). One call with Ask AI's frame and closed schema (the request
-  names the product's title, model, variant, GTIN; the area; the list's shops); only addresses
-  come back, each read and judged like the shops' own; a vendor list in "only" mode keeps them to
-  its shops. Runs while the shops are searched; logged in the AI log (session 0). Why it took no
-  part is kept: off · no_web · no_helper · busy (an Ask AI search runs) · failed · no_time.
-
-### Results and when it runs
-
-- `ShopFinder.findAndAdd(watchId)`: the confirmed pages, cheapest delivered price first, are added
-  to the watch's pages up to its seller limit ("Shops to check"); `watches.shops_found` +
-  `shops_found_at` give the note "N shops found automatically on <date>". The whole result (queries,
-  each shop with status and reason, pages, the AI's part, browser links, added) is kept in
-  `shop_searches` (newest 5 per watch); Add on an offered page joins the watch's pages (no note).
-- **Automatically:** a check of a watch without pages (`runWatches`: Check now, Check all now, the
-  timer's `run --due`, which also picks one such watch per tick) searches first when the watch is
-  active and **no shop search ran for it in the last 24 hours**; then, with pages, it is checked in
-  the same batch. **On demand:** `PriceWatchCore.findShops` (the window's Find shops, `find-shops`)
-  under the runner lock; the window then checks at once.
-- Shop states: found · maybe · no_match · no_results · no_search_page · robots · link_only ·
-  error (`http_403` …) · not_reached · cancelled.
-
-### Starter shops (`data/starter_shops.json`, `tools/gen-starter-shops`)
-
-A modest built-in list per area (name, domains, countries — "EU" = every member —, search
-template, link only), compiled into `starter_shops.g.dart`; it becomes the vendor list **"Starter
-shops"** (`vendor_lists.kind = 'starter'`) the first time Find shops needs it (meta
-`starter_shops`), editable like any list; deleted, it is not made again by itself (Vendor lists ›
-Add the starter shops). Germany/EU: Thomann, Music Store, Musik Produktiv, Session, MediaMarkt,
-Saturn, Cyberport, Alternate, Galaxus, OTTO, Kaufland, Conrad, Amazon.de and eBay (link only);
-America: Sweetwater, Newegg, B&H, Amazon.com (link only); Japan: Yodobashi, Sound House, Ishibashi,
-Amazon.co.jp (link only). Each template was found from the shop's real home page with the app's
-fetcher on 2026-11-15 ("checked": searchaction / opensearch / form, or "known" where the home page
-holds no form — OTTO, Conrad, Newegg, B&H — or refused us — Kaufland, Sweetwater), and its
-robots.txt answer then is noted: Music Store, Musik Produktiv, Session, Saturn, Galaxus, Conrad
-and B&H disallow their search (skipped at run time with the reason, a browser link instead).
-JustMusic (closed in 2024) and notebooksbilliger.de (answers 404 to the app) were left out.
-
-### Data (schema 7)
-
-Migration 7 (1–6 untouched): `vendors.search_url`, `search_source`, `search_checked_at`,
-`countries`; `vendor_lists.kind`; `watches.shops_found`, `shops_found_at`; `shop_searches` (watch,
-trigger manual/auto/timer/cli, status, times, added, result JSON). The starter list is not made by
-the migration.
-
-### CLI
-
-```
-maprisma-price-watch-core find-shops <watch-id> [--json] [--no-ai]
-maprisma-price-watch-core vendors search-url <domain> [--detect | --set <template>|'']
-```
-
-`find-shops` runs under the runner lock (busy → error), adds the confirmed pages and prints what
-was searched, each shop with its reason, the pages and the browser links (text) or the result JSON;
-it does not check (the timer does; `check <id>` at once). `vendors search-url` shows the vendors of a
-domain with their template and its source, `--detect` looks on the home page and stores it on them,
-`--set` stores the user's (refused unless it is the shop's own https address with `{q}` once).
-`vendors add/edit` keep working; `vendors list` shows the new fields.
-
-### Window
-
-- `find_shops_view.dart`: the vendor column of a watch without pages — Find shops (what it searches,
-  with or without the AI's web search; a note when the watch has only a name), the search while it
-  runs (`FindingCard`: n of m shops, the ones being asked, found so far, Cancel; the watch card says
-  "Looking for shops…"), the last result (`FindResultSummary`: the headline, what was searched,
-  searched/skipped, the AI's part; "May be the product" with Add; each shop with its reason; "Search
-  in the browser" chips), and a field to paste a product page.
-- A watch with pages: Find shops in the vendor column's header; the note under its title; offered
-  pages of the last search below the vendor cards; **Remove from this watch** in a vendor card's
-  menu.
-- The watch dialog: Find shops next to the product pages (the product as typed, nothing saved;
-  confirmed pages go into the field up to the limit, offered ones with Add).
-- The vendor editor: Search page (Find shops) with **Detect**, Delivers to (countries); the
-  overview names the starter list and offers "Add the starter shops" when there is none.
-
-### Tests
-
-- Core `test/find_shops_test.dart` (fake shops and helper, no network): templates from a form,
-  OpenSearch and SearchAction (and what is refused), encoding, the store refusing another domain's
-  template and keeping the user's; queries; result links (navigation, other domains, the cap, a title
-  alone); the finder end to end on seven fake shops (ItemList, a detected form, OpenSearch behind
-  robots.txt never requested, link-only never fetched, no search page remembered, another model, a
-  GTIN search landing on the product), only a title, the seller limit, once a day + Check now + the
-  timer, prefer/only and the starter shops per area (Germany, Japan; deleted stays deleted), the
-  starter data, the time cap and Cancel, the AI's pages (allowed, an "only" list, off), migration
-  6 → 7, the CLI.
-- Flutter `test/find_shops_window_test.dart`: the empty view, searching (badge, progress, Cancel),
-  results (added and checked, the note, offered → Add), nothing confirmed (reasons, browser links,
-  paste, Remove from this watch), Cancel, the watch dialog, a check that searches first, the vendor
-  editor (Detect, countries, a foreign template refused) and Add the starter shops. Screenshots
-  `shots/*-28…32-*.png`.
-- Smoke run on real shops (temporary XDG folders, 2026-11-15): see [plan.md](plan.md).
-
-### Codex review of Find shops ([codex-review-find-shops.md](research/codex-review-find-shops.md))
-
-All 6 findings held and are fixed; regression tests in `test/review_find_shops_test.dart` and
-`flutter_app/test/find_shops_window_test.dart` ("review 3"):
-
-1. **Redirects:** `readProductPage` takes an `allow` predicate (checked on the address, every
-   redirect and a cached final address). A shop's result may only lead within that shop's
-   registrable domain; an AI page with an "only" list only to its shops; anything else is
-   `blocked` (`redirect_refused`), never read.
-2. **One page per shop:** `pagesToAdd` adds the cheapest confirmed page per shop (registrable
-   domain, or a marketplace seller) and none for a shop or an address (also a final one) the watch
-   already has, before the seller limit; the watch dialog uses it too.
-3. **The dialog:** changing the name, EAN/GTIN, model, variant, condition, area or vendor list
-   (also through a parameter set) during Find shops cancels it, and its results (and those of a
-   finished search) are dropped; a stale answer is recognised by a generation number.
-4. **Stale results:** `searchKey` (title, GTIN, model, variant, condition, area, vendor list, its
-   mode and, in "only" mode, its shops) is compared, in the same transaction as the additions, with
-   the watch as it is then; a change means status `stale` and nothing is added ("The watch changed
-   during the search: nothing was added. Search again.").
-5. **The cap bounds everything:** a `FetchBudget` (deadline + Cancel) goes into every fetch of the
-   search — detection, search pages, products and their robots.txt: no request starts after it,
-   waiting in a host's queue or the politeness pause ends with it, a running request is ended
-   (`HttpTransport.get/post` take an `abort` future; the real transport closes its connection) with
-   FetchError `aborted`, which is never cached as an unreachable robots.txt. The helper is stopped at
-   the cap too, so the runner lock is released then.
-6. **CLI:** `vendors search-url <d> --set` without a value is a usage error (`--set ''` clears);
-   `--detect` with `--set` is refused.
+Find shops (each shop's own search page, template detection, the starter and candidate shop
+lists, the automatic 24 h / 7 d searches) was removed in the simple-first rework (see "Simple
+first" below and [research/codex-review-find-shops.md](research/codex-review-find-shops.md) for
+what it was).
 
 ## Quick watch: one prompt becomes a watch
+
+> Since simple first the window's field runs the offers search ("Simple first" below); the
+> prompt's reading (kinds, parameters, chips, areas), `createWatch`, Undo and Ask AI's search for a
+> wish stay and are used by it and by the CLI's `watch`. The Find shops parts below are gone.
 
 Uwe (2026-11-15): "prompt a product and Ask AI is doing all for you". The design answers of Codex
 ([easy-watch-codex.md](research/easy-watch-codex.md)) and Antigravity
@@ -1022,34 +856,41 @@ own exact input), its background search awaited.
 - Rust: the tray menu's New watch… (label, id, action, enabled while a run goes on) and
   `Programs::new_watch` (`--focus-prompt`).
 
-## Shop lists per area
+## Simple first: the field's search
 
-`PriceWatchCore.shopList(areaId)` returns a JSON-shaped map with `area_id`, `schedule`,
-`refreshed_at`, `next_at`, `refreshing`, and `shops`. Each shop has `name`, `domain`,
-`source` (`starter|candidate`), `status`, `reason`, `template`, `checked_at`, `use`,
-`searched`, and `link_only`. The catalogue is compiled from the byte-for-byte Shop Watch
-0.3 `starter_shops.json` and `candidate_shops.json` by `tools/gen-starter-shops`
-(`--check` verifies generated strings). Countries use the starter shop EU rule. Status
-and detected template are shared by domain; `use` and schedule belong to an area.
+Uwe, 2026-11-16: "apply all also to price watch" — Shop Watch 0.6's concept
+([concept-simple-first.md](concept-simple-first.md), decided with Codex and Antigravity).
 
-The app can call `setShopSchedule(areaId, 'off|weekly|monthly')`,
-`setShopUse(areaId, domain, 'auto|off')`, `refreshShops(areaId, progress: ..., cancel: ...)`,
-and `refreshDue(progress: ..., cancel: ...)`. A `ShopRefreshCancel` token's `cancel()`
-stops the bounded fetch budget. `refreshShops` returns a map with `area_id`, `status`
-(`ok|partial|cancelled|busy`), `at`, `checked`, `works`, and `shops` (`domain`, `status`,
-`reason`). Progress receives `(done, total, shopName)`; an empty name marks the last
-completed shop. Refresh uses its own `refresh.lock`, tests up to four shops concurrently
-for at most 20 minutes, and writes each completed domain immediately. Incomplete runs
-leave `shops_refreshed_at` unchanged, so the next call resumes with unchecked or oldest
-checked domains. `runDue()` calls `refreshDue()` after due watch checks. `statusOf` includes
-`refreshing` alongside the existing `running` flag.
-
-Find shops searches unchecked starters and shops marked `works`, with working shops
-first. Candidates are searched only after `works`; use `off` excludes a shop. Other
-shops can supply browser search links without an automated fetch. The existing custom
-vendor-list `only` mode remains confined to that list.
-
-CLI commands use **`shops-tested`** to avoid the existing trust-oriented `shops` command:
-`shops-tested [--area ID]`, `shops-tested refresh --area ID`,
-`shops-tested schedule --area ID off|weekly|monthly`, and
-`shops-tested use --area ID DOMAIN auto|off`. They return JSON like other core commands.
+- **The field** ("What are you looking for?"): Enter runs `OfferSearch.search` (offer_search.dart):
+  the prompt read by Quick watch (draft, area, chips), then **the web search's links at once**
+  (web_search.dart): DuckDuckGo's HTML page (`html.duckduckgo.com`, robots.txt honoured like any
+  page, `kl` from the area), else the **Brave Search API** with the user's key (Settings › Web
+  search; meta `brave_search_key` in the private database; the fetcher sends `X-Subscription-Token`
+  only to `api.search.brave.com`, never follows a redirect with it). DuckDuckGo's bot check
+  (HTTP 202) is "no results", never worked around: the card says so with **Search in the browser**.
+  Nothing of a search is stored or cached (`useCache: false`).
+- **Cards**: title, address, short description; `product` (a shop's page) or `other` (search and
+  category pages, encyclopedias, classifieds, comparison sites: folded); **hints** accessory ·
+  B-stock · used · refurbished from whole words of the title, the page's name and the URL path
+  (not when the prompt asks for them); likely the product first. A pasted address is one card.
+- **Prices card by card** (`PriceModel._pumpOffers`): at most 10 product cards, 4 at a time, never
+  two of one shop at once (the fetcher's host queue too; robots.txt then the page 1 s apart), one
+  **90 s budget** (`FetchBudget`; Esc/Back/Close/hide cancel it); `OfferSearch.preview` reads a page
+  like a check with the search's area and parameters but **no model/EAN identity** (the user picks
+  the product); "delivered" only with known shipping, else "+ shipping unknown".
+- **Nothing is ticked.** Watch selected → `OfferSearch.watchSelected` → `QuickWatch.createWatch(…,
+  everyPage: true)`: every picked page (no one-per-shop filter, the seller limit raised), the prompt's
+  parameters and chips (the Quick record, Undo), and **the prices read are the first check**
+  (`check(prefetched:)`, no second fetch; a chip changed after reading: read again).
+- **Find more offers** (a watch's header, or Find offers on a watch without pages): the same search
+  with that watch's area and parameters (its identity too); its pages say "In this watch", removed
+  ones "You removed it from this watch"; `addSelected` adds the picks and checks.
+- **Nothing searches by itself**: `runWatches`, `runDue`, `checkAll` only check; no shop tests, no
+  refills. Defaults: 90 days, daily, any drop, 50 pages; a new database's standard set takes the
+  area of the user's country (time zone, then locale; `userCountry`).
+- **CLI** `search "<prompt>" [--watch <id>] [--json]` prints the links (no prices, nothing made).
+  Gone: `find-shops`, `shops-tested`, `vendors search-url --detect`.
+- **Tests**: core `test/offer_search_test.dart` (parser, Brave, hints, the flow, nothing by
+  itself), Flutter `test/offers_window_test.dart` (cards, prices, hints, Watch selected without a
+  second fetch, Find more, DuckDuckGo refusing, keys, no watches, Settings › Web search),
+  `test/manual_shots_test.dart` on the new flow.
