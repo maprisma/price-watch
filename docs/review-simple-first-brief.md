@@ -1,8 +1,30 @@
-# Review brief for Antigravity: simple first (branch `simple-first`), round 4
+# Review brief for Antigravity: simple first (branch `simple-first`), round 5
 
 Paste into Antigravity (plan mode), working directory `/mnt/Data/Projects/maprisma-price-watch-simple`:
 
 ---
+
+Round 5: the round 4 findings (3 Medium, 2 Low) are fixed in commits 53d537b (core) and 1677919
+(app); check those first (`git diff a1b6ab4..simple-first`), then anything new. Prefer the simplest
+robust fix (removing state over adding flags).
+
+Report only findings a user can hit in normal use; edge cases needing exact timing or editing the same watch in two places at once are Low.
+
+Round 4 → what was done:
+- M1 × on the target (results and created watches) goes back to the set's target converted from the
+  set's area's currency to the draft's/watch's (stored rates; none: no target); a prompt target that
+  can't be converted is no target (any drop, "No target price set"), never the set's; a new target or
+  area clears that note; a popover value takes the field out of `made` (no prompt chip).
+- M2 `OffersState.rates`: one rates future per search, carried to a chip's reading again
+  (`_readPrices` waits for it, the stored rates when the 90 s end); `fx` is never copied as null.
+- M3 first checks are a counter (`_firstChecks`, in `busy`), so two at once keep busy; `reload()`
+  closes Find more results whose watch is gone (remove, Undo, CLI) — `removeWatch`'s own close is gone.
+- L4 the empty watch's paste field refuses shops outside its "only" list; `onlyList` reads the watch
+  as it is now for Find more.
+- L5 the 50 pages error is translated; a prompt of only parameter words says "Type what you are
+  looking for."; duplicate comment.
+
+Tests: core 228, Flutter 127 (exit 0, no crash dump this time); i18n 700 keys, 0 problems.
 
 Round 4: the round 3 findings (5 Medium, 2 Low) are fixed in commits 8009ce2 (core) and 88e1698
 (app); check those first (`git diff 4aef82b..simple-first`), then anything new. Prefer the simplest
