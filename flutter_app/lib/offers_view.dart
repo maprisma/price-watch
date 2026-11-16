@@ -94,7 +94,15 @@ class OffersResults extends StatelessWidget {
               Text(tr('Searching the web…'), style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
             ],
           ),
-        if (status.isNotEmpty) Text(status, key: const ValueKey('offers-status'), style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (status.isNotEmpty)
+          Row(
+            children: [
+              Expanded(child: Text(status, key: const ValueKey('offers-status'), style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant))),
+              // only the price reading stops; the links stay
+              if (!s.searching && left > 0)
+                TextButton(key: const ValueKey('offers-stop-reading'), onPressed: model.stopReading, child: Text(tr('Stop reading'))),
+            ],
+          ),
         if (s.error != null) NoteCard(key: const ValueKey('offers-error'), level: NoteLevel.warning, title: tr('This can’t be watched like this'), text: s.error!),
         if (r != null && r.status == 'ask')
           NoteCard(key: const ValueKey('offers-ask'), level: NoteLevel.info, title: tr('Where do the goods go? The words name more than one country.'), text: tr('Name one country in the words and search again.')),
@@ -186,7 +194,11 @@ class OfferResultCard extends StatelessWidget {
         };
       }
     } else if (failed != null) {
-      price = failed == 'timeout' ? tr('Not read in time (open the page to see it)') : failed == 'cancelled' ? '' : tr('Could not read the page');
+      price = failed == 'timeout'
+          ? tr('Not read in time (open the page to see it)')
+          : failed == 'cancelled'
+          ? tr('Price not read (open the page to see it)')
+          : tr('Could not read the page');
     } else if (card.kind == 'product' && (s.pending.contains(url) || s.reading.contains(url) || s.searching)) {
       price = tr('Reading the price…');
     } else {

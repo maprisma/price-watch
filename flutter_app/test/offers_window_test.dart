@@ -1,6 +1,6 @@
 // The field's search in the window (simple first; fake DuckDuckGo page and shops, no network):
 // Enter → the web search's cards at once → prices card by card with hints → select → Watch
-// selected (the prices read are the first check); Find more offers on a watch; DuckDuckGo
+// selected (the first check reads the picked pages again); Find more offers on a watch; DuckDuckGo
 // refusing → the browser search; Ctrl+K, / and Esc; the field alone when there are no watches;
 // Settings › Web search (Brave key, the area). Screenshots with MAPRISMA_SHOTS.
 import 'dart:async';
@@ -95,7 +95,7 @@ void main() {
       expect(watch.title, 'Cordoba C9 Crossover');
       expect(watch.seedUrls.toSet(), {a, b});
       expect(watch.paymentMethods, ['paypal']);
-      expect(w.transport.urls.length, before, reason: 'the prices read are the first check');
+      expect(w.transport.urls.where((u) => u == a || u == b).length, greaterThan(before - before + 2), reason: 'the first check reads the picked pages again');
       expect(w.store.bestPrice(watch.id)?.minor, 87900);
       expect(find.byKey(const ValueKey('offers-results')), findsNothing);
       expect(w.state(tester).model.selected, watch.id);
@@ -349,5 +349,35 @@ void main() {
       await tapOn(tester, find.byKey(const ValueKey('quick-history-ask-page')));
       expect(model.offerSearch, isNull);
     });
+  });
+
+  testWidgets('Stop reading stops the prices only; the links stay', (tester) async {
+    final w = await openWindow(tester, webSearch: false);
+    await webShops(tester, w);
+    final model = w.state(tester).model;
+    final gate = Completer<void>();
+    w.gated.gate = gate;
+    await tester.enterText(find.byKey(const ValueKey('quick-field')), 'Cordoba C9 Crossover');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    for (var i = 0; i < 40 && (model.offerSearch?.reading.isEmpty ?? true); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+    }
+    await tester.pump();
+    expect(find.byKey(const ValueKey('offers-stop-reading')), findsOneWidget);
+    final s = model.offerSearch!;
+    await tester.tap(find.byKey(const ValueKey('offers-stop-reading')));
+    await tester.pump();
+    expect(s.read.cancelled, isTrue);
+    expect(s.result, isNotNull, reason: 'the search had answered: Stop reading never touches it');
+    expect(s.error, isNull);
+    expect(model.offerSearch, same(s), reason: 'the links stay');
+    w.gated.gate = null;
+    gate.complete();
+    await done(tester, w);
+    expect(model.offerSearch!.result!.cards, isNotEmpty);
+    expect(model.offerSearch!.pending, isEmpty);
+    expect(find.text('Price not read (open the page to see it)'), findsWidgets);
+    model.closeOffers();
   });
 }

@@ -202,7 +202,7 @@ final class PriceModel extends ChangeNotifier {
   /// the prices card by card. Nothing is added before the user picks.
   Future<void> searchOffers(String prompt, {int? watchId, String? country}) async {
     if (prompt.trim().isEmpty) return;
-    offerSearch?.budget.cancel();
+    offerSearch?.end();
     final s = offerSearch = OffersState(prompt: prompt.trim(), watchId: watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now));
     notifyListeners();
     try {
@@ -217,13 +217,17 @@ final class PriceModel extends ChangeNotifier {
     } finally {
       if (identical(offerSearch, s)) {
         s.searching = false;
+        // the search has answered: its budget (and timer) ends; the prices get their own
+        s.budget.cancel();
         notifyListeners();
       }
     }
     // the links show first; the exchange rates (stored, at most once a day from the ECB) come
     // before the prices, and Esc/Close don't wait for them
     if (!identical(offerSearch, s) || s.pending.isEmpty) return _pumpOffers(s);
-    s.fx = await Future.any([services.core.rates(), s.budget.over.then((_) => null)]);
+    // the price reading has its own 90 s (Stop reading ends it; the search is over by now)
+    s.read = FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now);
+    s.fx = await Future.any([services.core.rates(), s.read.over.then((_) => null)]);
     _pumpOffers(s);
   }
 
@@ -231,19 +235,19 @@ final class PriceModel extends ChangeNotifier {
     if (!identical(offerSearch, s)) return;
     if (!s.searching && s.pending.isEmpty && s.reading.isEmpty) {
       // everything read: the budget (and its timer) ends here
-      if (!s.budget.isOver) s.budget.cancel();
+      if (!s.read.isOver) s.read.cancel();
       notifyListeners();
       return;
     }
-    if (s.budget.isOver) {
+    if (s.read.isOver) {
       for (final u in s.pending) {
-        s.failed[u] = s.budget.cancelled ? 'cancelled' : 'timeout';
+        s.failed[u] = s.read.cancelled ? 'cancelled' : 'timeout';
       }
       s.pending.clear();
       // over by its clock before its timer fired: the timer ends too (cards still reading then
       // say "not read in time", not "cancelled")
-      if (!s.budget.cancelled) s.timedOut = true;
-      s.budget.cancel();
+      if (!s.read.cancelled) s.timedOut = true;
+      s.read.cancel();
       notifyListeners();
       return;
     }
@@ -264,10 +268,10 @@ final class PriceModel extends ChangeNotifier {
       s.hosts.add(host);
       unawaited(() async {
         try {
-          final p = await services.offers.preview(s.result!, url, budget: s.budget, fx: s.fx);
+          final p = await services.offers.preview(s.result!, url, budget: s.read, fx: s.fx);
           if (identical(offerSearch, s)) s.previews[url] = p;
         } on FetchError catch (e) {
-          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (s.budget.cancelled && !s.timedOut ? 'cancelled' : 'timeout') : 'error';
+          if (identical(offerSearch, s)) s.failed[url] = e.code == 'aborted' ? (s.read.cancelled && !s.timedOut ? 'cancelled' : 'timeout') : 'error';
         } on Object {
           if (identical(offerSearch, s)) s.failed[url] = 'error';
         } finally {
@@ -280,6 +284,15 @@ final class PriceModel extends ChangeNotifier {
         }
       }());
     }
+    notifyListeners();
+  }
+
+  /// Stop reading: the price reading ends (cards not read yet say so); the links stay.
+  void stopReading() {
+    final s = offerSearch;
+    if (s == null || s.searching) return;
+    s.read.cancel();
+    _pumpOffers(s);
     notifyListeners();
   }
 
@@ -303,7 +316,6 @@ final class PriceModel extends ChangeNotifier {
       return;
     }
     r.revertDraft(field);
-    offerSearch!.stale = true;
     notifyListeners();
   }
 
@@ -318,7 +330,6 @@ final class PriceModel extends ChangeNotifier {
       return;
     }
     r.setDraft(field, value);
-    s.stale = true;
     notifyListeners();
   }
 
@@ -340,41 +351,41 @@ final class PriceModel extends ChangeNotifier {
     r
       ..draft = draft
       ..area = next
-      ..areaNew = false
-      ..searched = draft;
+      ..areaNew = false;
     if (revert) {
       r.made.remove('area');
     } else if (!r.made.contains('area')) {
       r.made.add('area');
     }
     // read again: what was read was for the old destination
-    s.budget.cancel();
+    s.end();
     final again = OffersState(prompt: s.prompt, watchId: s.watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now))
       ..result = s.result
       ..searching = false
       ..picked.addAll(s.picked);
+    again.budget.cancel();          // nothing is searched again: only the prices are read
+    again.read = FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now);
     again.pending.addAll([for (final c in s.result!.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
     offerSearch = again;
     notifyListeners();
-    again.fx = await Future.any([services.core.rates(), again.budget.over.then((_) => null)]);
+    again.fx = await Future.any([services.core.rates(), again.read.over.then((_) => null)]);
     _pumpOffers(again);
   }
 
-  /// Watch selected / Add selected pages: the watch is made (or the pages join it); the prices
-  /// read with the same parameters are its first check. The watch's id.
+  /// Watch selected / Add selected pages: the watch is made (or the pages join it) and its first
+  /// check reads the picked pages (the cards' prices were only shown). The watch's id.
   Future<int?> watchPicked() async {
     final s = offerSearch;
     final r = s?.result;
     if (s == null || r == null || s.picked.isEmpty || s.saving) return null;
     s.saving = true;
-    s.budget.cancel();
+    s.end();
     s.pending.clear();
     notifyListeners();
-    final previews = s.stale ? const <String, Offer>{} : {for (final u in s.picked) if (s.previews[u] case final p?) u: p.offer};
     try {
       int id;
       if (r.watchId != null) {
-        final report = await services.offers.addSelected(r, s.picked, previews: previews);
+        final report = await services.offers.addSelected(r, s.picked);
         id = r.watchId!;
         // a drop this window shows now is no notification later
         if (report.drop != null) store.markNotified([report.drop!.id]);
@@ -383,7 +394,7 @@ final class PriceModel extends ChangeNotifier {
           notice = 'busy';
         }
       } else {
-        id = await services.offers.watchSelected(r, s.picked, previews: previews);
+        id = await services.offers.watchSelected(r, s.picked);
         lastCreated = (watchId: id, at: now);
         unawaited(refreshTimer());
       }
@@ -403,14 +414,14 @@ final class PriceModel extends ChangeNotifier {
   /// reading stop.
   void closeOffers() {
     if (offerSearch == null) return;
-    offerSearch?.budget.cancel();
+    offerSearch?.end();
     offerSearch = null;
     notifyListeners();
   }
 
   @override
   void dispose() {
-    offerSearch?.budget.cancel();
+    offerSearch?.end();
     offerSearch = null;
     super.dispose();
   }
@@ -908,13 +919,20 @@ final class OffersState {
   final int? watchId;
   final int gen;
 
-  /// Ends the search and its price reading (90 s, or Close/Esc/Back).
+  /// Ends the web search (90 s, or Close/Esc/Back/hide).
   final FetchBudget budget;
+
+  /// Ends the price reading: its own 90 s from when the links came, Stop reading, or [end].
+  late FetchBudget read = budget;
+
+  /// Close/Esc/Back/hide/dispose: the search and the reading end (and their timers).
+  void end() {
+    budget.cancel();
+    if (!identical(read, budget)) read.cancel();
+  }
   OfferSearchResult? result;
   bool searching = true, saving = false;
 
-  /// A chip changed after prices were read: they are read again when the watch is made.
-  bool stale = false;
 
   /// The 90 s ran out (its budget was then ended): cards still reading say "not read in time".
   bool timedOut = false;

@@ -203,7 +203,6 @@ final class OfferSearch {
       r = await quick.draftFor(prompt, country: country);
     }
     r.searchCondition = r.draft.condition;
-    r.searched = r.draft;
     final input = r.input;
     if (w == null && country == null && input.params.countryChoices.isNotEmpty) {
       return OfferSearchResult(quick: r, status: 'ask', query: '');
@@ -286,20 +285,17 @@ final class OfferSearch {
     );
   }
 
-  /// A new watch from the pages the user picked; the previews read with the same area and
-  /// parameters are its first check (no second fetch). The watch's id.
-  Future<int> watchSelected(OfferSearchResult s, List<String> urls, {Map<String, Offer> previews = const {}}) async {
+  /// A new watch from the pages the user picked; its first check reads them (the prices on the
+  /// cards were only shown: Uwe, 2026-11-16, no reuse). The watch's id.
+  Future<int> watchSelected(OfferSearchResult s, List<String> urls) async {
     if (s.watchId != null) throw StateError('use addSelected');
     final picked = [for (final u in {...urls}) u];
     if (picked.isEmpty) throw StoreError('invalid', 'pick at least one page');
     if (picked.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
     final r = s.quick;
-    // a pasted page or a bare EAN names no product: the name a read page shows, else a
-    // placeholder the first check replaces
-    final named = [for (final u in picked) if (previews[u]?.title case final t? when t.isNotEmpty) t].firstOrNull;
-    final title = r.input.kind != QuickKind.url && r.input.rest.isNotEmpty
-        ? r.input.rest
-        : named ?? (r.input.gtin.isNotEmpty ? trf('EAN {0}', [r.input.gtin]) : (Uri.tryParse(s.query)?.host ?? s.query));
+    // a pasted page or a bare EAN names no product: a placeholder the first check replaces
+    final placeholder = r.input.kind == QuickKind.url || r.input.rest.isEmpty;
+    final title = !placeholder ? r.input.rest : (r.input.gtin.isNotEmpty ? trf('EAN {0}', [r.input.gtin]) : (Uri.tryParse(s.query)?.host ?? s.query));
     // every picked page goes in: no identity filter, the seller limit at least the pages picked
     r.draft = r.draft.copyWith(sellerLimit: picked.length > r.draft.sellerLimit ? picked.length : null);
     final c = QuickCandidate(
@@ -307,31 +303,23 @@ final class OfferSearch {
       condition: r.draft.condition,
       pages: [
         for (final u in picked)
-          QuickPage(
-            url: u,
-            status: previews[u] != null && reusableOffer(previews[u]!) ? 'confirmed' : 'possible',
-            offer: previews[u] ?? Offer(watchId: 0, url: u, domain: Uri.tryParse(u)?.host ?? ''),
-            source: 'page',
-          ),
+          QuickPage(url: u, status: 'possible', offer: Offer(watchId: 0, url: u, domain: Uri.tryParse(u)?.host ?? ''), source: 'page'),
       ],
     );
-    final id = await quick.createWatch(r, c, include: {for (final p in c.pages) if (!p.confirmed) p.url}, everyPage: true, titlePending: named == null && (r.input.kind == QuickKind.url || r.input.rest.isEmpty));
-    // still a placeholder: the first check's product name becomes the watch's name
+    final id = await quick.createWatch(r, c, include: {for (final p in c.pages) p.url}, everyPage: true, titlePending: placeholder);
+    // a placeholder: the first check's product name becomes the watch's name
     final w = store.watch(id);
-    if (w != null && named == null && (r.input.kind == QuickKind.url || r.input.rest.isEmpty)) {
+    if (w != null && placeholder) {
       final read = [for (final o in store.offers(id)) if (o.title.isNotEmpty) o.title].firstOrNull;
       if (read != null) store.updateWatch(w.copyWith(title: clipTitle(read)));
     }
     return id;
   }
 
-  /// Find more offers: the picked pages join the watch and it is checked (the previews read with
-  /// the watch's own parameters count as their first read).
-  ///
-  /// The prices read count only while the watch is as it was when they were read (its area,
-  /// condition, identity, delivery, payment, unknowns); a cheaper shop added now is no drop with
-  /// "any drop" (the new baseline), a target it meets alerts as usual.
-  Future<CheckReport> addSelected(OfferSearchResult s, List<String> urls, {Map<String, Offer> previews = const {}}) async {
+  /// Find more offers: the picked pages join the watch and it is checked (the pages read again).
+  /// A cheaper shop added now is no drop with "any drop" (the new baseline), a target it meets
+  /// alerts as usual.
+  Future<CheckReport> addSelected(OfferSearchResult s, List<String> urls) async {
     final id = s.watchId;
     if (id == null) throw StateError('use watchSelected');
     final w = store.watch(id);
@@ -339,14 +327,6 @@ final class OfferSearch {
     final seeds = [...w.seedUrls, for (final u in {...urls}) if (!w.seedUrls.contains(u)) u];
     if (seeds.length > maxSellerLimit) throw StoreError('invalid', 'a watch checks at most $maxSellerLimit pages');
     store.updateWatch(w.copyWith(seedUrls: seeds, sellerLimit: seeds.length > w.sellerLimit ? seeds.length : null));
-    final then = s.quick.searched ?? s.quick.draft;
-    final same = then.areaId == w.areaId && then.condition == w.condition && then.gtin == w.gtin && then.model == w.model &&
-        then.variant == w.variant && then.maxDeliveryDays == w.maxDeliveryDays && then.unknownHandling == w.unknownHandling &&
-        ([...then.paymentMethods]..sort()).join(',') == ([...w.paymentMethods]..sort()).join(',');
-    return core.check(
-      id,
-      prefetched: same ? {for (final e in previews.entries) if (urls.contains(e.key) && reusableOffer(e.value)) e.key: e.value} : const {},
-      discovery: true,
-    );
+    return core.check(id, discovery: true);
   }
 }

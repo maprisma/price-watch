@@ -874,21 +874,30 @@ Uwe, 2026-11-16: "apply all also to price watch" — Shop Watch 0.6's concept
   B-stock · used · refurbished from whole words of the title, the page's name and the URL path
   (not when the prompt asks for them); likely the product first. A pasted address is one card.
 - **Prices card by card** (`PriceModel._pumpOffers`): at most 10 product cards, 4 at a time, never
-  two of one shop at once (the fetcher's host queue too; robots.txt then the page 1 s apart), one
-  **90 s budget** (`FetchBudget`; Esc/Back/Close/hide cancel it); `OfferSearch.preview` reads a page
+  two shops of one registrable domain at once (the fetcher's host queue too; robots.txt then the page
+  1 s apart). The web search and the price reading have **separate budgets** (`OffersState.budget`,
+  `OffersState.read`, 90 s each): **Stop reading** ends only the reading (the links stay), Esc/Back/
+  Close/hide/another page end both. A shop outside the watch's vendor list in "only" mode is never
+  read (`not_in_list`, not pickable). `OfferSearch.preview` reads a page
   like a check with the search's area and parameters but **no model/EAN identity** (the user picks
   the product); "delivered" only with known shipping, else "+ shipping unknown".
 - **Nothing is ticked.** Watch selected → `OfferSearch.watchSelected` → `QuickWatch.createWatch(…,
   everyPage: true)`: every picked page (no one-per-shop filter, the seller limit raised), the prompt's
-  parameters and chips (the Quick record, Undo), and **the prices read are the first check**
-  (`check(prefetched:)`, no second fetch; a chip changed after reading: read again).
+  parameters and chips (the Quick record, Undo). **The first check reads the picked pages again**:
+  the cards' prices are only shown (Uwe, 2026-11-16: no reuse of previews, in Price Watch and Shop
+  Watch). A pasted page's or a bare EAN's watch is named after the product the first check reads.
 - **Find more offers** (a watch's header, or Find offers on a watch without pages): the same search
-  with that watch's area and parameters (its identity too); its pages say "In this watch", removed
-  ones "You removed it from this watch"; `addSelected` adds the picks and checks.
+  with that watch's area and parameters (its identity too; its name, model, variant and EAN are the
+  search words, never read as a prompt); its pages say "In this watch", removed ones "You removed it
+  from this watch"; `addSelected` adds the picks (at most 50 pages) and checks with `discovery`: a
+  cheaper shop added now is no "any drop", a target it meets alerts.
 - **Nothing searches by itself**: `runWatches`, `runDue`, `checkAll` only check; no shop tests, no
   refills. Defaults: 90 days, daily, any drop, 50 pages; a new database's standard set takes the
   area of the user's country (time zone, then locale; `userCountry`).
-- **CLI** `search "<prompt>" [--watch <id>] [--json]` prints the links (no prices, nothing made).
+- **CLI** `search "<prompt>" | search --watch <id> [--json]` prints the links (no prices, nothing made).
+- **Upgrades** (`PriceStore._simpleFirst`, once): the starter list goes (or becomes an ordinary list when
+  something uses it), vendor search templates are cleared, a Standard set still at 30 days / 10 pages
+  gets 90 / 50.
   Gone: `find-shops`, `shops-tested`, `vendors search-url --detect`.
 - **Tests**: core `test/offer_search_test.dart` (parser, Brave, hints, the flow, nothing by
   itself), Flutter `test/offers_window_test.dart` (cards, prices, hints, Watch selected without a

@@ -157,10 +157,6 @@ final class QuickResult {
 
   /// The area the watch goes to (id 0: a single-country area to make with the watch).
   Area area;
-
-  /// The draft as the offers search read its pages (null: no such search): the pages' prices are
-  /// the first check only while the watch's area, condition, delivery, payment and unknowns match.
-  Watch? searched;
   bool areaNew;
   final ParamSet? set;
 
@@ -725,7 +721,8 @@ final class QuickWatch {
   /// offers are copied in as the watch's first check (no second fetch). [targetMinor]: the
   /// wish's "Set target ≤ N". Returns the watch's id.
   /// [everyPage]: the pages the user picked from the offers search: all of them go in (no
-  /// identity filter, not one per shop), and nothing is searched afterwards.
+  /// identity filter, not one per shop), the first check reads them, and nothing is searched
+  /// afterwards.
   Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false, bool everyPage = false}) async {
     if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
     // The final destination first: the draft's area (a chip may have changed it), or the new
@@ -766,13 +763,13 @@ final class QuickWatch {
     // one that doesn't fit is left out; the user's Include goes in, but is read by the check
     final included = {for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p.url};
     if (everyPage) {
-      // the pages the user picked, every one (two of one shop, one without a price too): those
-      // not read with a usable result are read by the check
+      // the pages the user picked, every one (two of one shop, one without a price too); the
+      // first check reads them all
       for (final p in c.pages) {
         if (pages.length >= maxSellerLimit) break;
         if (pages.any((x) => x.url == p.url)) continue;
         pages.add(p);
-        if (!(p.confirmed && reusableOffer(p.offer))) included.add(p.url);
+        included.add(p.url);
       }
       if (pages.length > w.sellerLimit) w = w.copyWith(sellerLimit: pages.length);
     } else {
@@ -783,13 +780,9 @@ final class QuickWatch {
       }
     }
     w = w.copyWith(seedUrls: [for (final p in pages) p.url]);
-    // reused only when read for this destination and condition, and confirmed for this identity;
-    // pages the offers search read: also with the same delivery, payment and unknowns (a page's
-    // offer is picked by what counts for them)
-    final sd = r.searched;
-    final reuse = sameDestination &&
-        w.condition == r.searchCondition &&
-        (sd == null || sd.maxDeliveryDays == w.maxDeliveryDays && sd.unknownHandling == w.unknownHandling && ([...sd.paymentMethods]..sort()).join(',') == ([...w.paymentMethods]..sort()).join(','));
+    // reused only when read for this destination and condition, and confirmed for this identity
+    // (Ask AI's pages; the offers search's picks are always read again: everyPage)
+    final reuse = !everyPage && sameDestination && w.condition == r.searchCondition;
     final saved = store.transaction(() {
       final s = store.addWatch(w, now: _clock());
       final set = r.set;

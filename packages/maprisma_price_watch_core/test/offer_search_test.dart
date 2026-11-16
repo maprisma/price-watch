@@ -211,14 +211,14 @@ void main() {
       expect(() => w.offers.preview(s, 'https://www.thomann.example/de/cordoba_c9.htm', budget: budget), throwsA(isA<FetchError>()));
     });
 
-    test('Watch selected: every picked page, no model/EAN filter, the previews are the first check', () async {
+    test('Watch selected: every picked page, no model/EAN filter, the first check reads them again', () async {
       final w = World();
       final s = await w.offers.search('Cordoba C9 Konzertgitarre');
       final a = 'https://www.thomann.example/de/cordoba_c9.htm', b = 'https://www.other.example/p/1';
       final pa = await w.offers.preview(s, a), pb = await w.offers.preview(s, b);
       final before = w.fetched.length;
-      final id = await w.offers.watchSelected(s, [a, b], previews: {a: pa.offer, b: pb.offer});
-      expect(w.fetched.length, before);                                   // no second fetch
+      final id = await w.offers.watchSelected(s, [a, b]);
+      expect(w.fetched.length, greaterThan(before), reason: 'previews are only shown: the first check reads the pages again');
       final watch = w.store.watch(id)!;
       expect(watch.seedUrls.toSet(), {a, b});
       expect((watch.gtin, watch.model), ('', ''));
@@ -240,7 +240,7 @@ void main() {
       expect(gig.removedFrom, [id]);
       final url = 'https://www.thomann.example/de/cordoba_c9.htm';
       final p = await w.offers.preview(s, url);
-      final r = await w.offers.addSelected(s, [url], previews: {url: p.offer});
+      final r = await w.offers.addSelected(s, [url]);
       expect(w.store.watch(id)!.seedUrls, contains(url));
       expect(r.status, isNot('busy'));
     });
@@ -266,7 +266,7 @@ void main() {
       final urls = ['https://www.thomann.example/de/cordoba_c9.htm', 'https://www.thomann.example/de/cordoba_c9_b.htm', 'https://www.noprice.example/p/1'];
       final previews = {for (final u in urls) u: (await w.offers.preview(s, u)).offer};
       expect(previews[urls[2]]!.status, 'no_price');
-      final id = await w.offers.watchSelected(s, urls, previews: previews);
+      final id = await w.offers.watchSelected(s, urls);
       expect(w.store.watch(id)!.seedUrls.toSet(), urls.toSet());
     });
 
@@ -312,32 +312,13 @@ void main() {
       expect((r.status, r.query), ('ok', 'Lego 10305123 in Austria'));
     });
 
-    test('M5: changed parameters after reading: read again — on a new watch and on Find more', () async {
-      final w = World();
-      final s = await w.offers.search('Cordoba C9');
-      const url = 'https://www.thomann.example/de/cordoba_c9.htm';
-      final p = await w.offers.preview(s, url);
-      s.quick.setDraft('payment', ['paypal']);
-      final before = w.fetched.where((u) => u == url).length;
-      final id = await w.offers.watchSelected(s, [url], previews: {url: p.offer});
-      expect(w.fetched.where((u) => u == url).length, before + 1, reason: 'read again with the new payment wish');
-      // Find more: the watch's area changed beside the results
-      final more = await w.offers.search('', watchId: id);
-      const other = 'https://www.other.example/p/1';
-      final po = await w.offers.preview(more, other);
-      w.store.updateWatch(w.store.watch(id)!.copyWith(areaId: 3));
-      final n = w.fetched.where((u) => u == other).length;
-      await w.offers.addSelected(more, [other], previews: {other: po.offer});
-      expect(w.fetched.where((u) => u == other).length, n + 1, reason: 'read again for the new area');
-    });
-
     test('M6: a cheaper shop added with Find more is no drop ("any drop"); M7: at most 50 pages', () async {
       final w = World();
       const a = 'https://www.thomann.example/de/cordoba_c9.htm', b = 'https://www.other.example/p/1';
       final id = w.store.addWatch(Watch(title: 'Cordoba C9', areaId: 1, seedUrls: [a])).id;
       await w.core.check(id);
       final s = await w.offers.search('', watchId: id);
-      final r = await w.offers.addSelected(s, [b], previews: {b: (await w.offers.preview(s, b)).offer});
+      final r = await w.offers.addSelected(s, [b]);
       expect(r.drop, isNull);
       expect(w.store.unreadCounts()[id] ?? 0, 0);
       final many = [for (var i = 0; i < 49; i++) 'https://s$i.example/p'];
@@ -356,7 +337,7 @@ void main() {
       final id = await w.offers.watchSelected(s, [url]);              // not previewed: named by the first check
       expect(w.store.watch(id)!.title, 'Cordoba C9 Cedar');
       final p = await w.offers.preview(s, url);
-      final id2 = await w.offers.watchSelected(s, [url], previews: {url: p.offer});
+      final id2 = await w.offers.watchSelected(s, [url]);
       expect(w.store.watch(id2)!.title, 'Cordoba C9 Cedar');
       expect((await w.offers.search('', watchId: id2)).query, 'Cordoba C9 Cedar');
       final e = await w.offers.search('4006381333931');

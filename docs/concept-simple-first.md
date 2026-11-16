@@ -5,6 +5,9 @@
 > offers_view.dart (app), "Simple first" in architecture.md. Differences: the area for searches is
 > the default parameter set's (Settings › Web search sets it); the Quick record keeps the chips and
 > Undo; Ask AI stays as its own page.
+>
+> **Uwe, 2026-11-16 (both apps): no reuse of previews.** The first check reads the picked pages
+> again; the cards' prices are only shown. "Stop reading" stops the price reading only.
 
 Draft v1: docs/concept-simple.md. Reviews: docs/concept-review-codex.md, docs/concept-review-agy.md.
 This version keeps what all three agree on and lists the few points that need Uwe's decision.

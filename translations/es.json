@@ -693,5 +693,6 @@
   "{0} other results": "{0} resultados más",
   "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to DuckDuckGo and, with your key, to Brave Search; the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.": "Vigilancias y precios: ~/.local/state/maprisma-price-watch/watch.db; ajustes: ~/.config/maprisma-price-watch. Lo que sale de este PC: las peticiones de páginas a las tiendas; tus palabras de búsqueda a DuckDuckGo y, con tu clave, a Brave Search; los dominios de las tiendas a sus registros; con una clave de Safe Browsing, sus direcciones a Google; y con Ask AI, tu petición al asistente de IA elegido en Maprisma Settings. Los resultados de búsqueda no se guardan.",
   "A watch checks at most {0} pages.": "Una vigilancia comprueba como máximo {0} páginas.",
-  "Not in the watch’s vendor list (“only these shops”)": "No está en la lista de tiendas de la vigilancia («solo estas tiendas»)"
+  "Not in the watch’s vendor list (“only these shops”)": "No está en la lista de tiendas de la vigilancia («solo estas tiendas»)",
+  "Stop reading": "Dejar de leer"
 }
