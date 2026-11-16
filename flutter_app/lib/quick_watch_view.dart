@@ -206,13 +206,14 @@ class _QuickCreatedBannerState extends State<QuickCreatedBanner> {
 /// A watch's parameters as chips: the prompt's first (accent-tinted, × back to the set's value),
 /// then the others (a popover to change them), ⚙ the whole dialog.
 class ParamChips extends StatelessWidget {
-  const ParamChips({super.key, required this.model, required this.watch, required this.chips, required this.onRemove, required this.onSet, required this.onSettings, this.areaName});
+  const ParamChips({super.key, required this.model, required this.watch, required this.chips, required this.onRemove, required this.onSet, this.onSettings, this.areaName});
   final PriceModel model;
   final Watch watch;
   final List<QuickChip> chips;
   final ValueChanged<String> onRemove;
   final void Function(String field, Object? value) onSet;
-  final VoidCallback onSettings;
+  /// ⚙ the whole dialog (null: no ⚙, e.g. on the search's results before a watch exists).
+  final VoidCallback? onSettings;
 
   /// The name of an area not stored yet (a prompt's new country).
   final String? areaName;
@@ -299,6 +300,7 @@ class ParamChips extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final c in chips) chip(c),
+        if (onSettings != null)
         SizedBox(
           height: 26,
           width: 26,

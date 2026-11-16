@@ -211,7 +211,6 @@ final class PriceModel extends ChangeNotifier {
       s.result = r;
       if (r.status == 'url') s.picked.add(r.cards.first.url);
       s.pending.addAll([for (final c in r.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
-      s.fx = s.pending.isEmpty ? null : await services.core.rates();
     } on Object catch (e) {
       if (!identical(offerSearch, s)) return;
       s.error = e is StoreError ? e.message : '$e';
@@ -219,9 +218,13 @@ final class PriceModel extends ChangeNotifier {
       if (identical(offerSearch, s)) {
         s.searching = false;
         notifyListeners();
-        _pumpOffers(s);
       }
     }
+    // the links show first; the exchange rates (stored, at most once a day from the ECB) come
+    // before the prices, and Esc/Close don't wait for them
+    if (!identical(offerSearch, s) || s.pending.isEmpty) return _pumpOffers(s);
+    s.fx = await Future.any([services.core.rates(), s.budget.over.then((_) => null)]);
+    _pumpOffers(s);
   }
 
   void _pumpOffers(OffersState s) {
@@ -237,16 +240,25 @@ final class PriceModel extends ChangeNotifier {
         s.failed[u] = s.budget.cancelled ? 'cancelled' : 'timeout';
       }
       s.pending.clear();
+      // over by its clock before its timer fired: the timer ends too
+      s.budget.cancel();
       notifyListeners();
       return;
     }
     while (s.reading.length < offersWorkers) {
-      // one request per shop at a time: the next card of a shop waits for the one being read
-      final url = s.pending.where((u) => !s.hosts.contains(Uri.parse(u).host)).firstOrNull;
+      // one request per shop at a time (www.shop.de and shop.de are one shop): the next card of a
+      // shop waits for the one being read
+      String shop(String u) {
+        final h = Uri.parse(u).host.toLowerCase();
+        final d = registrableDomain(h);
+        return d.isEmpty ? h : d;
+      }
+
+      final url = s.pending.where((u) => !s.hosts.contains(shop(u))).firstOrNull;
       if (url == null) break;
       s.pending.remove(url);
       s.reading.add(url);
-      final host = Uri.parse(url).host;
+      final host = shop(url);
       s.hosts.add(host);
       unawaited(() async {
         try {
@@ -289,11 +301,50 @@ final class PriceModel extends ChangeNotifier {
   /// A parameter chip's popover on the results: the draft changes (prices read before are read
   /// again when the watch is made).
   void setOfferChip(String field, Object? value) {
-    final r = offerSearch?.result?.quick;
-    if (r == null) return;
+    final s = offerSearch;
+    final r = s?.result?.quick;
+    if (s == null || r == null) return;
+    if (field == 'area' && value is int && value != r.draft.areaId) {
+      unawaited(_changeOfferArea(s, value));
+      return;
+    }
     r.setDraft(field, value);
-    offerSearch!.stale = true;
+    s.stale = true;
     notifyListeners();
+  }
+
+  /// Another area on the results: the prices are read again for it; a target in the old
+  /// currency is converted (no rate: no target, said so).
+  Future<void> _changeOfferArea(OffersState s, int areaId) async {
+    final r = s.result!.quick;
+    final old = r.area;
+    final next = store.area(areaId);
+    if (next == null) return;
+    var draft = r.draft.copyWith(areaId: areaId);
+    if (draft.dropRule.kind == 'below' && old.currency != next.currency) {
+      final fx = await services.core.rates();
+      final v = fx?.convert(draft.dropRule.value!, old.currency, next.currency);
+      draft = draft.copyWith(dropRule: v == null ? const DropRule.any() : DropRule.below(v));
+      if (v == null) r.message = 'no_rate_target';
+    }
+    if (!identical(offerSearch, s)) return;
+    r
+      ..draft = draft
+      ..area = next
+      ..areaNew = false
+      ..searched = draft;
+    if (!r.made.contains('area')) r.made.add('area');
+    // read again: what was read was for the old destination
+    s.budget.cancel();
+    final again = OffersState(prompt: s.prompt, watchId: s.watchId, gen: ++_offersGen, budget: FetchBudget(now.add(const Duration(seconds: offersSeconds)), clock: () => now))
+      ..result = s.result
+      ..searching = false
+      ..picked.addAll(s.picked);
+    again.pending.addAll([for (final c in s.result!.cards) if (c.kind == 'product') c.url].take(offersPreviewLimit));
+    offerSearch = again;
+    notifyListeners();
+    again.fx = await Future.any([services.core.rates(), again.budget.over.then((_) => null)]);
+    _pumpOffers(again);
   }
 
   /// Watch selected / Add selected pages: the watch is made (or the pages join it); the prices
@@ -312,7 +363,10 @@ final class PriceModel extends ChangeNotifier {
       if (r.watchId != null) {
         final report = await services.offers.addSelected(r, s.picked, previews: previews);
         id = r.watchId!;
-        if (report.drop != null) store.markNotified([report.drop!.id]);
+        if (report.status == 'busy') {
+          // another check holds the lock: the pages are in, the next check reads them
+          notice = 'busy';
+        }
       } else {
         id = await services.offers.watchSelected(r, s.picked, previews: previews);
         lastCreated = (watchId: id, at: now);
@@ -330,11 +384,20 @@ final class PriceModel extends ChangeNotifier {
     }
   }
 
-  /// Closes the results (Esc, Back): the search and its price reading stop.
+  /// Closes the results (Esc, Back, the window closed or hidden): the search and its price
+  /// reading stop.
   void closeOffers() {
+    if (offerSearch == null) return;
     offerSearch?.budget.cancel();
     offerSearch = null;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    offerSearch?.budget.cancel();
+    offerSearch = null;
+    super.dispose();
   }
 
   bool get offersRunning => offerSearch != null && (offerSearch!.searching || offerSearch!.reading.isNotEmpty || offerSearch!.pending.isNotEmpty);
@@ -458,7 +521,7 @@ final class PriceModel extends ChangeNotifier {
       checking.isNotEmpty ||
       checkingAll ||
       services.search?.job != null ||
-      offersRunning;
+      (offerSearch?.saving ?? false);
 
   Watch? get selectedWatch =>
       watches.where((w) => w.id == selected).firstOrNull;

@@ -157,7 +157,13 @@ class _WatchDialogState extends State<WatchDialog> {
       setState(() => error = tr('An EAN/GTIN has 8 to 14 digits.'));
       return;
     }
-    final w = draft.copyWith(title: title.text.trim(), seedUrls: _urls, gtin: g, model: modelName.text.trim(), variant: variant.text.trim());
+    final pages = [for (final u in _urls) if (!_urls.take(_urls.indexOf(u)).contains(u)) u];
+    if (pages.length > maxSellerLimit) {
+      setState(() => error = trf('A watch checks at most {0} pages.', [maxSellerLimit]));
+      return;
+    }
+    // every page in the field is checked: the limit follows the pages
+    final w = draft.copyWith(title: title.text.trim(), seedUrls: pages, gtin: g, model: modelName.text.trim(), variant: variant.text.trim(), sellerLimit: pages.length > draft.sellerLimit ? pages.length : null);
     try {
       Navigator.pop(context, model.saveWatch(w));
     } on StoreError catch (e) {

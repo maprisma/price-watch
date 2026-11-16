@@ -44,8 +44,6 @@ class PriceHomeState extends State<PriceHome> {
   /// The shop open on the Shops page (null: all shops).
   int? shopId;
 
-  /// The area shown on Shop tests (null: the first).
-
   /// Ask AI: the session shown (null: the prompt), and the request being typed. Both stay while
   /// other pages are open.
   int? askSession;
@@ -124,6 +122,8 @@ class PriceHomeState extends State<PriceHome> {
   });
 
   void open(Section s, {int? list, int? shop, int? area}) => setState(() {
+    // another page: the search under the field stops (its results are not kept)
+    if (s != Section.watches) model.closeOffers();
     section = s;
     listId = list;
     shopId = shop;

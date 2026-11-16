@@ -81,7 +81,6 @@ class OffersResults extends StatelessWidget {
             ],
             onRemove: model.revertOfferChip,
             onSet: (field, value) => model.setOfferChip(field, value),
-            onSettings: () {},
           ),
           const SizedBox(height: AppSpace.sm),
         ],

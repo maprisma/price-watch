@@ -137,6 +137,9 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _windowPlace.lifecycle(AppLifecycleStateName.values.byName(state.name));
+    // hidden (the close button while a check runs, the bar's --toggle) or gone: a search under
+    // the field stops; nothing is fetched for a window nobody sees
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.detached) model.closeOffers();
     if (state == AppLifecycleState.resumed && _lookCooling?.isActive != true) _reloadLook();
   }
 

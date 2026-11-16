@@ -3,11 +3,16 @@
 // selected (the prices read are the first check); Find more offers on a watch; DuckDuckGo
 // refusing → the browser search; Ctrl+K, / and Esc; the field alone when there are no watches;
 // Settings › Web search (Brave key, the area). Screenshots with MAPRISMA_SHOTS.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart' hide TestWindow;
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_price_watch_core/testing.dart';
+
+import 'package:maprisma_price_watch/services.dart';
+import 'package:maprisma_price_watch/watch_dialog.dart';
 
 import 'helpers.dart';
 import 'page_shots.dart';
@@ -201,5 +206,115 @@ void main() {
     expect(w.services.settings.read().values.whereType<String>().any((v) => v.contains('BSA0')), isFalse);
     model.setDefaultArea(3);
     expect(model.defaultSet.areaId, 3);
+  });
+
+  group('Antigravity round 1', () {
+    testWidgets('H3: hiding the window, leaving the page or disposing the model stops the search', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      final gate = Completer<void>();
+      w.gated.gate = gate;
+      await tester.enterText(find.byKey(const ValueKey('quick-field')), 'Cordoba C9 Crossover');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      for (var i = 0; i < 20 && (model.offerSearch?.reading.isEmpty ?? true); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+      }
+      final s = model.offerSearch!;
+      expect(s.reading, isNotEmpty);
+      expect(model.busy, isFalse, reason: 'a search is no work the close button must keep running');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      expect(model.offerSearch, isNull);
+      expect(s.budget.cancelled, isTrue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      w.gated.gate = null;
+      gate.complete();
+      await done(tester, w);
+      // another page: the search stops too
+      await search(tester, w, 'Cordoba C9 Crossover');
+      expect(model.offerSearch, isNotNull);
+      await tester.tap(find.byKey(const ValueKey('nav-settings')));
+      await settle(tester);
+      expect(model.offerSearch, isNull);
+      // a model disposed with a search running leaves no timer behind
+      final other = PriceModel(w.services);
+      unawaited(other.searchOffers('Cordoba C9 Crossover'));
+      other.dispose();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    });
+
+    testWidgets('M8: two pages of one shop (www. and without) are never read at once', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      w.state(tester).model.setDefaultArea(1);
+      w.pages.addAll({
+        ddgAddress('Cordoba C9 Crossover', defaultAreas.first): Canned(200, body: ddgResults([
+          ('Cordoba C9 – A', 'https://www.qa.example/p/1', ''),
+          ('Cordoba C9 – A too', 'https://qa.example/p/2', ''),
+        ])),
+        'https://www.qa.example/p/1': Canned(200, body: productPage('Cordoba C9 Crossover', price: '899.00')),
+        'https://qa.example/p/2': Canned(200, body: productPage('Cordoba C9 Crossover', price: '889.00')),
+      });
+      final model = w.state(tester).model;
+      final gate = Completer<void>();
+      w.gated.gate = gate;
+      await tester.enterText(find.byKey(const ValueKey('quick-field')), 'Cordoba C9 Crossover');
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      for (var i = 0; i < 40 && (model.offerSearch?.reading.isEmpty ?? true); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+      }
+      expect(model.offerSearch!.reading.length, 1);
+      expect(model.offerSearch!.pending.length, 1);
+      w.gated.gate = null;
+      gate.complete();
+      await done(tester, w);
+      expect(model.offerSearch!.previews.length, 2);
+    });
+
+    testWidgets('M5: another area on the results: prices read again, the target converted', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      await webShops(tester, w);
+      final model = w.state(tester).model;
+      w.pages[ddgAddress('Cordoba C9 Crossover', model.areas.firstWhere((a) => a.currency == 'USD'))] = w.pages[ddgAddress('Cordoba C9 Crossover', defaultAreas.first)]!;
+      await search(tester, w, 'Cordoba C9 Crossover benachrichtige mich unter 700 €');
+      final r = model.offerSearch!.result!.quick;
+      expect(r.draft.dropRule.kind, 'below');
+      final before = w.transport.urls.where((u) => u == a).length;
+      final usd = model.areas.firstWhere((x) => x.currency == 'USD');
+      model.setOfferChip('area', usd.id);
+      await done(tester, w);
+      final now = model.offerSearch!.result!.quick;
+      expect(now.area.currency, 'USD');
+      expect(now.draft.dropRule.value, isNot(70000), reason: 'converted to USD');
+      expect(w.transport.urls.where((u) => u == a).length, before + 1, reason: 'read again for America');
+    });
+
+    testWidgets('M7/M9: the dialog raises the page limit; About names the search services; no dead controls', (tester) async {
+      final w = await openWindow(tester, webSearch: false);
+      final model = w.state(tester).model;
+      final id = w.store.addWatch(Watch(title: 'Many', areaId: 1, sellerLimit: 2)).id;
+      model.reload();
+      final ctx = tester.element(find.byKey(const ValueKey('watches-page')));
+      unawaited(showWatchDialog(ctx, model, watch: w.store.watch(id)));
+      await settle(tester);
+      await tester.enterText(find.byKey(const ValueKey('watch-urls')), [for (var i = 0; i < 5; i++) 'https://s$i.example/p'].join('\n'));
+      await tapOn(tester, find.byKey(const ValueKey('watch-save')));
+      expect(w.store.watch(id)!.sellerLimit, 5);
+      // About › Your data
+      await tester.tap(find.byKey(const ValueKey('nav-settings')));
+      await settle(tester);
+      expect(find.textContaining('DuckDuckGo', findRichText: true), findsWidgets);
+      expect(find.textContaining('Brave Search'), findsWidgets);
+      // the results' chips have no ⚙ (no watch yet); the vendor editor no unused country field
+      await tester.tap(find.byKey(const ValueKey('nav-watches')));
+      await settle(tester);
+      await webShops(tester, w);
+      await search(tester, w, 'Cordoba C9 Crossover mit PayPal');
+      expect(find.descendant(of: find.byKey(const ValueKey('offers-chips')), matching: find.byKey(const ValueKey('chip-settings'))), findsNothing);
+    });
   });
 }

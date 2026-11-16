@@ -180,7 +180,7 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
                 }
               },
             ),
-            SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. Nothing leaves this PC but the page requests, the shops’ domains to their registries and, with a Safe Browsing key, their addresses to Google.')),
+            SettingsItem(title: tr('Your data'), description: tr('Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to DuckDuckGo and, with your key, to Brave Search; the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.')),
           ],
         ),
       ],

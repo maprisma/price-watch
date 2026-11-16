@@ -48,7 +48,7 @@ class VendorListsPage extends StatelessWidget {
                 key: ValueKey('overview-list-${l.id}'),
                 leading: Icon(Icons.list_alt_outlined, size: 20, color: scheme.onSurfaceVariant),
                 title: l.name,
-                description: [if (l.starter) tr('Price Watch’s starter shops'), l.mode == 'only' ? tr('Only these shops') : tr('Prefer these shops'), trf('{0} shops', [l.vendors.length]), if (l.vendors.isNotEmpty) l.vendors.take(4).map((v) => v.name).join(', ')].join(' · '),
+                description: [l.mode == 'only' ? tr('Only these shops') : tr('Prefer these shops'), trf('{0} shops', [l.vendors.length]), if (l.vendors.isNotEmpty) l.vendors.take(4).map((v) => v.name).join(', ')].join(' · '),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => onOpen(l.id),
               ),
@@ -247,8 +247,6 @@ class _VendorDialogState extends State<_VendorDialog> {
           TextField(key: const ValueKey('vendor-domains'), controller: domains, decoration: InputDecoration(labelText: tr('Domains'), hintText: 'thomann.de, thomann.at')),
           const SizedBox(height: AppSpace.md),
           TextField(key: const ValueKey('vendor-note'), controller: note, decoration: InputDecoration(labelText: tr('Note'))),
-          const SizedBox(height: AppSpace.md),
-          TextField(key: const ValueKey('vendor-countries'), controller: countries, decoration: InputDecoration(labelText: tr('Delivers to (countries)'), hintText: 'DE, AT')),
           const SizedBox(height: AppSpace.sm),
           SwitchListTile(
             key: const ValueKey('vendor-link-only'),
