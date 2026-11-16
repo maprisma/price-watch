@@ -1,8 +1,31 @@
-# Review brief for Antigravity: simple first (branch `simple-first`), round 3
+# Review brief for Antigravity: simple first (branch `simple-first`), round 4
 
 Paste into Antigravity (plan mode), working directory `/mnt/Data/Projects/maprisma-price-watch-simple`:
 
 ---
+
+Round 4: the round 3 findings (5 Medium, 2 Low) are fixed in commits 8009ce2 (core) and 88e1698
+(app); check those first (`git diff 4aef82b..simple-first`), then anything new. Prefer the simplest
+robust fix in findings (one rates fetch per search, busy tied to the running check) over new state.
+
+Round 3 → what was done:
+- M1 Find more searches the watch's EAN plus its words; a placeholder name (a page's address, "EAN …")
+  with no EAN/model searches nothing (`no_words`, said so); words typed with a pasted page name the watch.
+- M2 `OfferSearch.mayPick` (an "only" list): outside pages are never ticked, pickable, watched or added —
+  independent of whether a preview arrived.
+- M3 previews never fetch exchange rates; the search fetches them once (stored ones when that ends).
+- M4 `targetIn`: a below-target moved to another currency (default area, the prompt's country, area chips
+  on results and on created watches) is converted at the stored rates or becomes any drop (said so on
+  the results); the prompt's chip only where it differs from the set; a condition chip re-reads.
+- M5 busy = `checking` holds `PriceModel.firstCheckId` for the whole first check; chips locked while the
+  watch is made; deleting a watch closes its Find more results.
+- L6 a budget that runs out ends a preview as `aborted`/`time` → "not read in time".
+- L7 `dart analyze` exits 0 (core), unused test import gone; dead `title_pending`, the unused `country`
+  parameter; "busy" said after Watch selected without a first check; stale comments/docs/manual lines.
+
+Note: `flutter test` passes (123) and exits 0 here; one flutter_tester SIGSEGV core dump in libc
+`exit()` during engine teardown was seen once (after the tests, not reproducible in later runs) — an
+engine teardown crash, not a test failure.
 
 Round 3: the round 2 findings (5 Medium, 3 Low) are fixed in commits d6a6f39 (core), a2c4c78 (app)
 and 7d80392 (Uwe's decision below); check those first (`git diff 8ddbe57..simple-first`), then
