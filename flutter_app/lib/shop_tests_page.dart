@@ -135,6 +135,6 @@ class ShopTestsPage extends StatelessWidget {
     final reason = s['reason'] as String?;
     final dim = s['searched'] != true;
     final shown = dim ? Opacity(opacity: 0.6, child: row) : row;
-    return reason == null || status == 'works' ? shown : Tooltip(message: reason, child: shown);
+    return reason == null || status == 'unchecked' ? shown : Tooltip(message: reason, child: shown);
   }
 }
