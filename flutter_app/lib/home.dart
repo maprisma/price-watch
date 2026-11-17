@@ -56,7 +56,19 @@ class PriceHomeState extends State<PriceHome> {
   PriceModel get model => widget.model;
 
   /// Esc's side page: anything but the watches, or a prompt's results over them.
-  bool get hasSidePage => section != Section.watches || model.quickResult != null || model.quickRunning;
+  bool get hasSidePage => section != Section.watches || model.offerSearch != null;
+
+  /// A hidden window opens on Watches again, without carrying a prompt or Undo over.
+  void resetForClose() {
+    model.closeOffers();
+    model.lastCreated = null;
+    setState(() {
+      section = Section.watches;
+      listId = null;
+      shopId = null;
+      askSession = null;
+    });
+  }
 
   /// The field "What would you like to watch?" gets the keyboard (Ctrl+K, `/`, the sidebar's
   /// Ask AI, the bar's New watch… = `--focus-prompt`).
@@ -76,12 +88,8 @@ class PriceHomeState extends State<PriceHome> {
   /// Esc / Back: from a shop's evidence to all shops, from a search's list to the prompt, a
   /// prompt's results closed, else to the watches.
   void back() => setState(() {
-    if (section == Section.watches && (model.quickResult != null || model.quickRunning)) {
-      if (model.quickRunning) {
-        model.cancelQuick();
-      } else {
-        model.closeQuick();
-      }
+    if (section == Section.watches && model.offerSearch != null) {
+      model.closeOffers();
       return;
     }
     if (section == Section.shops && shopId != null) {
@@ -105,6 +113,8 @@ class PriceHomeState extends State<PriceHome> {
   }
 
   void openSession(int? id) => setState(() {
+    // the Ask AI page: a search under the field stops (as for any other page)
+    model.closeOffers();
     section = Section.ask;
     if (id == null) {
       _closeSession();
@@ -113,7 +123,9 @@ class PriceHomeState extends State<PriceHome> {
     }
   });
 
-  void open(Section s, {int? list, int? shop}) => setState(() {
+  void open(Section s, {int? list, int? shop, int? area}) => setState(() {
+    // another page: the search under the field stops (its results are not kept)
+    if (s != Section.watches) model.closeOffers();
     section = s;
     listId = list;
     shopId = shop;
@@ -354,7 +366,7 @@ class PriceSidebar extends StatelessWidget {
   final int? listId;
   final String appearance;
   final VoidCallback onCollapse, onNewWatch, onNewList;
-  final void Function(Section s, {int? list, int? shop}) onOpen;
+  final void Function(Section s, {int? list, int? shop, int? area}) onOpen;
   final ValueChanged<String> onAppearance;
 
   static const width = 240.0, railWidth = 56.0, itemHeight = 32.0, gap = 4.0;
@@ -429,7 +441,7 @@ class PriceSidebar extends StatelessWidget {
                     name(Section.ask),
                     section == Section.ask,
                     onAsk,
-                    busy: model.services.search?.job != null || model.quickRunning ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+                    busy: model.services.search?.job != null ? const SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
                   ),
                   entry(
                     'nav-watches',

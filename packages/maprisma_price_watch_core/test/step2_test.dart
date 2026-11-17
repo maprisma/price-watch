@@ -117,7 +117,8 @@ void main() {
       final paths = PricePaths.fromEnvironment(env);
       paths.ensure();
       final s = PriceStore.open(paths.database);
-      final w = s.addWatch(Watch(title: 'tz', areaId: 1, seedUrls: [shopUrl], intervalMinutes: 360, createdAt: DateTime.utc(2026, 11, 1)));
+      // The period must still run in 2099: an ended watch has no next check.
+      final w = s.addWatch(Watch(title: 'tz', areaId: 1, seedUrls: [shopUrl], intervalMinutes: 360, createdAt: DateTime.utc(2026, 11, 1), periodTo: DateTime(2099, 12, 31)));
       s.setLastCheck(w.id, DateTime.utc(2099, 1, 1, 12), 'ok');
       s.close();
       final next = <String>[];
@@ -286,7 +287,7 @@ void main() {
     });
 
     test('Check all now and Check now are batches too, with errors and blocked pages counted', () async {
-      final w = store.addWatch(Watch(title: 'Two', areaId: 1, seedUrls: [shopUrl, 'https://blocked.example/p', 'https://gone.example/p']));
+      final w = store.addWatch(Watch(title: 'Two', areaId: 1, seedUrls: [shopUrl, 'https://blocked.example/p', 'https://gone.example/p']), now: now);
       t.answers['https://blocked.example/robots.txt'] = Canned(200, body: 'User-agent: *\nDisallow: /\n');
       t.answers['https://gone.example/p'] = Canned(500);
       final seen = <int>[];

@@ -14,7 +14,6 @@ import 'fx.dart';
 import 'models.dart';
 import 'runner_lock.dart';
 import 'schedule.dart';
-import 'shop_finder.dart';
 import 'store.dart';
 import 'trust.dart';
 
@@ -22,20 +21,68 @@ import 'trust.dart';
 /// Exact domains; a host is one of them when it is the domain or a subdomain of it
 /// ([hostUnder]), never by a prefix ("amazon.attacker.example" is not Amazon).
 const builtinLinkOnly = <String>{
-  'amazon.de', 'amazon.com', 'amazon.co.uk', 'amazon.fr', 'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.pl',
-  'amazon.se', 'amazon.com.be', 'amazon.ca', 'amazon.co.jp', 'amazon.com.au', 'amazon.at', 'amazon.ie',
-  'amazon.com.tr', 'amazon.in', 'amazon.com.mx', 'amazon.com.br', 'amazon.sg', 'amazon.ae', 'amazon.sa', 'amazon.eg',
-  'amzn.to', 'amzn.eu', 'amzn.com', 'a.co',
+  'amazon.de',
+  'amazon.com',
+  'amazon.co.uk',
+  'amazon.fr',
+  'amazon.it',
+  'amazon.es',
+  'amazon.nl',
+  'amazon.pl',
+  'amazon.se',
+  'amazon.com.be',
+  'amazon.ca',
+  'amazon.co.jp',
+  'amazon.com.au',
+  'amazon.at',
+  'amazon.ie',
+  'amazon.com.tr',
+  'amazon.in',
+  'amazon.com.mx',
+  'amazon.com.br',
+  'amazon.sg',
+  'amazon.ae',
+  'amazon.sa',
+  'amazon.eg',
+  'amzn.to',
+  'amzn.eu',
+  'amzn.com',
+  'a.co',
 };
 
 /// Price comparison sites (their terms; not a shop's own page): link-only too, also when a
 /// shop's page sends on to one.
 const comparisonSites = <String>{
-  'idealo.de', 'idealo.at', 'idealo.fr', 'idealo.it', 'idealo.es', 'idealo.co.uk', 'geizhals.de', 'geizhals.at',
-  'geizhals.eu', 'skinflint.co.uk', 'cenowarka.pl', 'billiger.de', 'guenstiger.de', 'preisvergleich.de',
-  'pricerunner.com', 'pricerunner.se', 'pricerunner.dk', 'kelkoo.de', 'kelkoo.fr', 'kelkoo.co.uk', 'kelkoo.it',
-  'kelkoo.es', 'kelkoo.nl', 'ceneo.pl', 'tweakers.net', 'kieskeurig.nl', 'beslist.nl', 'ledenicheur.fr',
-  'shopping.google.com', 'shopping.google.de',
+  'idealo.de',
+  'idealo.at',
+  'idealo.fr',
+  'idealo.it',
+  'idealo.es',
+  'idealo.co.uk',
+  'geizhals.de',
+  'geizhals.at',
+  'geizhals.eu',
+  'skinflint.co.uk',
+  'cenowarka.pl',
+  'billiger.de',
+  'guenstiger.de',
+  'preisvergleich.de',
+  'pricerunner.com',
+  'pricerunner.se',
+  'pricerunner.dk',
+  'kelkoo.de',
+  'kelkoo.fr',
+  'kelkoo.co.uk',
+  'kelkoo.it',
+  'kelkoo.es',
+  'kelkoo.nl',
+  'ceneo.pl',
+  'tweakers.net',
+  'kieskeurig.nl',
+  'beslist.nl',
+  'ledenicheur.fr',
+  'shopping.google.com',
+  'shopping.google.de',
 };
 
 /// Whether [host] is [domain] or a subdomain of it (boundary-checked).
@@ -44,11 +91,13 @@ bool hostUnder(String host, String domain) {
   return h == domain || h.endsWith('.$domain');
 }
 
-bool hostInAny(String host, Iterable<String> domains) => domains.any((d) => hostUnder(host, d));
+bool hostInAny(String host, Iterable<String> domains) =>
+    domains.any((d) => hostUnder(host, d));
 
 bool linkOnlyHost(String host, VendorList? list, List<VendorList> all) {
   final h = host.toLowerCase();
-  if (hostInAny(h, builtinLinkOnly) || hostInAny(h, comparisonSites)) return true;
+  if (hostInAny(h, builtinLinkOnly) || hostInAny(h, comparisonSites))
+    return true;
   for (final l in [?list, ...all]) {
     final v = l.vendorFor(h);
     if (v != null && v.linkOnly) return true;
@@ -77,23 +126,43 @@ final class StoreFetchCache implements FetchCache {
   }
 
   @override
-  void putPage(String url, CachedPage page) =>
-      store.putCachedPage(url, etag: page.etag, lastModified: page.lastModified, contentType: page.contentType, finalUrl: page.finalUrl, body: page.body, at: page.fetchedAt);
+  void putPage(String url, CachedPage page) => store.putCachedPage(
+    url,
+    etag: page.etag,
+    lastModified: page.lastModified,
+    contentType: page.contentType,
+    finalUrl: page.finalUrl,
+    body: page.body,
+    at: page.fetchedAt,
+  );
 
   @override
   CachedRobots? robots(String host) {
     final r = store.robotsRow(host);
     if (r == null) return null;
-    return CachedRobots(status: r['status'] as int, body: r['body'] as String, fetchedAt: DateTime.tryParse(r['fetched_at'] as String) ?? DateTime(2000));
+    return CachedRobots(
+      status: r['status'] as int,
+      body: r['body'] as String,
+      fetchedAt: DateTime.tryParse(r['fetched_at'] as String) ?? DateTime(2000),
+    );
   }
 
   @override
-  void putRobots(String host, CachedRobots robots) => store.putRobots(host, robots.status, robots.body, robots.fetchedAt);
+  void putRobots(String host, CachedRobots robots) =>
+      store.putRobots(host, robots.status, robots.body, robots.fetchedAt);
 }
 
 /// What a preview found on one page.
 final class Preview {
-  Preview({required this.url, this.finalUrl, this.extraction, this.error, this.errorMessage = '', this.linkOnly = false, this.truncated = false});
+  Preview({
+    required this.url,
+    this.finalUrl,
+    this.extraction,
+    this.error,
+    this.errorMessage = '',
+    this.linkOnly = false,
+    this.truncated = false,
+  });
   final String url;
   final String? finalUrl;
   final Extraction? extraction;
@@ -116,7 +185,18 @@ final class Preview {
 
 /// A check's result.
 final class CheckReport {
-  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0, this.error = ''});
+  CheckReport({
+    required this.watchId,
+    required this.status,
+    this.runId,
+    this.offers = const [],
+    this.samples = 0,
+    this.best,
+    this.drop,
+    this.errors = 0,
+    this.blocked = 0,
+    this.error = '',
+  });
   final int watchId;
 
   /// What went wrong when the check itself failed (not a page).
@@ -143,7 +223,13 @@ final class CheckReport {
     'errors': errors,
     'blocked': blocked,
     'drop': drop?.toJson(),
-    'best': best == null ? null : {'minor': best!.minor, 'currency': best!.currency, 'previous_minor': best!.previousMinor},
+    'best': best == null
+        ? null
+        : {
+            'minor': best!.minor,
+            'currency': best!.currency,
+            'previous_minor': best!.previousMinor,
+          },
     'offers': [for (final o in offers) o.toJson()],
   };
 }
@@ -159,10 +245,12 @@ final class Eligibility {
 /// watch's unknown handling: flag (counted, shown flagged), exclude, accept.
 Eligibility eligibility(Offer o, Watch w) {
   final violations = <String>[], unknowns = <String>[];
-  if (o.status != 'ok' || o.comparedMinor == null) return Eligibility(['no_price'], unknowns, false);
+  if (o.status != 'ok' || o.comparedMinor == null)
+    return Eligibility(['no_price'], unknowns, false);
   // the shop says it doesn't deliver to the area: never counted, whatever the unknown handling
   if (o.ships == false) return Eligibility(['no_delivery'], unknowns, false);
-  if (o.availability == 'out_of_stock' || o.availability == 'discontinued') violations.add('out_of_stock');
+  if (o.availability == 'out_of_stock' || o.availability == 'discontinued')
+    violations.add('out_of_stock');
   if (o.shippingMinor == null) unknowns.add('shipping');
   if (w.maxDeliveryDays != null) {
     final days = o.deliveryMaxDays;
@@ -181,12 +269,20 @@ Eligibility eligibility(Offer o, Watch w) {
     }
   }
   if (o.aggregate) unknowns.add('variant');
-  final counted = violations.isEmpty && !(w.unknownHandling == 'exclude' && unknowns.isNotEmpty);
+  final counted =
+      violations.isEmpty &&
+      !(w.unknownHandling == 'exclude' && unknowns.isNotEmpty);
   return Eligibility(violations, unknowns, counted);
 }
 
 final class PriceWatchCore {
-  PriceWatchCore({required this.store, required this.fetcher, this.lockPath, DateTime Function()? clock, this.trust}) : _clock = clock ?? DateTime.now;
+  PriceWatchCore({
+    required this.store,
+    required this.fetcher,
+    this.lockPath,
+    DateTime Function()? clock,
+    this.trust,
+  }) : _clock = clock ?? DateTime.now;
 
   final PriceStore store;
   final Fetcher fetcher;
@@ -198,21 +294,28 @@ final class PriceWatchCore {
   /// The runner lock's file (null: no lock, tests).
   final String? lockPath;
 
-  /// Find shops (null: a watch without pages is never searched for; tests of other parts). Set
-  /// after construction: it reads pages through this core.
-  ShopFinder? finder;
   final DateTime Function() _clock;
 
-  // --- exchange rates -------------------------------------------------------------------
+  /// The stored ECB rates, nothing fetched (null: none yet).
+  FxRates? storedRates() {
+    final latest = store.latestRates();
+    return latest == null ? null : FxRates(latest.$1, latest.$2);
+  }
 
-  /// Today's ECB rates: fetched at most once per local day; the stored newest day when the ECB
-  /// can't be reached (its date says how old it is).
+  /// Today's ECB rates (stored; fetched at most once a day).
   Future<FxRates?> rates() async {
     final now = _clock();
-    final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final today =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     if (store.meta('fx_fetched_on') != today) {
       try {
-        final r = await fetcher.fetch(ecbDailyUrl, automated: false, maxBytes: 256 * 1024, accept: 'application/xml,text/xml;q=0.9', useCache: false);
+        final r = await fetcher.fetch(
+          ecbDailyUrl,
+          automated: false,
+          maxBytes: 256 * 1024,
+          accept: 'application/xml,text/xml;q=0.9',
+          useCache: false,
+        );
         final parsed = parseEcbDaily(r.text);
         if (parsed != null) {
           store.putRates(parsed.date, parsed.rates);
@@ -236,11 +339,18 @@ final class PriceWatchCore {
     } on FetchError catch (e) {
       return Preview(url: url, error: e.code, errorMessage: e.message);
     }
-    if (linkOnlyHost(uri.host, null, store.vendorLists())) return Preview(url: '$uri', linkOnly: true);
+    if (linkOnlyHost(uri.host, null, store.vendorLists()))
+      return Preview(url: '$uri', linkOnly: true);
     try {
       final r = await fetcher.fetch('$uri', automated: false);
       final x = extractProducts(r.text, base: r.url);
-      return Preview(url: '$uri', finalUrl: '${r.url}', extraction: x, error: x.products.isEmpty ? 'no_product' : null, truncated: r.truncated);
+      return Preview(
+        url: '$uri',
+        finalUrl: '${r.url}',
+        extraction: x,
+        error: x.products.isEmpty ? 'no_product' : null,
+        truncated: r.truncated,
+      );
     } on FetchError catch (e) {
       return Preview(url: '$uri', error: e.code, errorMessage: e.message);
     }
@@ -256,36 +366,111 @@ final class PriceWatchCore {
   ///
   /// [allow] narrows which addresses may be read (also every redirect and a cached final
   /// address; a refused one is `blocked`, `redirect_refused`); [budget] bounds the fetch.
-  Future<({Offer offer, int matched})> readProductPage(String url, {required List<Watch> identities, required Area area, required FxRates? fx, bool automated = true, bool Function(Uri uri)? allow, FetchBudget? budget}) async {
+  Future<({Offer offer, int matched})> readProductPage(
+    String url, {
+    required List<Watch> identities,
+    required Area area,
+    required FxRates? fx,
+    bool automated = true,
+    bool Function(Uri uri)? allow,
+    FetchBudget? budget,
+    bool useCache = true,
+  }) async {
     final at = _clock();
     final all = store.vendorLists();
     Uri uri;
     try {
       uri = checkUrl(url);
     } on FetchError catch (e) {
-      return (offer: Offer(watchId: 0, url: url, domain: '', status: 'error', error: e.code, lastCheckedAt: at), matched: -1);
+      return (
+        offer: Offer(
+          watchId: 0,
+          url: url,
+          domain: '',
+          status: 'error',
+          error: e.code,
+          lastCheckedAt: at,
+        ),
+        matched: -1,
+      );
     }
     final host = uri.host.toLowerCase();
     if (linkOnlyHost(host, null, all)) {
-      return (offer: Offer(watchId: 0, url: url, domain: host, shopName: _shopName(host, null, all), status: 'link_only', linkOnly: true, lastCheckedAt: at), matched: -1);
+      return (
+        offer: Offer(
+          watchId: 0,
+          url: url,
+          domain: host,
+          shopName: _shopName(host, null, all),
+          status: 'link_only',
+          linkOnly: true,
+          lastCheckedAt: at,
+        ),
+        matched: -1,
+      );
     }
     try {
-      if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
-      final page = await fetcher.fetch('$uri', automated: automated, budget: budget, allow: (u) => !linkOnlyHost(u.host.toLowerCase(), null, all) && (allow == null || allow(u)));
+      if (allow != null && !allow(uri))
+        throw FetchError('redirect_refused', uri.host);
+      final page = await fetcher.fetch(
+        '$uri',
+        automated: automated,
+        budget: budget,
+        useCache: useCache,
+        allow: (u) =>
+            !linkOnlyHost(u.host.toLowerCase(), null, all) &&
+            (allow == null || allow(u)),
+      );
       final finalHost = page.url.host.toLowerCase();
       var name = _shopName(finalHost, null, all);
       final x = extractProducts(page.text, base: page.url);
-      if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
+      if (x.siteName.isNotEmpty &&
+          name == finalHost.replaceFirst(RegExp(r'^www\.'), ''))
+        name = x.siteName;
       Offer? first;
       for (var i = 0; i < identities.length; i++) {
-        final o = _offerFrom(identities[i], area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
+        final o = _offerFrom(
+          identities[i],
+          area,
+          x,
+          url: url,
+          finalUrl: '${page.url}',
+          host: finalHost,
+          shopName: name,
+          fx: fx,
+          at: at,
+        );
         first ??= o;
         if (o.status != 'mismatch') return (offer: o, matched: i);
       }
-      return (offer: first ?? Offer(watchId: 0, url: url, domain: finalHost, status: 'no_price', error: 'no_product', lastCheckedAt: at), matched: -1);
+      return (
+        offer:
+            first ??
+            Offer(
+              watchId: 0,
+              url: url,
+              domain: finalHost,
+              status: 'no_price',
+              error: 'no_product',
+              lastCheckedAt: at,
+            ),
+        matched: -1,
+      );
     } on FetchError catch (e) {
-      final blocked = e.code == 'robots_disallowed' || e.code == 'redirect_refused';
-      return (offer: Offer(watchId: 0, url: url, domain: host, shopName: _shopName(host, null, all), status: blocked ? 'blocked' : 'error', error: e.code, lastCheckedAt: at), matched: -1);
+      final blocked =
+          e.code == 'robots_disallowed' || e.code == 'redirect_refused';
+      return (
+        offer: Offer(
+          watchId: 0,
+          url: url,
+          domain: host,
+          shopName: _shopName(host, null, all),
+          status: blocked ? 'blocked' : 'error',
+          error: e.code,
+          lastCheckedAt: at,
+        ),
+        matched: -1,
+      );
     }
   }
 
@@ -294,7 +479,9 @@ final class PriceWatchCore {
   /// The URLs a check of [w] visits, in order: with a vendor list in "only" mode just its
   /// shops'; with "prefer" its shops first (in the list's order); at most the seller limit.
   List<String> plannedUrls(Watch w) {
-    final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+    final list = w.vendorListId == null
+        ? null
+        : store.vendorList(w.vendorListId!);
     final urls = <String>[];
     for (final u in w.seedUrls) {
       if (!urls.contains(u)) urls.add(u);
@@ -307,8 +494,14 @@ final class PriceWatchCore {
 
     var ordered = urls;
     if (list != null) {
-      if (list.mode == 'only') ordered = [for (final u in urls) if (list.vendorFor(Uri.tryParse(u)?.host ?? '') != null) u];
-      final indexed = [for (var i = 0; i < ordered.length; i++) (i, ordered[i])];
+      if (list.mode == 'only')
+        ordered = [
+          for (final u in urls)
+            if (list.vendorFor(Uri.tryParse(u)?.host ?? '') != null) u,
+        ];
+      final indexed = [
+        for (var i = 0; i < ordered.length; i++) (i, ordered[i]),
+      ];
       indexed.sort((a, b) {
         final r = rank(a.$2).compareTo(rank(b.$2));
         return r != 0 ? r : a.$1.compareTo(b.$1);
@@ -323,12 +516,25 @@ final class PriceWatchCore {
   ///
   /// [prefetched]: pages read moments ago (a Quick watch's search, Find shops) by URL; their
   /// offers are taken as this check's instead of fetching the pages again.
-  Future<CheckReport> check(int watchId, {String trigger = 'manual', Map<String, Offer> prefetched = const {}}) async {
+  Future<CheckReport> check(
+    int watchId, {
+    String trigger = 'manual',
+    Map<String, Offer> prefetched = const {},
+    bool discovery = false,
+  }) async {
     final w = store.watch(watchId);
     if (w == null) return CheckReport(watchId: watchId, status: 'not_found');
-    final r = await runWatches(() => [watchId], trigger: trigger, still: (_, _) => true, prefetched: prefetched);
-    if (r.status == 'busy') return CheckReport(watchId: watchId, status: 'busy');
-    return r.reports.firstOrNull ?? CheckReport(watchId: watchId, status: 'not_found');
+    final r = await runWatches(
+      () => [watchId],
+      trigger: trigger,
+      still: (_, _) => true,
+      prefetched: prefetched,
+      discovery: discovery,
+    );
+    if (r.status == 'busy')
+      return CheckReport(watchId: watchId, status: 'busy');
+    return r.reports.firstOrNull ??
+        CheckReport(watchId: watchId, status: 'not_found');
   }
 
   /// Checks the watches [pick] names (asked for once the lock is held, so two runs never check
@@ -337,18 +543,39 @@ final class PriceWatchCore {
   /// checked (pause, period, pages, due), so a change made in the window during a long batch
   /// counts. One watch's failure never stops the others. [onWatch]: a watch's check starts (the
   /// window shows it busy). Another run holding the lock: status busy, nothing written.
-  Future<RunSummary> runWatches(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still, Map<String, Offer> prefetched = const {}}) async {
+  Future<RunSummary> runWatches(
+    List<int> Function() pick, {
+    String trigger = 'manual',
+    void Function(int watchId)? onWatch,
+    required bool Function(Watch w, DateTime now) still,
+    Map<String, Offer> prefetched = const {},
+    bool discovery = false,
+  }) async {
     final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
     if (lockPath != null && lock == null) return RunSummary.busy();
     try {
-      return await _runLocked(pick, trigger: trigger, onWatch: onWatch, still: still, prefetched: prefetched);
+      return await _runLocked(
+        pick,
+        trigger: trigger,
+        onWatch: onWatch,
+        still: still,
+        prefetched: prefetched,
+        discovery: discovery,
+      );
     } finally {
       lock?.release();
     }
   }
 
   /// [runWatches] with the runner lock already held.
-  Future<RunSummary> _runLocked(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still, Map<String, Offer> prefetched = const {}, bool discovery = false}) async {
+  Future<RunSummary> _runLocked(
+    List<int> Function() pick, {
+    String trigger = 'manual',
+    void Function(int watchId)? onWatch,
+    required bool Function(Watch w, DateTime now) still,
+    Map<String, Offer> prefetched = const {},
+    bool discovery = false,
+  }) async {
     {
       final ids = pick();
       if (ids.isEmpty) return RunSummary(status: 'empty');
@@ -356,27 +583,26 @@ final class PriceWatchCore {
       final reports = <CheckReport>[];
       try {
         for (final id in ids) {
-          var w = store.watch(id);
+          final w = store.watch(id);
           if (w == null) continue;
-          // a watch without product pages looks for shops first (at most once a day)
-          final f = finder;
-          if (f != null && f.job == null && f.autoDue(w, _clock())) {
-            onWatch?.call(id);
-            try {
-              await f.findAndAdd(id, trigger: trigger == 'timer' ? 'timer' : 'auto');
-            } on Object {
-              // the check goes on without pages (and says so)
-            }
-            w = store.watch(id);
-            if (w == null) continue;
-          }
+          // nothing is searched here: offers are found only on the user's click (offer_search.dart)
           if (!still(w, _clock())) continue;
           onWatch?.call(id);
           try {
-            reports.add(await _check(w, trigger, batchId, prefetched: prefetched, discovery: discovery));
+            reports.add(
+              await _check(
+                w,
+                trigger,
+                batchId,
+                prefetched: prefetched,
+                discovery: discovery,
+              ),
+            );
           } on Object catch (e) {
             // the run row is closed as failed by _check; the batch goes on
-            reports.add(CheckReport(watchId: id, status: 'failed', error: '$e'));
+            reports.add(
+              CheckReport(watchId: id, status: 'failed', error: '$e'),
+            );
           }
         }
       } finally {
@@ -388,7 +614,9 @@ final class PriceWatchCore {
           final failed = checked.where((r) => r.status == 'failed').length;
           final status = checked.isEmpty || failed == checked.length
               ? 'failed'
-              : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
+              : (failed == 0 && checked.every((r) => r.status == 'ok')
+                    ? 'ok'
+                    : 'partial');
           store.finishBatch(
             batchId,
             status,
@@ -401,78 +629,57 @@ final class PriceWatchCore {
         }
       }
       if (reports.isEmpty) return RunSummary(status: 'empty');
-      return RunSummary(status: store.batch(batchId)!.status, batchId: batchId, reports: reports);
+      return RunSummary(
+        status: store.batch(batchId)!.status,
+        batchId: batchId,
+        reports: reports,
+      );
     }
   }
 
-  /// Find shops now (the window's button, the CLI's `find-shops`): under the runner lock, the
-  /// watch's shops searched and the confirmed pages added; with [thenCheck] and pages added the
-  /// watch is checked at once in the same lock. Another run holding the lock: null (busy).
-  ///
-  /// [reuse]: the check takes the offers Find shops just read on the pages it added instead of
-  /// fetching them again (a Quick watch).
-  ///
-  /// [discovery]: the watch was made moments ago (a Quick watch) and the shops found now are part
-  /// of its start: with "any drop" a cheaper new shop is no drop (this check is the baseline with
-  /// all the shops); a target or percent rule it meets still alerts.
-  Future<({ShopFindResult result, CheckReport? check})?> findShops(int watchId, {String trigger = 'manual', bool thenCheck = true, bool reuse = false, Map<String, Offer> prefetched = const {}, bool discovery = false}) async {
-    final f = finder;
-    if (f == null) throw StateError('no shop finder');
-    if (store.watch(watchId) == null) throw StoreError('not_found', 'watch $watchId');
-    final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
-    if (lockPath != null && lock == null) return null;
-    try {
-      final r = await f.findAndAdd(watchId, trigger: trigger);
-      CheckReport? report;
-      if (thenCheck && r.added > 0 && store.watch(watchId) != null) {
-        final pre = {
-          ...prefetched,
-          if (reuse)
-            for (final p in r.pages)
-              if (p.added && p.offer != null) p.url: p.offer!,
-        };
-        final s = await _runLocked(() => [watchId], trigger: trigger, still: (_, _) => true, prefetched: pre, discovery: discovery);
-        report = s.reports.firstOrNull;
-      }
-      return (result: r, check: report);
-    } finally {
-      lock?.release();
-    }
-  }
-
-  /// The timer's tick: every watch that is due now (schedule.dart), each checked once.
-  /// A watch without pages that is due to look for shops ([ShopFinder.autoDue]) comes along,
-  /// one per tick (Find shops is bounded by its own time cap).
-  Future<RunSummary> runDue({String trigger = 'timer'}) => runWatches(
-    () {
-      final all = store.watches();
-      final now = _clock();
-      final f = finder;
-      final searching = f == null ? null : all.where((w) => f.autoDue(w, now)).firstOrNull;
-      return [for (final w in dueWatches(all, now)) w.id, ?searching?.id];
-    },
-    trigger: trigger,
-    still: isDue,
-  );
+  /// The timer's tick: every watch that is due now (schedule.dart), each checked once. Nothing
+  /// is searched (offers are found only on the user's click).
+  Future<RunSummary> runDue({String trigger = 'timer'}) =>
+      runWatches(() => [for (final w in dueWatches(store.watches(), _clock())) w.id], trigger: trigger, still: isDue);
 
   String _shopName(String host, VendorList? list, List<VendorList> all) =>
-      list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
+      list?.vendorFor(host)?.name ??
+      all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ??
+      host.replaceFirst(RegExp(r'^www\.'), '');
 
   /// Whether a check of a watch with [list] may read [uri] (also every redirect target): never
   /// a link-only shop, and with a list in "only" mode only its shops.
   bool _mayRead(Uri uri, VendorList? list, List<VendorList> all) {
     final host = uri.host.toLowerCase();
     if (linkOnlyHost(host, list, all)) return false;
-    if (list != null && list.mode == 'only' && list.vendorFor(host) == null) return false;
+    if (list != null && list.mode == 'only' && list.vendorFor(host) == null)
+      return false;
     return true;
   }
 
-  Future<CheckReport> _check(Watch w, String trigger, int? batchId, {Map<String, Offer> prefetched = const {}, bool discovery = false}) async {
+  Future<CheckReport> _check(
+    Watch w,
+    String trigger,
+    int? batchId, {
+    Map<String, Offer> prefetched = const {},
+    bool discovery = false,
+  }) async {
     final area = store.area(w.areaId)!;
-    final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+    final list = w.vendorListId == null
+        ? null
+        : store.vendorList(w.vendorListId!);
     final allLists = store.vendorLists();
     // the watch may have gone since it was read: then no run row (its foreign key would fail)
-    final started = store.transaction(() => store.watch(w.id) == null ? null : store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId));
+    final started = store.transaction(
+      () => store.watch(w.id) == null
+          ? null
+          : store.startRun(
+              w.id,
+              trigger: trigger,
+              at: _clock(),
+              batchId: batchId,
+            ),
+    );
     if (started == null) return CheckReport(watchId: w.id, status: 'deleted');
     final runId = started;
     var finished = false;
@@ -481,7 +688,14 @@ final class PriceWatchCore {
     void finish(String status, String note) {
       if (finished) return;
       finished = true;
-      store.finishRun(runId, status, note: note, at: _clock(), errors: failed - blocked, blocked: blocked);
+      store.finishRun(
+        runId,
+        status,
+        note: note,
+        at: _clock(),
+        errors: failed - blocked,
+        blocked: blocked,
+      );
     }
 
     try {
@@ -494,29 +708,66 @@ final class PriceWatchCore {
         final at = _clock();
         Offer offer;
         final pre = prefetched[url];
-        if (pre != null && reusableOffer(pre) && _mayRead(Uri.parse(pre.finalUrl.isEmpty ? pre.url : pre.finalUrl), list, allLists)) {
+        if (pre != null &&
+            reusableOffer(pre) &&
+            _mayRead(
+              Uri.parse(pre.finalUrl.isEmpty ? pre.url : pre.finalUrl),
+              list,
+              allLists,
+            )) {
           // read moments ago (the same identity and area): taken as it is, not fetched again
           offer = offerForWatch(pre, w.id, url);
         } else if (linkOnlyHost(host, list, allLists)) {
-          offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
+          offer = Offer(
+            watchId: w.id,
+            url: url,
+            domain: host,
+            shopName: shopName,
+            status: 'link_only',
+            linkOnly: true,
+            lastCheckedAt: at,
+          );
         } else {
           try {
-            final page = await fetcher.fetch(url, automated: true, allow: (u) => _mayRead(u, list, allLists));
+            final page = await fetcher.fetch(
+              url,
+              automated: true,
+              allow: (u) => _mayRead(u, list, allLists),
+            );
             // the offer belongs to the shop the page came from, after redirects
             final finalHost = page.url.host.toLowerCase();
             var name = _shopName(finalHost, list, allLists);
             final x = extractProducts(page.text, base: page.url);
-            if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
-            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
+            if (x.siteName.isNotEmpty &&
+                name == finalHost.replaceFirst(RegExp(r'^www\.'), ''))
+              name = x.siteName;
+            offer = _offerFrom(
+              w,
+              area,
+              x,
+              url: url,
+              finalUrl: '${page.url}',
+              host: finalHost,
+              shopName: name,
+              fx: fx,
+              at: at,
+            );
           } on FetchError catch (e) {
             failed++;
-            if (e.code == 'robots_disallowed' || e.code == 'redirect_refused') blocked++;
+            if (e.code == 'robots_disallowed' || e.code == 'redirect_refused')
+              blocked++;
             offer = Offer(
               watchId: w.id,
               url: url,
               domain: host,
               shopName: shopName,
-              status: e.code == 'robots_disallowed' || e.code == 'redirect_refused' ? 'blocked' : 'error',
+              status:
+                  e.code == 'robots_disallowed' || e.code == 'redirect_refused'
+                  ? 'blocked'
+                  : (e.code == 'http_status' &&
+                            (e.status == 404 || e.status == 410)
+                        ? 'gone'
+                        : 'error'),
               error: e.code,
               lastCheckedAt: at,
             );
@@ -529,31 +780,52 @@ final class PriceWatchCore {
           // the offer's shop: its registrable domain, or a seller of its own on a marketplace
           final (domain, sellerId) = shopIdentity(offer.domain, offer.sellerId);
           if (domain.isNotEmpty) {
-            final name = sellerId.isNotEmpty ? offer.seller : PriceStore.offerShopName(offer.shopName, offer.domain, '');
-            store.linkOffer(id, store.ensureShop(domain, seller: sellerId, name: name, now: at).id);
+            final name = sellerId.isNotEmpty
+                ? offer.seller
+                : PriceStore.offerShopName(offer.shopName, offer.domain, '');
+            store.linkOffer(
+              id,
+              store
+                  .ensureShop(domain, seller: sellerId, name: name, now: at)
+                  .id,
+            );
           }
+          final why = switch (offer.status) {
+            'gone' => 'gone',
+            'mismatch' => 'other_product',
+            'no_price' when offer.error == 'no_product' => 'failing',
+            'error' => 'failing',
+            'blocked' => 'failing',
+            _ => null,
+          };
+          if (store.recordPageCheck(w.id, url, why))
+            store.removeSeedUrl(w.id, url, why: why!, at: at);
           if (offer.priceMinor != null && offer.currency != null) {
-            store.addSample(PriceSample(
-              offerId: id,
-              watchId: w.id,
-              runId: runId,
-              at: at,
-              priceMinor: offer.priceMinor!,
-              currency: offer.currency!,
-              shippingMinor: offer.shippingMinor,
-              comparedMinor: offer.comparedMinor,
-              comparedCurrency: offer.comparedCurrency,
-              fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
-              fxDate: offer.currency == area.currency ? null : offer.fxDate,
-              availability: offer.availability,
-              eligible: eligibility(offer, w).counted,
-              alertable: alertable(offer, w),
-              evidence: true,
-              deliveryMaxDays: offer.deliveryMaxDays,
-              paymentMethods: offer.paymentMethods,
-              ships: offer.ships,
-              aggregate: offer.aggregate,
-            ));
+            store.addSample(
+              PriceSample(
+                offerId: id,
+                watchId: w.id,
+                runId: runId,
+                at: at,
+                priceMinor: offer.priceMinor!,
+                currency: offer.currency!,
+                shippingMinor: offer.shippingMinor,
+                comparedMinor: offer.comparedMinor,
+                comparedCurrency: offer.comparedCurrency,
+                fxRate: offer.currency == area.currency
+                    ? 1
+                    : fx?.rate(offer.currency!, area.currency),
+                fxDate: offer.currency == area.currency ? null : offer.fxDate,
+                availability: offer.availability,
+                eligible: eligibility(offer, w).counted,
+                alertable: alertable(offer, w),
+                evidence: true,
+                deliveryMaxDays: offer.deliveryMaxDays,
+                paymentMethods: offer.paymentMethods,
+                ships: offer.ships,
+                aggregate: offer.aggregate,
+              ),
+            );
             samples++;
           }
           return true;
@@ -563,16 +835,21 @@ final class PriceWatchCore {
           return CheckReport(watchId: w.id, status: 'deleted', runId: runId);
         }
       }
-      final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+      final status = urls.isEmpty
+          ? 'failed'
+          : (failed == 0
+                ? 'ok'
+                : (failed == urls.length ? 'failed' : 'partial'));
       final drop = store.transaction(() {
         final current = store.watch(w.id);
         if (current == null) return null;
-        store.pruneOffers(w.id, w.seedUrls);
+        store.pruneOffers(w.id, current.seedUrls);
         store.setLastCheck(w.id, _clock(), status);
         finish(status, '$samples samples, $failed failed');
         // a Quick watch's first shops with "any drop": the baseline, decided here so the run,
         // the batch and the alerts agree
-        if (status == 'failed' || discovery && current.dropRule.kind == 'any') return null;
+        if (status == 'failed' || discovery && current.dropRule.kind == 'any')
+          return null;
         return _drop(current, runId, batchId, fx);
       });
       finish(status, '$samples samples, $failed failed');
@@ -616,31 +893,58 @@ final class PriceWatchCore {
     int? old;
     // another area currency (the area changed): this check is the new baseline
     if (before != null && before.comparedCurrency == now.comparedCurrency) {
-      old = before.shopCurrency == now.comparedCurrency ? before.shopTotal : fx?.convert(before.shopTotal, before.shopCurrency, now.comparedCurrency);
+      old = before.shopCurrency == now.comparedCurrency
+          ? before.shopTotal
+          : fx?.convert(
+              before.shopTotal,
+              before.shopCurrency,
+              now.comparedCurrency,
+            );
     }
-    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.compared) != DropOutcome.drop) return null;
-    final offer = store.offers(w.id).where((o) => o.id == now.offerId).firstOrNull;
+    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.compared) !=
+        DropOutcome.drop)
+      return null;
+    final offer = store
+        .offers(w.id)
+        .where((o) => o.id == now.offerId)
+        .firstOrNull;
     final at = _clock();
-    return store.addAlert(AlertEvent(
-      watchId: w.id,
-      runId: runId,
-      batchId: batchId,
-      at: at,
-      oldMinor: old,
-      newMinor: now.compared,
-      currency: now.comparedCurrency,
-      offerId: now.offerId,
-      shop: offer == null ? '' : (offer.shopName.isEmpty ? offer.domain : offer.shopName),
-      url: offer == null ? '' : (offer.finalUrl.isEmpty ? offer.url : offer.finalUrl),
-      rule: w.dropRule.kind,
-      muted: w.snoozed(at) || !w.notify,
-    ));
+    return store.addAlert(
+      AlertEvent(
+        watchId: w.id,
+        runId: runId,
+        batchId: batchId,
+        at: at,
+        oldMinor: old,
+        newMinor: now.compared,
+        currency: now.comparedCurrency,
+        offerId: now.offerId,
+        shop: offer == null
+            ? ''
+            : (offer.shopName.isEmpty ? offer.domain : offer.shopName),
+        url: offer == null
+            ? ''
+            : (offer.finalUrl.isEmpty ? offer.url : offer.finalUrl),
+        rule: w.dropRule.kind,
+        muted: w.snoozed(at) || !w.notify,
+      ),
+    );
   }
 
   /// The watch's product on the page (identity: GTIN, model, variant; else `mismatch`), and of
   /// its offers the cheapest eligible one by delivered price in the area's currency (item +
   /// the cheapest shipping option that reaches the area, each option converted first).
-  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+  Offer _offerFrom(
+    Watch w,
+    Area area,
+    Extraction x, {
+    required String url,
+    required String finalUrl,
+    required String host,
+    required String shopName,
+    required FxRates? fx,
+    required DateTime at,
+  }) {
     Offer bare(String status, String error, {ExtractedProduct? p}) => Offer(
       watchId: w.id,
       url: url,
@@ -659,17 +963,35 @@ final class PriceWatchCore {
     );
     if (x.products.isEmpty) return bare('no_price', 'no_product');
     final product = x.product(gtin: w.gtin, model: w.model, variant: w.variant);
-    if (product == null) return bare('mismatch', 'mismatch', p: x.products.first);
+    if (product == null)
+      return bare('mismatch', 'mismatch', p: x.products.first);
     final candidates = <Offer>[
       for (final o in product.offers)
-        if (o.priceMinor != null && o.currency != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition))
-          _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at),
+        if (o.priceMinor != null &&
+            o.currency != null &&
+            (w.condition == 'any' ||
+                o.condition == null ||
+                o.condition == w.condition))
+          _candidate(
+            w,
+            area,
+            product,
+            o,
+            url: url,
+            finalUrl: finalUrl,
+            host: host,
+            shopName: shopName,
+            fx: fx,
+            at: at,
+          ),
     ];
     if (candidates.isEmpty) return bare('no_price', 'no_price', p: product);
     // an AggregateOffer's lowPrice (maybe another variant) only when there is no real offer
-    if (candidates.any((c) => !c.aggregate)) candidates.removeWhere((c) => c.aggregate);
+    if (candidates.any((c) => !c.aggregate))
+      candidates.removeWhere((c) => c.aggregate);
     // counted ones first, then priced ones, each by delivered price
-    int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
+    int rank(Offer o) =>
+        eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
     candidates.sort((a, b) {
       final r = rank(a).compareTo(rank(b));
       if (r != 0) return r;
@@ -678,7 +1000,18 @@ final class PriceWatchCore {
     return candidates.first;
   }
 
-  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+  Offer _candidate(
+    Watch w,
+    Area area,
+    ExtractedProduct product,
+    ExtractedOffer o, {
+    required String url,
+    required String finalUrl,
+    required String host,
+    required String shopName,
+    required FxRates? fx,
+    required DateTime at,
+  }) {
     // the marketplace's own identity of the seller, only from the structured data's seller
     // (@id/url on the marketplace, in its seller-URL form); never from links in the page's HTML
     // (descriptions, comments and scripts are the seller's), never a display name; none or
@@ -688,16 +1021,24 @@ final class PriceWatchCore {
     final currency = o.currency!;
     // which options reach the area: one saying "does not ship" there rules the area out; when
     // every option names other countries only, it can't deliver here either
-    final reaching = [for (final s in o.shipping) if (!s.doesNotShip && s.reaches(area.countries)) s];
-    final priced = reaching.where((s) => s.rateMinor != null && s.currency != null).toList();
-    final refused = o.shipping.any((s) => s.doesNotShip && s.reaches(area.countries));
+    final reaching = [
+      for (final s in o.shipping)
+        if (!s.doesNotShip && s.reaches(area.countries)) s,
+    ];
+    final priced = reaching
+        .where((s) => s.rateMinor != null && s.currency != null)
+        .toList();
+    final refused = o.shipping.any(
+      (s) => s.doesNotShip && s.reaches(area.countries),
+    );
     bool? ships;
     if (refused) {
       // an explicit "does not ship" for the area wins over any general rate
       ships = false;
     } else if (reaching.isNotEmpty) {
       ships = true;
-    } else if (o.shipping.isNotEmpty && o.shipping.every((s) => s.countries.isNotEmpty || s.doesNotShip)) {
+    } else if (o.shipping.isNotEmpty &&
+        o.shipping.every((s) => s.countries.isNotEmpty || s.doesNotShip)) {
       ships = false;
     }
     // the cheapest reaching option, every rate in the offer's currency first
@@ -705,7 +1046,9 @@ final class PriceWatchCore {
     ShippingOption? chosen;
     for (final s in reaching) {
       if (s.rateMinor == null || s.currency == null) continue;
-      final inOffer = s.currency == currency ? s.rateMinor : fx?.convert(s.rateMinor!, s.currency!, currency);
+      final inOffer = s.currency == currency
+          ? s.rateMinor
+          : fx?.convert(s.rateMinor!, s.currency!, currency);
       if (inOffer == null) continue;
       if (shipping == null || inOffer < shipping) {
         shipping = inOffer;
@@ -715,15 +1058,24 @@ final class PriceWatchCore {
     final delivery = chosen ?? reaching.firstOrNull;
     // a known rate that can't be converted (no exchange rate) is not free shipping: the
     // delivered price is unknown then
-    final unconvertible = ships != false && priced.isNotEmpty && shipping == null;
+    final unconvertible =
+        ships != false && priced.isNotEmpty && shipping == null;
     final total = o.priceMinor! + (shipping ?? 0);
-    final compared = unconvertible ? null : (currency == area.currency ? total : fx?.convert(total, currency, area.currency));
+    final compared = unconvertible
+        ? null
+        : (currency == area.currency
+              ? total
+              : fx?.convert(total, currency, area.currency));
     return Offer(
       watchId: w.id,
       url: url,
       finalUrl: finalUrl,
       domain: host,
-      shopName: o.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? o.seller : shopName,
+      shopName:
+          o.seller.isNotEmpty &&
+              shopName == host.replaceFirst(RegExp(r'^www\.'), '')
+          ? o.seller
+          : shopName,
       title: product.name,
       image: product.image,
       priceMinor: o.priceMinor,
@@ -751,17 +1103,30 @@ final class PriceWatchCore {
   }
 
   /// Check all now: every watch that is neither paused nor over (due or not), one batch.
-  Future<RunSummary> checkAll({String trigger = 'manual', void Function(int watchId)? onWatch}) {
-    bool active(Watch w, DateTime now) => !w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty;
-    // watches without pages come along when they are to look for shops (once a day)
-    bool searching(Watch w, DateTime now) => finder?.autoDue(w, now) ?? false;
-    return runWatches(() => [for (final w in store.watches()) if (active(w, _clock()) || searching(w, _clock())) w.id], trigger: trigger, onWatch: onWatch, still: active);
+  Future<RunSummary> checkAll({
+    String trigger = 'manual',
+    void Function(int watchId)? onWatch,
+  }) {
+    bool active(Watch w, DateTime now) =>
+        !w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty;
+    return runWatches(
+      () => [
+        for (final w in store.watches())
+          if (active(w, _clock())) w.id,
+      ],
+      trigger: trigger,
+      onWatch: onWatch,
+      still: active,
+    );
   }
 }
 
 /// Whether an offer read moments ago can stand for a check of the page: its product was read
 /// (a price, no price, or no exchange rate yet), not a blocked or failed read.
-bool reusableOffer(Offer o) => o.status == 'ok' || o.status == 'no_price' || (o.status == 'error' && o.error == 'no_rate');
+bool reusableOffer(Offer o) =>
+    o.status == 'ok' ||
+    o.status == 'no_price' ||
+    (o.status == 'error' && o.error == 'no_rate');
 
 /// [o] as the offer of watch [watchId] for page [url] (the page as the watch names it).
 Offer offerForWatch(Offer o, int watchId, String url) => Offer(
@@ -815,6 +1180,14 @@ final class RunSummary {
     'drops': [for (final d in drops) d.toJson()],
     'errors': reports.fold<int>(0, (n, r) => n + r.errors),
     'blocked': reports.fold<int>(0, (n, r) => n + r.blocked),
-    'watches': [for (final r in reports) {'watch_id': r.watchId, 'status': r.status, 'samples': r.samples, 'drop': r.drop?.id}],
+    'watches': [
+      for (final r in reports)
+        {
+          'watch_id': r.watchId,
+          'status': r.status,
+          'samples': r.samples,
+          'drop': r.drop?.id,
+        },
+    ],
   };
 }

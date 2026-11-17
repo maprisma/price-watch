@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Maprisma Price Watch — Manual de usuario</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<!--
+  The source of the user manual. Edit this file, then run  python3 docs/manual/build.py --all
+  (screenshots: docs/manual/shots.sh, made by flutter_app/test/manual_shots_test.dart). Rules:
+  - every chapter is <section class="chapter" id="…"> with one <h1>; sections inside are <h2 id="…">;
+    the contents page, the PDF bookmarks and the running headers are made from these;
+  - {{VERSION}}, {{DATE}} and {{LANG}} are filled in by the build ({{LANG}}: the screenshots' folder);
+  - button and menu names in <b>, paths and commands in <code>, keys in <kbd>;
+  - the translations manual.<lang>.html keep the same markup and ids.
+-->
+
+<!-- ============================== Cover ============================== -->
+<section class="cover">
+  <img class="cover-icon" src="images/icon.svg" alt="Icono de Maprisma Price Watch">
+  <p class="cover-kicker">Manual de usuario</p>
+  <h1 class="cover-title">Maprisma<br><span>Price Watch</span></h1>
+  <p class="cover-sub">Vigila los precios de los productos que quieres, en las tiendas que te los envían</p>
+  <div class="cover-meta">
+    <p>Maprisma Price Watch {{VERSION}}</p>
+    <p>{{DATE}}</p>
+  </div>
+</section>
+
+<!-- ============================== About ============================== -->
+<section class="front" id="about">
+  <h2 class="front-title">Sobre este manual</h2>
+  <p>Maprisma Price Watch es una app de escritorio de la familia Maprisma para Linux (COSMIC, KDE Plasma y
+  Hyprland). Vigila el precio de un producto en varias tiendas durante el tiempo que quieras y te avisa
+  cuando baja. Este manual explica todo lo que puede hacer la ventana, desde la primera búsqueda hasta
+  las comprobaciones que se ejecutan solas.</p>
+  <p>Las imágenes muestran datos de demostración: las tiendas que aparecen son inventadas (sus direcciones terminan en
+  <code>.example</code>), igual que sus precios.</p>
+
+  <h3>Convenciones</h3>
+  <table class="conventions">
+    <tbody>
+      <tr><th scope="row"><b>Comprobar ahora</b></th><td>Un botón, una opción o una entrada de la ventana.</td></tr>
+      <tr><th scope="row">Ajustes › <b>Comprobaciones en segundo plano</b></th><td>Un camino por la ventana: abre Ajustes y luego la sección <b>Comprobaciones en segundo plano</b>.</td></tr>
+      <tr><th scope="row"><code>~/.config/maprisma-price-watch</code></th><td>Un archivo, una carpeta o una orden. <code>~</code> es tu carpeta personal.</td></tr>
+      <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>K</kbd></th><td>Un atajo de teclado.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Nota</b> Las notas añaden información de contexto útil.</p></div>
+  <div class="tip"><p><b>Consejo</b> Los consejos muestran un camino más rápido o una buena costumbre.</p></div>
+  <div class="warn"><p><b>Atención</b> Los avisos de atención señalan algo difícil de deshacer.</p></div>
+</section>
+
+<!-- ============================== Contents (filled by the build) ============================== -->
+<section class="front toc" id="contents">
+  <h2 class="front-title">Contenido</h2>
+  <!-- TOC -->
+</section>
+
+<!-- ============================== 1 Introduction ============================== -->
+<section class="chapter" id="introduction">
+  <h1>Introducción</h1>
+  <p class="lead">Price Watch lee las páginas de producto de las tiendas, calcula lo que de verdad te cuesta un producto
+  entregado —precio más envío, en tu moneda— y te avisa cuando ese precio baja. Lo hace durante el tiempo que elijas,
+  al ritmo que elijas, también con la ventana cerrada.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watches.jpg" alt="La ventana: la barra lateral, los seguimientos y las tiendas del seguimiento seleccionado"></div>
+    <p class="caption">La ventana: la barra lateral a la izquierda, tus seguimientos en el centro, las tiendas del seguimiento seleccionado a la derecha.</p>
+  </div>
+
+  <h2 id="what-it-does">Qué hace</h2>
+  <ul>
+    <li><b>Busca, mira, elige.</b> Escribe un producto, pega la página de producto de una tienda o un EAN en el campo
+      <b>¿Qué buscas?</b>. Price Watch busca en la web y muestra a la vez las ofertas de muchas tiendas, cada una
+      con su precio entregado. Marcas las páginas que muestran tu producto y pulsas
+      <b>Vigilar la selección</b> (capítulo 2). Los deseos en palabras son opcionales: «con PayPal», «entrega en 3 días»,
+      «avísame por debajo de 300 €», en ocho idiomas.</li>
+    <li><b>Lee las páginas.</b> El precio, el envío, el plazo de entrega, las formas de pago y la disponibilidad salen de los
+      datos estructurados que las tiendas ponen en sus páginas (schema.org). Nada se adivina a partir del texto.</li>
+    <li><b>Compara con justicia.</b> Cada oferta se convierte a la moneda de tu zona con el tipo de referencia diario del
+      Banco Central Europeo y se compara como precio <i>entregado</i>.</li>
+    <li><b>Muestra lo que se sabe de una tienda.</b> La antigüedad del dominio, su aviso legal (Impressum), sus formas de pago
+      y precios, y las advertencias que adjuntes: pruebas, nunca un veredicto (capítulo 6).</li>
+    <li><b>Pregunta a la IA, si quieres.</b> El asistente de IA que elegiste en Maprisma Settings puede proponer productos para un
+      deseo vago. Price Watch abre cada página por sí mismo; la IA nunca fija un precio (capítulo 7).</li>
+    <li><b>Te avisa.</b> Tras una comprobación en segundo plano, una sola notificación de escritorio nombra los productos
+      que han bajado de precio (capítulo 8).</li>
+    <li><b>Nada por su cuenta.</b> Price Watch solo busca cuando se lo pides y solo añade una página cuando tú la eliges.
+      En segundo plano solo comprueba las páginas que ya tienes.</li>
+  </ul>
+
+  <h2 id="window">La ventana</h2>
+  <p>La ventana tiene tres partes:</p>
+  <dl>
+    <dt>Barra lateral</dt><dd>Las acciones <b>Nuevo seguimiento</b> y <b>Comprobar todo ahora</b>, y después las páginas: <b>Preguntar a la IA</b>,
+      <b>Seguimientos</b>, <b>Ejecuciones</b>, <b>Listas de tiendas</b> (con cada lista debajo y <b>Nueva lista…</b>),
+      <b>Tiendas</b>, <b>Zonas</b> y <b>Parámetros predeterminados</b>.
+      Abajo, el botón del sol o la luna para el aspecto claro u oscuro, y <b>Ajustes</b>.
+      <b>Ocultar la barra lateral</b>, arriba, la convierte en una franja estrecha de iconos.</dd>
+    <dt>Seguimientos</dt><dd>El campo <b>¿Qué buscas?</b>, sus resultados y una tarjeta por seguimiento.</dd>
+    <dt>Tiendas</dt><dd>Las tiendas del seguimiento seleccionado, una tarjeta por tienda. Arrastra la línea entre las columnas para
+      ensancharlas o estrecharlas; <kbd>]</kbd> oculta o muestra la columna de tiendas.</dd>
+  </dl>
+  <p>La ventana recuerda su tamaño. Es una sola ventana: al iniciar la app de nuevo, la que ya está abierta pasa
+  al frente. Cerrarla, o pulsar <kbd>Esc</kbd> en la página Seguimientos, solo la oculta: las comprobaciones en curso
+  continúan.</p>
+
+  <h2 id="does-not">Lo que Price Watch no hace</h2>
+  <ul>
+    <li>No compra nada y no necesita ninguna cuenta. Nunca inicia sesión en una tienda.</li>
+    <li>Solo lee páginas públicas de tiendas por <code>https</code>, una petición por tienda a la vez, y respeta
+      el <code>robots.txt</code> de cada tienda en todo lo que hace por su cuenta, incluidas las páginas de la búsqueda.</li>
+    <li>Tus seguimientos y precios se quedan en este ordenador. El apéndice enumera exactamente lo que sale de él.</li>
+    <li>Nunca llama a una tienda falsa o fraudulenta por su cuenta, y la IA nunca decide sobre una tienda.</li>
+  </ul>
+</section>
+
+<!-- ============================== 2 Quick watch ============================== -->
+<section class="chapter" id="quick-watch">
+  <h1>Vigilar un producto</h1>
+  <p class="lead">El camino más rápido a un seguimiento nuevo es el campo de arriba de la columna Seguimientos:
+  <b>¿Qué buscas?</b> Escribe, pulsa <kbd>Enter</kbd>, marca las páginas que muestran tu producto
+  y pulsa <b>Vigilar la selección</b>.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/first-start.jpg" alt="El primer inicio: todavía sin seguimientos, el campo en el centro"></div>
+    <p class="caption">El primer inicio: sin seguimientos, el campo está en el centro de la ventana.</p>
+  </div>
+
+  <h2 id="what-to-type">Qué puedes escribir</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Un producto</th><td>Una marca y un modelo, como <code>Cordoba C9 Crossover</code> o
+        <code>Sony WH-1000XM5</code>, o simplemente lo que buscas. Price Watch lo busca en la web.</td></tr>
+      <tr><th>Un EAN</th><td>Un número de 8, 12, 13 o 14 cifras con un dígito de control válido; se busca como un
+        producto. Si el dígito de control es incorrecto, se te dice y no se busca nada.</td></tr>
+      <tr><th>La página de producto de una tienda</th><td>Una dirección que empieza por <code>https://</code>: se convierte en una tarjeta,
+        marcada, lista para <b>Vigilar la selección</b>. Las partes de seguimiento (tracking) de la dirección se eliminan.</td></tr>
+    </tbody>
+  </table>
+  <p>El botón del reloj al final del campo muestra tus búsquedas anteriores de Preguntar a la IA y lleva a la página Preguntar a la IA
+  (capítulo 7). Cuando el dictado de Maprisma está instalado y listo, ahí aparece también un botón de micrófono: haz clic, habla
+  y vuelve a hacer clic para insertar lo que has dicho.</p>
+
+  <h2 id="wishes">Tus deseos en la misma línea</h2>
+  <p>Los deseos son opcionales. Escríbelos justo después del producto; lo que Price Watch reconoce se convierte en un parámetro del
+  seguimiento, todo lo demás es lo que se busca.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Plazo de entrega</th><td>«entrega en 3 días»</td></tr>
+      <tr><th>Pago</th><td>«con PayPal», «con tarjeta de crédito», «con factura»</td></tr>
+      <tr><th>Cuánto tiempo</th><td>«durante dos semanas», «durante 3 meses», «hasta el 24.12.» (sin indicarlo: 90 días)</td></tr>
+      <tr><th>Con qué frecuencia</th><td>«a diario», «cada hora», «cada 6 horas», «cada semana» (sin indicarlo: a diario)</td></tr>
+      <tr><th>Adónde va</th><td>«en Austria»: un solo país. Si no tienes ninguna zona con solo ese país,
+        Price Watch crea una (nombre, país y su moneda) y la vuelve a quitar cuando ningún seguimiento la usa.</td></tr>
+      <tr><th>Alerta</th><td>«avísame por debajo de 300 €», «10 % más barato», «al menos 15 % de descuento» (sin indicarlo: cualquier bajada)</td></tr>
+    </tbody>
+  </table>
+  <p>Los números solo cuentan con sus palabras: en «guitarra de 12 cuerdas» no hay ningún parámetro. Todo lo que no
+  digas sale de tu conjunto de parámetros predeterminado (capítulo 9).</p>
+  <div class="note"><p><b>Nota</b> Price Watch lee estas palabras por sí mismo, en este ordenador, sin la IA.
+  Si las palabras nombran dos países, te pide que nombres uno y vuelvas a buscar.</p></div>
+
+  <h2 id="results">Los resultados</h2>
+  <p>Los resultados de la búsqueda web aparecen enseguida como tarjetas bajo el campo: el título de la página, su tienda y una breve
+  descripción. Encima, los chips: los coloreados son lo que has escrito (su × los quita); los demás
+  salen de tus parámetros predeterminados (haz clic en uno para ver otros valores).</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="Los resultados: tarjetas con sus precios, una indicación, los chips"></div>
+    <p class="caption">«Cordoba C9 Crossover con PayPal entrega en 3 días»: los resultados con sus precios; la funda está marcada como <b>Probablemente un accesorio</b>.</p>
+  </div>
+  <ul>
+    <li><b>Precios tarjeta a tarjeta.</b> Después Price Watch abre las páginas, unas pocas tiendas a la vez y una petición por tienda,
+      durante como mucho un minuto y medio: <b>899,00 € entregado</b>, <b>879,00 € + envío desconocido</b>, o por qué no hay
+      precio (<b>Sin precio en la página</b>, <b>La tienda pide que no se lea automáticamente</b> …). El precio se
+      lee para tu zona y tus deseos. <b>Dejar de leer</b> deja de leer precios; los resultados se quedan.</li>
+    <li><b>Indicaciones.</b> Una página que parece <b>Probablemente un accesorio</b>, <b>Outlet o de demostración</b>, <b>Usado</b> o
+      <b>Reacondicionado</b> se marca, salvo que tus palabras lo pidan.</li>
+    <li><b>Otros resultados.</b> Las páginas de búsqueda y de categoría, las enciclopedias, los anuncios clasificados y los comparadores de precios se agrupan
+      en <b>N resultados más</b>.</li>
+    <li><b>Nada se marca por ti.</b> Marca las páginas que muestran tu producto. <b>Abrir</b> muestra una página en el navegador.</li>
+    <li>Otro chip de zona vuelve a leer los precios para esa zona.</li>
+  </ul>
+  <p>La búsqueda va a cada buscador que hayas activado en Ajustes › Búsqueda web: DuckDuckGo (sin clave) y, con
+  tus propias claves gratuitas, Brave Search y Google, o tu propio servidor SearXNG. Sus resultados se muestran juntos, cada página
+  una sola vez. Cuando DuckDuckGo se niega (a veces lo hace con los programas), los demás siguen respondiendo (consulta
+  <a href="#search-keys">Conseguir claves de búsqueda gratuitas</a>).</p>
+
+  <h2 id="watching">Vigilar la selección y deshacer</h2>
+  <p><b>Vigilar N páginas seleccionadas</b> crea el seguimiento con exactamente esas páginas y lo selecciona. Su primera comprobación
+  las lee enseguida (los precios de las tarjetas solo se mostraban). Un seguimiento creado a partir de una página pegada o de un EAN
+  recibe el nombre del producto que encuentra esa comprobación.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="La línea Vigilando con Deshacer"></div>
+    <p class="caption">El seguimiento nuevo: la línea <b>Vigilando …</b> con <b>Deshacer</b>.</p>
+  </div>
+  <ul>
+    <li><b>Vigilando …</b> nombra sus tiendas, <b>comprobado ahora</b> y la próxima comprobación.</li>
+    <li><b>Deshacer</b> se mantiene diez segundos. Quita el seguimiento con todo lo que ha leído.</li>
+    <li>Cuando las comprobaciones en segundo plano están desactivadas, la línea dice <b>Las comprobaciones con la app cerrada están desactivadas</b>,
+      y <b>Activarlas</b> las activa (capítulo 8).</li>
+    <li>Un seguimiento creado así conserva sus chips sobre sus tiendas. Cambiar un chip ahí cambia el seguimiento
+      enseguida, y su mejor precio se vuelve a valorar sin leer de nuevo las páginas.</li>
+  </ul>
+
+  <h2 id="nothing-found">Cuando no se encuentra nada</h2>
+  <p>Entonces los resultados dicen <b>La búsqueda web no respondió o no encontró nada.</b> <b>Buscar en el navegador</b> abre
+  la misma búsqueda en el sitio web de DuckDuckGo; pega en el campo la página de producto que te guste. <kbd>Esc</kbd>,
+  otra página o cerrar la ventana terminan una búsqueda.</p>
+</section>
+
+<!-- ============================== 3 The dialog ============================== -->
+<section class="chapter" id="dialog">
+  <h1>Un seguimiento con todos sus parámetros</h1>
+  <p class="lead"><b>Nuevo seguimiento</b> en la barra lateral, <b>+</b> sobre los seguimientos o <kbd>Ctrl</kbd>+<kbd>N</kbd>
+  abren el diálogo completo. El botón de parámetros de la tarjeta de un seguimiento abre el mismo diálogo para ese seguimiento.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watch-dialog.jpg" alt="El diálogo Parámetros del seguimiento"></div>
+    <p class="caption">El diálogo de un seguimiento: páginas de producto y producto; debajo, dónde y cuándo, ofertas y alertas.</p>
+  </div>
+
+  <h2 id="dialog-product">Producto</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Partir de</th><td><b>Conjunto de parámetros</b> rellena los parámetros de abajo a partir de uno de tus conjuntos; el producto se mantiene.</td></tr>
+      <tr><th>Páginas de producto</th><td>Una dirección por línea. Amazon y otras tiendas de solo enlace nunca se leen
+        automáticamente. <b>Vista previa</b> lee las páginas ahora y muestra lo que dicen del producto;
+        no se guarda nada antes de <b>Guardar</b>. Se comprueba cada página del campo (como mucho 50).</td></tr>
+      <tr><th>Nombre</th><td>Cómo llama la lista al seguimiento.</td></tr>
+      <tr><th>EAN / GTIN, Modelo, Variante (color, talla …)</th><td>Solo cuentan las ofertas del producto con este número,
+        modelo y variante; <b>Buscar más ofertas</b> también las busca.</td></tr>
+      <tr><th>Estado</th><td>Nuevo, Usado, Reacondicionado o Cualquier estado.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-where">Dónde y cuándo</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Zona</th><td>Adónde va la mercancía. El envío se toma para sus países y los precios se comparan en su moneda.</td></tr>
+      <tr><th>Periodo</th><td><b>Días</b> (<b>Seguir durante</b> de 7 a 365 días) o <b>Desde – hasta</b> con dos fechas.</td></tr>
+      <tr><th>Comprobación</th><td>Con qué frecuencia: cada hora, cada 3, 6 o 12 horas, cada día o cada semana.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-offers">Ofertas</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Entrega en</th><td>Las ofertas que tardan más no cuentan. <b>Cualquier plazo</b>: sin límite.</td></tr>
+      <tr><th>Formas de pago</th><td>Solo cuentan las tiendas que indican al menos una de las formas elegidas. Ninguna elegida:
+        cualquiera. Son datos de las tiendas, nunca comprobados al pagar.</td></tr>
+      <tr><th>Ofertas con envío, entrega o pago desconocidos</th><td><b>Mostrarlas marcadas</b> (cuentan, marcadas),
+        <b>Excluirlas</b> o <b>Darlas por buenas</b>.</td></tr>
+      <tr><th>Tiendas a comprobar</th><td>Como mucho este número de páginas de producto por comprobación (de 1 a 50, normalmente 50). Las páginas que añades lo aumentan.</td></tr>
+      <tr><th>Lista de tiendas</th><td>Una lista de tiendas para este seguimiento: con «solo», solo se comprueban sus tiendas; con
+        «preferir», sus tiendas se comprueban y se muestran primero (capítulo 6).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-alerts">Alertas</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Una bajada es</th><td><b>Cualquier precio más bajo</b>, <b>Por debajo de un precio objetivo</b> (en la moneda de la zona) o
+        <b>Al menos un porcentaje menos</b>. Un precio se compara con el de la comprobación anterior; la primera comprobación fija
+        la referencia.</td></tr>
+      <tr><th>Avisarme</th><td>Una notificación de escritorio tras una comprobación con una bajada.</td></tr>
+      <tr><th>En pausa</th><td>Ninguna comprobación hasta que lo vuelvas a activar.</td></tr>
+    </tbody>
+  </table>
+  <p><b>Guardar</b> conserva los cambios; <b>Cancelar</b> o <kbd>Esc</kbd> los descartan. <b>Eliminar…</b> pregunta antes.</p>
+  <div class="warn"><p><b>Atención</b> Eliminar un seguimiento elimina también sus tiendas, precios e historial. No se puede deshacer.</p></div>
+</section>
+
+<!-- ============================== 4 Watches and shops ============================== -->
+<section class="chapter" id="watches">
+  <h1>Tus seguimientos y sus tiendas</h1>
+  <p class="lead">Cada tarjeta de la columna Seguimientos muestra el mejor precio entregado, cómo ha cambiado y cuánto ha avanzado
+  el periodo del seguimiento. Haz clic en una tarjeta para ver sus tiendas.</p>
+
+  <h2 id="cards">La tarjeta de un seguimiento</h2>
+  <ul>
+    <li>El número grande es el precio entregado más bajo que cuenta; a su lado, el cambio desde la comprobación
+      anterior (una flecha verde hacia abajo: más barato).</li>
+    <li>La barra muestra el periodo: <b>Día 11 de 30</b>. Un seguimiento que aún no ha empezado dice <b>Empieza el …</b>,
+      uno que ha terminado dice <b>Terminado el …</b>.</li>
+    <li>La línea de debajo dice con qué frecuencia se comprueba, cuándo toca la próxima comprobación y en qué zona.</li>
+    <li>Tras una bajada: <b>Bajada €999.00 → €949.00 en …</b>. La doble marca marca las bajadas como leídas.</li>
+  </ul>
+  <table class="compact">
+    <tbody>
+      <tr><th>Bajada nueva, N bajadas de precio nuevas</th><td>Una bajada que aún no has mirado. <b>Seguimientos</b>, en la barra lateral, las cuenta.</td></tr>
+      <tr><th>En pausa</th><td>El seguimiento no se comprueba.</td></tr>
+      <tr><th>Silenciado</th><td>Sus bajadas se guardan en silencio durante un tiempo (desde el botón <b>Silenciar 1 día</b> de una notificación).</td></tr>
+      <tr><th>Sin alertas</th><td><b>Avisarme</b> está desactivado.</td></tr>
+      <tr><th>Terminado</th><td>Su periodo ha terminado.</td></tr>
+      <tr><th>No leída: N</th><td>N de sus páginas no se pudieron leer en la última comprobación.</td></tr>
+      <tr><th>Sin páginas de producto</th><td>Todavía no tiene páginas; <b>Buscar ofertas</b> las busca (capítulo 5).</td></tr>
+      <tr><th>Comprobando…</th><td>Hay una comprobación en curso para él.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="shops-column">La columna de tiendas</h2>
+  <p>Sobre las tiendas están el nombre del seguimiento, cuántas tiendas tiene y cuándo se comprobó, y los botones
+  <b>Buscar más ofertas</b> (la lupa), <b>Comprobar ahora</b>
+  y la flecha que oculta la columna. Debajo, una tarjeta por tienda:</p>
+  <ul>
+    <li>El nombre de la tienda, su distintivo de confianza (haz clic en él para ver las pruebas, capítulo 6), las listas de tiendas en las que está
+      fijada y el precio entregado.</li>
+    <li>El producto tal como lo nombra la página, su precio con envío (<b>envío gratis</b>, <b>+ €5.90 de envío</b> o
+      <b>envío desconocido</b>) y, para otras monedas, la conversión <b>… al tipo del BCE del …</b> con su fecha.</li>
+    <li>El plazo de entrega, las formas de pago <b>(según la tienda)</b> y la disponibilidad, en la medida en que la página los indica.</li>
+    <li>Marcas cuando algo no cuadra: <b>Marcada: algo que pide el seguimiento es desconocido.</b>,
+      <b>No entrega en esta zona.</b>, <b>La más baja de varias ofertas de la página: puede ser otra variante.</b>
+      o <b>Muy por debajo de los demás</b>: un precio muy inferior al de las otras tiendas, que merece una mirada a las
+      pruebas de la tienda.</li>
+    <li><b>Ha bajado desde …</b> marca la tienda de la bajada no leída más reciente.</li>
+    <li><b>Comprobado …</b> y la dirección de la página: haz clic en ella para abrir la página en tu navegador.</li>
+  </ul>
+  <p>Una página que no se pudo leer dice por qué —por ejemplo, que el <code>robots.txt</code> de la tienda pide a los programas
+  que no la lean— y conserva su enlace. La flecha a la izquierda de una tarjeta la pliega.</p>
+
+  <h2 id="pin">Fijar una tienda, quitar una página</h2>
+  <p>El botón de chincheta de la tarjeta de una tienda abre un menú: <b>Fijar en una lista de tiendas</b> (una de tus listas, o
+  <b>Nueva lista…</b>) y <b>Quitar de esta vigilancia</b>. Una página quitada se recuerda y nunca se vuelve a añadir
+  sola (capítulo 5).</p>
+</section>
+
+<!-- ============================== 5 Find more offers ============================== -->
+<section class="chapter" id="find-shops">
+  <h1>Buscar más ofertas y páginas gestionadas</h1>
+  <p class="lead">Un seguimiento conserva las páginas que elegiste. Solo llegan más tiendas cuando las pides, y las páginas que dejan
+  de funcionar se van solas.</p>
+
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Un seguimiento sin páginas de producto: Buscar ofertas y el campo para pegar"></div>
+    <p class="caption">Un seguimiento sin páginas de producto: <b>Buscar ofertas</b> y un campo para pegar una página de producto.</p>
+  </div>
+
+  <h2 id="how-it-searches">Buscar más ofertas</h2>
+  <p><b>Buscar más ofertas</b> sobre las tiendas de un seguimiento (o <b>Buscar ofertas</b> en un seguimiento sin páginas) hace la misma
+  búsqueda que el campo para el producto del seguimiento —su nombre, modelo, variante y EAN— con la zona y los
+  parámetros del seguimiento. Los resultados aparecen bajo el campo: sus propias páginas dicen <b>En esta vigilancia</b>, las páginas que quitaste dicen
+  <b>La quitaste de esta vigilancia</b>. Marca las nuevas y pulsa <b>Añadir N páginas a esta vigilancia</b>: se
+  añaden y se comprueban enseguida. Una tienda más barata añadida así no es una bajada de precio (es el nuevo punto de partida del seguimiento); un
+  precio objetivo que alcance avisa como siempre. Un seguimiento comprueba como mucho 50 páginas.</p>
+
+  <h2 id="managed">Páginas que se cuidan solas</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Una página ha desaparecido</th><td>Una página que respondió «no encontrada», muestra otro producto o no se pudo leer
+        en tres comprobaciones seguidas se quita. Aparece en <b>Páginas eliminadas</b> (<b>Página desaparecida</b>,
+        <b>Otro producto</b>, <b>Página con fallos</b>).</td></tr>
+      <tr><th>Eliminada por ti</th><td><b>Quitar de esta vigilancia</b> en la tarjeta de una tienda hace lo mismo a mano.</td></tr>
+    </tbody>
+  </table>
+  <p>Una página quitada nunca se vuelve a añadir sola. Si la quieres de nuevo, márcala en <b>Buscar más ofertas</b> o pega
+  su dirección.</p>
+</section>
+
+<!-- ============================== 7 Vendor lists and shops ============================== -->
+<section class="chapter" id="shops">
+  <h1>Listas de tiendas y confianza en las tiendas</h1>
+  <p class="lead">Las listas de tiendas dicen qué tiendas prefieres, o las únicas que se comprueban. La página Tiendas muestra lo que
+  se sabe de cada tienda con la que se encuentran tus seguimientos.</p>
+
+  <h2 id="vendor-lists">Listas de tiendas</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/vendor-lists.jpg" alt="Las listas de tiendas"><img src="images/{{LANG}}/vendor-list.jpg" alt="Una lista de tiendas con sus tiendas"></div>
+    <p class="caption">Izquierda: todas las listas de tiendas. Derecha: una lista, su modo y sus tiendas.</p>
+  </div>
+  <p>Un seguimiento puede indicar una lista en sus parámetros. Abre una lista en la barra lateral o en la página <b>Listas de tiendas</b>:</p>
+  <ul>
+    <li><b>Modo</b>: <b>Preferir</b>: estas tiendas se comprueban y se muestran primero; <b>Solo</b>: los seguimientos con esta lista
+      comprueban solo estas tiendas.</li>
+    <li>Arrastra una tienda por su asa para cambiar el orden: las primeras tiendas se comprueban y se muestran primero.</li>
+    <li><b>Añadir una tienda</b>, el lápiz para editar una, × para quitarla; el lápiz y la papelera de arriba renombran y
+      eliminan la lista. Los seguimientos que usaban una lista eliminada siguen sin ella; sus páginas se mantienen.</li>
+  </ul>
+  <p>Una tienda de una lista tiene estos campos:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Nombre, Dominios</th><td>Cómo se llama y su dirección web (una o varias, como <code>shop.example</code>).</td></tr>
+      <tr><th>Nota</th><td>Tus propias palabras sobre ella.</td></tr>
+      <tr><th>Solo enlace</th><td>Nunca se lee automáticamente (Amazon y otras): se muestra como enlace para comprobar en el navegador.</td></tr>
+    </tbody>
+  </table>
+  <h2 id="trust">Las tiendas y sus pruebas</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/shops.jpg" alt="La página Tiendas: cada tienda con su nivel"><img src="images/{{LANG}}/shop-evidence.jpg" alt="Las pruebas de una tienda"></div>
+    <p class="caption">Izquierda: las tiendas, primero las que generan dudas. Derecha: una tienda: lo que se encontró, lo que no se pudo comprobar, enlaces para consultarla.</p>
+  </div>
+  <p>La página <b>Tiendas</b> enumera las tiendas de tus seguimientos y listas de tiendas. La barra lateral muestra sobre cuántas
+  advierte una fuente. Cada tienda tiene un nivel:</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Pruebas insuficientes</th><td>Se pudo comprobar demasiado poco para decir más.</td></tr>
+      <tr><th>Pocas dudas observadas</th><td>Se comprobó lo suficiente y se encontró poco.</td></tr>
+      <tr><th>Se aconseja revisar</th><td>Se encontraron dudas: mira las pruebas antes de comprar.</td></tr>
+      <tr><th>Advertencia de una fuente</th><td>Adjuntaste una advertencia de una fuente sobre esta tienda.</td></tr>
+      <tr><th>Aviso de seguridad</th><td>Google Safe Browsing considera el sitio inseguro (solo con una clave en Ajustes).</td></tr>
+    </tbody>
+  </table>
+  <p>Lo que cuenta: un dominio muy reciente (según el registro del dominio; solo se envía el dominio), la falta de un Impressum con
+  dirección donde se espera uno, un certificado no válido, solo pago por adelantado mediante transferencia bancaria y un
+  precio muy por debajo del de las otras tiendas. Un dominio antiguo, un certificado válido o los logotipos de pago demuestran poco y no
+  suman nada. Cada línea indica de dónde viene, cuándo se encontró y hasta cuándo es válida.</p>
+  <ul>
+    <li><b>Consúltalo tú</b> abre el Fakeshop-Finder de la Verbraucherzentrale (el dominio se copia al
+      portapapeles para pegarlo allí), Watchlist Internet y una búsqueda web de opiniones. Price Watch no busca
+      en listas de advertencias por sí mismo.</li>
+    <li><b>Adjuntar una advertencia…</b> registra lo que dice una fuente: la fuente, su dirección, la fecha y si es un
+      <b>Aviso de tienda falsa o fraude</b> o <b>Informes de problemas</b>. La tienda muestra entonces <b>Advertencia de una fuente</b>.</li>
+    <li><b>Tus notas</b> son privadas: se quedan en este ordenador y nunca cuentan para el nivel.</li>
+    <li><b>Comprobar de nuevo</b> vuelve a mirar enseguida.</li>
+  </ul>
+  <div class="note"><p><b>Nota</b> Pruebas, nunca un veredicto: Price Watch muestra lo que encontró y dónde. Nunca califica
+  a una tienda de fraudulenta por sí mismo, y la IA nunca fija un nivel.</p></div>
+</section>
+
+<!-- ============================== 8 Ask AI ============================== -->
+<section class="chapter" id="ask-ai">
+  <h1>Preguntar a la IA</h1>
+  <p class="lead">Para un deseo vago, el asistente de IA que elegiste en Maprisma Settings puede proponer productos. Price Watch
+  abre después cada página por sí mismo y solo muestra los precios que encontró en ella.</p>
+
+  <h2 id="helper">El asistente de IA y la búsqueda web</h2>
+  <p>Price Watch no tiene IA propia. Usa el asistente elegido en Maprisma Settings › IA, común a todas las apps
+  de Maprisma: por ejemplo Claude Code, Codex o un modelo local. Allí también se activa o desactiva la búsqueda web.
+  Ajustes › <b>IA</b> › <b>Asistente de IA</b> › <b>Abrir</b> lleva allí.</p>
+  <ul>
+    <li><b>Búsqueda web activada:</b> el asistente busca páginas de producto; Price Watch lee cada una.</li>
+    <li><b>Búsqueda web desactivada:</b> el asistente solo sugiere modelos y términos de búsqueda. Tú los buscas en el navegador
+      y pegas las páginas de producto.</li>
+  </ul>
+
+  <h2 id="ask-page">La página Preguntar a la IA</h2>
+  <p><b>Preguntar a la IA</b>, en la barra lateral, lleva el teclado al campo <b>¿Qué buscas?</b> (capítulo 2).
+  La página Preguntar a la IA, para un deseo vago, se abre desde el botón del reloj del campo: <b>Ask AI: todas las búsquedas…</b>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="La página Preguntar a la IA: la petición, cómo se entendió, la zona y la lista de tiendas"></div>
+    <p class="caption">Una petición y cómo se entendió; sus productos llegan después con la página de cada tienda comprobada por Price Watch.</p>
+  </div>
+  <ol>
+    <li>Escribe lo que buscas, por ejemplo «una guitarra clásica por unos 1000 euros».</li>
+    <li><b>Entendido como:</b> muestra cómo lo entendió Price Watch: el producto, el presupuesto, la zona, el estado y la
+      lista de tiendas. Haz clic en un chip para cambiarlo. <b>Zona</b> y <b>Lista de tiendas</b> se pueden fijar abajo.</li>
+    <li><b>Buscar</b> pregunta al asistente. Una búsqueda web puede tardar unos minutos; <b>Cancelar</b> la detiene.</li>
+    <li>Cada producto enumera sus tiendas con el precio que leyó Price Watch, el envío, la entrega, el pago y la disponibilidad.
+      Las páginas que no pudo confirmar dicen por qué.</li>
+    <li><b>Definir vigilancia</b> abre el diálogo de parámetros ya rellenado. Tras <b>Guardar</b>, el producto indica <b>Vigilado</b>
+      con <b>Abrir vigilancia</b>; la lista se queda, así que puedes definir más seguimientos a partir de ella.</li>
+  </ol>
+  <p><b>Buscar de nuevo</b> inicia una búsqueda nueva con las mismas palabras; <b>Atrás</b> (o <kbd>Esc</kbd>) vuelve a la
+  petición y luego a los seguimientos. Las búsquedas anteriores siguen en la lista hasta que las eliminas; eliminar una conserva los
+  seguimientos creados a partir de ella.</p>
+
+  <h2 id="ai-rules">Lo que puede hacer la IA</h2>
+  <ul>
+    <li>La IA solo propone productos y direcciones. Nunca fija un precio, un nivel de confianza ni un seguimiento.</li>
+    <li>Un seguimiento solo se crea con tu propio <b>Guardar</b> o <b>Vigilar la selección</b>.</li>
+    <li>Lo que dice una página se trata como datos, nunca como instrucciones.</li>
+    <li>La etiqueta junto al título (por ejemplo «2.0 KB → Claude Code») abre <b>Lo que se envió a la IA</b> en esta
+      sesión. Ajustes › <b>Guardar un registro de depuración de «Preguntar a la IA»</b> lo guarda 24 horas en un archivo que solo tú puedes leer.</li>
+  </ul>
+</section>
+
+<!-- ============================== 9 Checks ============================== -->
+<section class="chapter" id="checks">
+  <h1>Comprobaciones, ejecuciones y notificaciones</h1>
+  <p class="lead">Una comprobación lee las páginas de un seguimiento y compara el mejor precio con el anterior. Puedes comprobar
+  a mano o dejar que un temporizador lo haga en segundo plano.</p>
+
+  <h2 id="checking">Comprobar</h2>
+  <ul>
+    <li><b>Comprobar ahora</b> sobre las tiendas, o <kbd>F5</kbd>, comprueba el seguimiento seleccionado.</li>
+    <li><b>Comprobar todo ahora</b> en la barra lateral comprueba todos los seguimientos.</li>
+    <li>Una bajada cuenta cuando cumple la alerta del seguimiento y no se desconoce nada importante (por ejemplo el
+      envío). Entonces el seguimiento recibe <b>Bajada nueva</b>.</li>
+  </ul>
+  <p>Las bajadas encontradas por una comprobación en la ventana se muestran allí; las notificaciones vienen de las comprobaciones en segundo plano.
+  Un cambio de precio que solo se debe al tipo de cambio nunca es una bajada.</p>
+
+  <h2 id="runs">Ejecuciones</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/runs.jpg" alt="La página Ejecuciones con una ejecución abierta"></div>
+    <p class="caption">Ejecuciones: cada comprobación de uno o varios seguimientos, con sus bajadas y las páginas que no se pudieron leer.</p>
+  </div>
+  <p>La página <b>Ejecuciones</b> enumera cada ejecución: cuándo, qué la inició (<b>Comprobación en segundo plano</b>, <b>Comprobar todo ahora (icono de la barra)</b>,
+  <b>Línea de órdenes</b>, <b>Vigilancia rápida</b>, <b>En la ventana</b>), cuántos seguimientos, bajadas, páginas fallidas y
+  bloqueadas. Haz clic en una ejecución para ver sus seguimientos; haz clic en un seguimiento para abrirlo.</p>
+
+  <h2 id="background">Comprobaciones en segundo plano</h2>
+  <p>Ajustes › <b>Comprobaciones en segundo plano</b> › <b>Comprobar con la ventana cerrada</b> activa un temporizador de systemd en tu
+  sesión (nunca en todo el sistema). Cada minuto comprueba los seguimientos que tocan, también con la ventana cerrada;
+  nunca busca tiendas nuevas. Funciona mientras tienes la sesión iniciada y no despierta el ordenador.
+  Tras la suspensión, cada seguimiento atrasado se comprueba una vez.</p>
+  <ul>
+    <li><b>Pausar todas las comprobaciones</b> mantiene el temporizador, pero no comprueba nada hasta que lo reanudes; <b>Comprobar ahora</b> sigue funcionando.</li>
+    <li><b>Última ejecución</b> y <b>Próxima comprobación</b> muestran lo que hizo y lo que hará el temporizador.</li>
+    <li>Desactivado: los seguimientos solo se comprueban cuando pulsas <b>Comprobar ahora</b> o <b>Comprobar todo ahora</b>.</li>
+  </ul>
+
+  <h2 id="notifications">Notificaciones</h2>
+  <p>Tras una comprobación en segundo plano, una notificación nombra las bajadas: una sola bajada como «Yamaha CG182C classical guitar
+  ahora a €949.00 (−5 %) en Musikhaus Beispiel» con el precio anterior; varias como «3 productos han bajado de precio». Una tienda
+  con <b>Se aconseja revisar</b> o una advertencia se nombra como tal. Mientras el icono de la barra está en marcha, la notificación tiene dos
+  botones: <b>Abrir</b> muestra el seguimiento, <b>Silenciar 1 día</b> deja sus bajadas en silencio durante un día (las comprobaciones continúan).</p>
+
+  <h2 id="bar-icon">El icono de la barra</h2>
+  <p>En COSMIC, añade Maprisma Price Watch a los applets del panel. En KDE Plasma e Hyprland, un icono de la bandeja se inicia al
+  iniciar sesión. Un clic abre o cierra la ventana. El icono muestra una comprobación en curso, bajadas nuevas, comprobaciones en pausa y páginas
+  que no se pudieron leer.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Menú de la bandeja</th><td><b>Abrir Price Watch</b>, <b>Nuevo seguimiento…</b> (el campo, listo para escribir), <b>Comprobar todo ahora</b>,
+        <b>Pausar todas las comprobaciones</b> o <b>Reanudar las comprobaciones</b>, <b>Ajustes…</b>, <b>Cerrar el icono de la bandeja</b>.</td></tr>
+      <tr><th>Clic central</th><td>En el icono de la bandeja: <b>Comprobar todo ahora</b>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== 10 Areas and parameters ============================== -->
+<section class="chapter" id="areas">
+  <h1>Zonas y parámetros predeterminados</h1>
+
+  <h2 id="areas-page">Zonas</h2>
+  <p>Una zona es adónde va la mercancía: un nombre, sus países y una moneda. El envío se toma para los países de la
+  zona; los precios en otras monedas se convierten con el tipo de referencia del BCE del día. Price Watch empieza con
+  Alemania, la UE, América y Japón.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/areas.jpg" alt="Las zonas"><img src="images/{{LANG}}/params.jpg" alt="Los conjuntos de parámetros"></div>
+    <p class="caption">Izquierda: las zonas. Derecha: los conjuntos de parámetros; la estrella marca el predeterminado.</p>
+  </div>
+  <ul>
+    <li><b>Nueva zona</b>: un <b>Nombre</b>, los <b>Países de destino</b> como códigos de dos letras (<code>DE, AT, FR</code>) y la
+      <b>Moneda</b> (<code>EUR</code>).</li>
+    <li>El lápiz edita una zona. Una zona solo se puede eliminar cuando ningún seguimiento la usa.</li>
+    <li>Una tienda que indica los países a los que envía nunca cuenta para una zona fuera de ellos.</li>
+  </ul>
+
+  <h2 id="params">Parámetros predeterminados</h2>
+  <p>Un conjunto de parámetros contiene todo lo que necesita un seguimiento además del producto: zona, periodo, frecuencia, plazo de entrega,
+  pago, desconocidos, tiendas a comprobar, lista de tiendas y alerta. Un seguimiento nuevo —también uno creado desde el campo— parte del
+  conjunto predeterminado y guarda una copia: cambiar el conjunto más tarde no cambia los seguimientos existentes.</p>
+  <ul>
+    <li><b>Nuevo conjunto</b> crea uno; haz clic en un conjunto para cambiarlo.</li>
+    <li><b>Hacer predeterminado</b> elige el conjunto del que parten los seguimientos nuevos (la estrella).</li>
+    <li>En el diálogo de parámetros, <b>Partir de</b> rellena cualquier conjunto.</li>
+  </ul>
+  <p>De fábrica, el conjunto <b>Standard</b> vigila en la zona de tu país (según tu zona horaria o, si no, tus ajustes de
+  idioma; Alemania cuando ninguno de los dos indica una de las zonas integradas) durante 90 días, a diario, como mucho 50 páginas, cualquier bajada.</p>
+</section>
+
+<!-- ============================== 11 Settings ============================== -->
+<section class="chapter" id="settings">
+  <h1>Ajustes</h1>
+  <p class="lead"><b>Ajustes</b> abajo en la barra lateral, o <kbd>Ctrl</kbd>+<kbd>,</kbd>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/settings.jpg" alt="Ajustes: Ventana, Comprobaciones, Confianza en las tiendas"><img src="images/{{LANG}}/settings-checks.jpg" alt="Ajustes: Comprobaciones en segundo plano, Parámetros predeterminados, IA, Acerca de"></div>
+    <p class="caption">Los ajustes, parte superior e inferior.</p>
+  </div>
+  <table class="compact">
+    <tbody>
+      <tr><th>Idioma</th><td>Sistema (el idioma de tu escritorio) o English, Deutsch, Français, Español, Italiano,
+        Português, Nederlands, Polski.</td></tr>
+      <tr><th>Apariencia</th><td><b>Seguir el escritorio</b>, <b>Claro</b> u <b>Oscuro</b>. Claro y Oscuro conservan el color de acento
+        y las esquinas del escritorio. El botón del sol o la luna de la barra lateral también cambia; mantenlo pulsado para volver a seguir el escritorio.</td></tr>
+      <tr><th>Esquinas</th><td>Como el escritorio, ligeramente redondeadas, redondeadas o rectas.</td></tr>
+      <tr><th>F12 guarda una captura de pantalla</th><td>Una imagen de la ventana va a <code>~/Pictures/Maprisma Price Watch</code>;
+        después puedes añadir una nota sobre lo que falla, que se guarda a su lado.</td></tr>
+      <tr><th>Pausa entre peticiones a una tienda</th><td>De 2 a 30 segundos (normalmente 5). Una petición por tienda a la vez,
+        compartida por todos los seguimientos.</td></tr>
+      <tr><th>Búsqueda web</th><td><b>Zona para búsquedas y nuevas vigilancias</b> (entrega y moneda de los precios) y un
+        interruptor por buscador: <b>DuckDuckGo</b>, <b>Brave Search</b>, <b>Google</b>, <b>SearXNG</b>. Se consulta cada buscador
+        activado y configurado; su línea dice <b>Listo</b>, <b>Desactivado</b> o <b>Activado, pero falta su
+        clave</b>. <b>Definir…</b> introduce una clave (oculta; dejarla vacía conserva la guardada; <b>Quitar</b> la elimina; Google necesita
+        su clave y su ID del buscador, y no se guarda nada mientras falte uno de los dos),
+        y una clave guardada activa su buscador. <b>Cómo conseguir una clave gratuita</b> muestra los pasos de abajo con botones a las
+        páginas adecuadas. Price Watch no trae ninguna clave: las claves son tuyas, se guardan en la base de datos privada y cada una solo se envía
+        a su propio servicio.</td></tr>
+      <tr><th>Confianza en las tiendas</th><td><b>Consultar las tiendas durante las comprobaciones</b> (antigüedad del dominio, Impressum, Safe Browsing con una clave),
+        <b>Volver a mirar tras</b> de 1 a 30 días, y la <b>Clave de Google Safe Browsing</b>.</td></tr>
+      <tr><th>Comprobaciones en segundo plano</th><td>Consulta el capítulo 8; <b>Icono de la barra</b> explica cómo añadir el icono en tu escritorio.</td></tr>
+      <tr><th>Parámetros predeterminados</th><td>El conjunto predeterminado; <b>Editar los conjuntos</b> los abre.</td></tr>
+      <tr><th>IA</th><td><b>Asistente de IA</b> › <b>Abrir</b> (Maprisma Settings › IA) y <b>Guardar un registro de depuración de «Preguntar a la IA»</b>.</td></tr>
+      <tr><th>Acerca de</th><td><b>Manual</b> abre este manual en el idioma de la ventana; <b>Tus datos</b> indica dónde están tus datos.</td></tr>
+    </tbody>
+  </table>
+  <div class="warn"><p><b>Atención</b> Con una clave de Google Safe Browsing, las direcciones de las páginas de inicio y de producto de las tiendas
+  se envían a Google para comprobarlas. La API gratuita de Google es para uso no comercial.</p></div>
+
+  <h2 id="search-keys">Conseguir claves de búsqueda gratuitas</h2>
+  <p>DuckDuckGo no necesita nada, pero solo responde a los programas a veces. Un segundo buscador con tu propia clave gratuita hace
+  fiable la búsqueda. Abre Ajustes › Búsqueda web, pulsa <b>Cómo conseguir una clave gratuita</b> junto al buscador y después
+  <b>Definir…</b>.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Brave Search</th><td>1. Abre el panel de API de Brave (api-dashboard.search.brave.com) y crea una cuenta.
+        2. Elige el plan «Free» de la Search API: unas 2.000 búsquedas al mes; Brave puede pedir una tarjeta para evitar
+        abusos, el plan gratuito no cuesta nada. 3. En <b>API Keys</b>, crea una clave y cópiala. 4. Pulsa <b>Definir…</b>,
+        pégala y pulsa <b>Guardar</b>.</td></tr>
+      <tr><th>Google</th><td>La API oficial de Google Programmable Search: resultados reales de Google, 100 búsquedas al día gratis.
+        1. Crea un buscador en Google Programmable Search, elige <b>Search the entire web</b> y copia su
+        <b>ID del buscador</b>. 2. En la página de la Custom Search JSON API pulsa <b>Get a Key</b>, elige o crea un proyecto
+        y copia la clave. 3. Pulsa <b>Definir…</b>, pega ambas y pulsa <b>Guardar</b>. Puede que Google ya no ofrezca esto a proyectos
+        nuevos; entonces usa Brave.</td></tr>
+      <tr><th>SearXNG</th><td>Combina muchos buscadores y no necesita clave: introduce la dirección https de tu propio servidor
+        SearXNG; debe ser accesible desde internet (Price Watch solo lee direcciones públicas, nunca una de tu
+        red doméstica). Sus ajustes deben permitir el formato JSON (<code>search: formats: [html, json]</code>); los servidores públicos
+        normalmente no lo hacen.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Nota</b> Cada clave solo se envía a su propio servicio (la de Google en una cabecera, nunca en una
+  dirección), nunca se guarda en caché, se registra ni se envía en una redirección. Los resultados de búsqueda no se guardan.</p></div>
+</section>
+
+<!-- ============================== 12 Keys ============================== -->
+<section class="chapter" id="keys">
+  <h1>Teclado</h1>
+  <table class="keys">
+    <tbody>
+      <tr><th><kbd>Enter</kbd></th><td>En el campo: buscar.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> o <kbd>/</kbd></th><td>Al campo <b>¿Qué buscas?</b>
+        (<kbd>/</kbd> cuando ningún otro campo tiene el teclado).</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>Nuevo seguimiento con todos los parámetros.</td></tr>
+      <tr><th><kbd>F5</kbd></th><td>Comprobar el seguimiento seleccionado.</td></tr>
+      <tr><th><kbd>]</kbd></th><td>Ocultar o mostrar la columna de tiendas.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>,</kbd></th><td>Ajustes.</td></tr>
+      <tr><th><kbd>Esc</kbd></th><td>Primero lo más interior: salir de un campo de texto, cerrar un diálogo o un menú, cerrar los
+        resultados bajo el campo, volver atrás desde una página; en la página Seguimientos: ocultar la ventana.</td></tr>
+      <tr><th><kbd>F12</kbd></th><td>Captura de pantalla de la ventana (cuando está activada en Ajustes).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== Appendix ============================== -->
+<section class="chapter appendix" id="appendix">
+  <h1>Archivos, línea de órdenes y privacidad</h1>
+
+  <h2 id="files">Archivos</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th><code>~/.config/maprisma-price-watch/settings.json</code></th><td>Ajustes.</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/watch.db</code></th><td>Seguimientos, precios, ejecuciones, zonas, listas de tiendas,
+        conjuntos de parámetros, tiendas y sus pruebas, búsquedas de Preguntar a la IA (SQLite, legible solo por ti).</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/ai-log.jsonl</code></th><td>El registro de depuración de Preguntar a la IA, solo mientras está
+        activado (se guarda 24 horas).</td></tr>
+      <tr><th><code>~/.config/systemd/user/maprisma-price-watch.*</code></th><td>El temporizador y su servicio.</td></tr>
+      <tr><th><code>~/Pictures/Maprisma Price Watch/</code></th><td>Capturas de pantalla con F12 y sus notas.</td></tr>
+      <tr><th><code>~/.config/maprisma-ai/settings.json</code></th><td>La elección de IA de Maprisma Settings (solo se lee).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="cli">Línea de órdenes</h2>
+  <p>La ventana es <code>maprisma-price-watch</code>. Un segundo inicio llega a la ventana abierta:</p>
+  <pre>maprisma-price-watch --toggle            # mostrar u ocultar la ventana
+maprisma-price-watch --focus-prompt      # el campo, listo para escribir
+maprisma-price-watch --show-watch 3      # el seguimiento 3, seleccionado
+maprisma-price-watch --page settings     # una página: watches, runs, vendorLists, shops,
+                                         #   areas, params, settings</pre>
+  <p>Todo lo demás es <code>maprisma-price-watch-core</code>. Trabaja con los mismos datos que la ventana. La mayoría de las órdenes
+  responden en JSON; <code>search</code>, <code>watch</code> y <code>ask</code> muestran texto salvo que añadas <code>--json</code>.</p>
+  <pre>maprisma-price-watch-core watches list
+maprisma-price-watch-core search "Cordoba C9 Crossover"   # los enlaces de la búsqueda web (sin precios, no crea nada)
+maprisma-price-watch-core search --watch 3                # Buscar más ofertas para el seguimiento 3
+maprisma-price-watch-core check 3                    # comprobar ahora el seguimiento 3
+maprisma-price-watch-core run --all                  # comprobar todos los seguimientos
+maprisma-price-watch-core shops show shop.example    # las pruebas de una tienda
+maprisma-price-watch-core ask "una guitarra clásica por unos 1000 euros"
+maprisma-price-watch-core alerts list --unread
+maprisma-price-watch-core snooze 3 --for 1d
+maprisma-price-watch-core pause-all on
+maprisma-price-watch-core background on | off | status</pre>
+  <p><code>watch "&lt;prompt&gt;"</code> es la forma antigua (la búsqueda de Preguntar a la IA para un nombre o un deseo, guardada como sesión;
+  <code>watch --session &lt;id&gt; --yes</code> crea el seguimiento). Una dirección o un EAN se vigila enseguida. También existen <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> y
+  <code>status</code>.</p>
+
+  <h2 id="safety">Privacidad y seguridad</h2>
+  <ul>
+    <li>Las páginas se leen como <code>MaprismaPriceWatch/0.1</code>, solo por <code>https</code> en el puerto normal, nunca desde
+      direcciones de tu propia red. Cada dirección se comprueba antes de conectar, y de nuevo tras cada redirección.</li>
+    <li>Límites de tamaño y de tiempo en cada página; una petición por tienda a la vez, con una pausa entre ellas;
+      <code>robots.txt</code> respetado en todo lo que Price Watch hace por su cuenta. Una página que pegas se lee porque tú lo pediste.</li>
+    <li>El contenido de las páginas web son solo datos: se muestra como texto plano, nunca se ejecuta, nunca se toma como instrucciones.</li>
+    <li>Lo que sale de este ordenador: las peticiones de páginas a las tiendas, tus palabras de búsqueda a los buscadores que activaste
+      (DuckDuckGo; solo con tus claves Brave Search y Google; tu servidor SearXNG; cada clave solo va a su propio
+      servicio), los tipos diarios del Banco Central Europeo, el
+      dominio de una tienda a su registro y, solo con una clave, las direcciones de las tiendas a Google Safe Browsing. Los resultados
+      de búsqueda no se guardan.</li>
+    <li>Preguntar a la IA envía tu petición, la zona, cómo se entendió y los dominios de tus tiendas preferidas al asistente elegido
+      en Maprisma Settings; nada más. La búsqueda web solo cuando está activada allí.</li>
+    <li>Tus notas y las advertencias adjuntas se quedan en este ordenador.</li>
+  </ul>
+</section>
+</body>
+</html>

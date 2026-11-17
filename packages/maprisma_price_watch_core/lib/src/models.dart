@@ -73,6 +73,9 @@ final defaultAreas = <Area>[
   Area(name: 'Japan', countries: const ['JP'], currency: 'JPY', builtin: true),
 ];
 
+/// The most product pages a watch checks.
+const maxSellerLimit = 50;
+
 /// A shop in a vendor list. [linkOnly]: never fetched (Amazon and others that don't want bots):
 /// shown as a link to check in the browser and taken as pasted URLs.
 final class Vendor {
@@ -84,9 +87,6 @@ final class Vendor {
     this.note = '',
     this.linkOnly = false,
     this.position = 0,
-    this.searchUrl = '',
-    this.searchSource = '',
-    this.searchCheckedAt,
     this.countries = const [],
   });
   final int id, listId;
@@ -96,16 +96,8 @@ final class Vendor {
   final bool linkOnly;
   final int position;
 
-  /// The shop's own search page (Find shops): `https://…{q}…`, '' = none known.
-  final String searchUrl;
-
-  /// Where [searchUrl] came from: user · detected · starter, 'none' = looked for on the home page
-  /// and not found ([searchCheckedAt]), '' = never looked for.
-  final String searchSource;
-  final DateTime? searchCheckedAt;
-
-  /// The destination countries the shop serves (ISO codes; empty = any area). Starter shops
-  /// name theirs, so a watch's area picks the right ones.
+  /// The destination countries the shop serves (ISO codes; empty = any area), as stored; the
+  /// window no longer edits them (nothing reads them since simple first).
   final List<String> countries;
 
   /// Whether [host] is one of the vendor's domains or below one ("www.thomann.de" for "thomann.de").
@@ -114,10 +106,7 @@ final class Vendor {
     return domains.any((d) => h == d || h.endsWith('.$d'));
   }
 
-  /// Whether the shop serves one of [areaCountries] (or says nothing).
-  bool serves(List<String> areaCountries) => countries.isEmpty || countries.any(areaCountries.contains);
-
-  Vendor copyWith({String? name, List<String>? domains, String? note, bool? linkOnly, String? searchUrl, String? searchSource, List<String>? countries}) => Vendor(
+  Vendor copyWith({String? name, List<String>? domains, String? note, bool? linkOnly, List<String>? countries}) => Vendor(
     id: id,
     listId: listId,
     name: name ?? this.name,
@@ -125,9 +114,6 @@ final class Vendor {
     note: note ?? this.note,
     linkOnly: linkOnly ?? this.linkOnly,
     position: position,
-    searchUrl: searchUrl ?? this.searchUrl,
-    searchSource: searchSource ?? this.searchSource,
-    searchCheckedAt: searchCheckedAt,
     countries: countries ?? this.countries,
   );
 
@@ -139,9 +125,6 @@ final class Vendor {
     'note': note,
     'link_only': linkOnly,
     'position': position,
-    'search_url': searchUrl,
-    'search_source': searchSource,
-    'search_checked_at': searchCheckedAt?.toUtc().toIso8601String(),
     'countries': countries,
   };
 }
@@ -182,12 +165,12 @@ final class Watch {
     required this.areaId,
     this.periodFrom,
     this.periodTo,
-    this.periodDays = 30,
+    this.periodDays = 90,
     this.intervalMinutes = 1440,
     this.maxDeliveryDays,
     this.paymentMethods = const [],
     this.unknownHandling = 'flag',
-    this.sellerLimit = 10,
+    this.sellerLimit = 50,
     this.vendorListId,
     this.dropRule = const DropRule.any(),
     this.notify = true,
@@ -197,8 +180,6 @@ final class Watch {
     DateTime? updatedAt,
     this.lastCheckAt,
     this.lastCheckStatus = '',
-    this.shopsFound = 0,
-    this.shopsFoundAt,
   }) : createdAt = createdAt ?? DateTime.now(),
        updatedAt = updatedAt ?? createdAt ?? DateTime.now();
 
@@ -233,10 +214,6 @@ final class Watch {
   final DateTime? lastCheckAt;
   final String lastCheckStatus;
 
-  /// Find shops added this many product pages by itself, at [shopsFoundAt] (the note on the
-  /// watch: "N shops found automatically on …"); 0 = none.
-  final int shopsFound;
-  final DateTime? shopsFoundAt;
 
   DateTime get periodStart => periodFrom ?? DateTime(createdAt.year, createdAt.month, createdAt.day);
 
@@ -265,7 +242,8 @@ final class Watch {
     final last = lastCheckAt;
     var next = last == null ? now : last.add(Duration(minutes: intervalMinutes));
     if (next.isBefore(periodStart)) next = periodStart;
-    return next.isBefore(now) ? now : next;
+    final due = next.isBefore(now) ? now : next;
+    return due.isBefore(periodEnd) ? due : null;
   }
 
   Watch copyWith({
@@ -318,8 +296,6 @@ final class Watch {
     updatedAt: updatedAt,
     lastCheckAt: lastCheckAt ?? this.lastCheckAt,
     lastCheckStatus: lastCheckStatus ?? this.lastCheckStatus,
-    shopsFound: shopsFound,
-    shopsFoundAt: shopsFoundAt,
   );
 
   /// What a watch can be made from (CLI `--json`, the dialog): unknown keys are ignored,
@@ -363,12 +339,12 @@ final class Watch {
       areaId: pick<int>('area_id', b?.areaId ?? 1, (v) => v is int && v > 0),
       periodFrom: date('period_from', b?.periodFrom),
       periodTo: date('period_to', b?.periodTo),
-      periodDays: pick<int>('period_days', b?.periodDays ?? 30, (v) => v is int && v >= 1 && v <= 365),
+      periodDays: pick<int>('period_days', b?.periodDays ?? 90, (v) => v is int && v >= 1 && v <= 365),
       intervalMinutes: pick<int>('interval_minutes', b?.intervalMinutes ?? 1440, (v) => v is int && v >= 15 && v <= 10080),
       maxDeliveryDays: pick<int?>('max_delivery_days', b?.maxDeliveryDays, (v) => v == null || (v is int && v >= 0 && v <= 90)),
       paymentMethods: payment,
       unknownHandling: pick<String>('unknown_handling', b?.unknownHandling ?? 'flag', (v) => unknownHandlingIds.contains(v)),
-      sellerLimit: pick<int>('seller_limit', b?.sellerLimit ?? 10, (v) => v is int && v >= 1 && v <= 50),
+      sellerLimit: pick<int>('seller_limit', b?.sellerLimit ?? maxSellerLimit, (v) => v is int && v >= 1 && v <= 50),
       vendorListId: pick<int?>('vendor_list_id', b?.vendorListId, (v) => v == null || (v is int && v > 0)),
       dropRule: j.containsKey('drop_rule') ? DropRule.fromJson(j['drop_rule']) : (b?.dropRule ?? const DropRule.any()),
       notify: pick<bool>('notify', b?.notify ?? true, (v) => v is bool),
@@ -380,8 +356,6 @@ final class Watch {
       updatedAt: b?.updatedAt,
       lastCheckAt: b?.lastCheckAt,
       lastCheckStatus: b?.lastCheckStatus ?? '',
-      shopsFound: b?.shopsFound ?? 0,
-      shopsFoundAt: b?.shopsFoundAt,
     );
   }
 
@@ -411,8 +385,6 @@ final class Watch {
     'updated_at': updatedAt.toUtc().toIso8601String(),
     'last_check_at': lastCheckAt?.toUtc().toIso8601String(),
     'last_check_status': lastCheckStatus,
-    'shops_found': shopsFound,
-    'shops_found_at': shopsFoundAt?.toUtc().toIso8601String(),
   };
 }
 
@@ -748,19 +720,20 @@ final class ParamSet {
     required this.name,
     this.isDefault = false,
     this.areaId = 1,
-    this.periodDays = 30,
+    this.periodDays = 90,
     this.intervalMinutes = 1440,
     this.maxDeliveryDays,
     this.paymentMethods = const [],
     this.unknownHandling = 'flag',
-    this.sellerLimit = 10,
+    this.sellerLimit = 50,
     this.vendorListId,
     this.dropRule = const DropRule.any(),
     this.notify = true,
     this.position = 0,
   });
 
-  /// What a new database starts with: Germany, 30 days, daily, 10 sellers, any drop.
+  /// What a new database starts with: the user's country's area (else Germany), 90 days, daily,
+  /// every picked page (50), any drop.
   static final standard = ParamSet(name: 'Standard', isDefault: true);
 
   final int id;

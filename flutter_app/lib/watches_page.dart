@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'app_look.dart';
-import 'find_shops_view.dart';
+import 'offers_view.dart';
 import 'labels.dart';
 import 'quick_watch_view.dart';
 import 'services.dart';
@@ -67,19 +67,38 @@ class _WatchesPageState extends State<WatchesPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.local_offer_outlined, size: 40, color: scheme.onSurfaceVariant),
+                Icon(
+                  Icons.local_offer_outlined,
+                  size: 40,
+                  color: scheme.onSurfaceVariant,
+                ),
                 const SizedBox(height: AppSpace.md),
-                Text(tr('No watches yet'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                Text(
+                  tr('No watches yet'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: AppSpace.xs),
                 Text(
-                  tr('Type a product, paste a shop page or an EAN: Price Watch finds the shops, checks their prices and watches them for as long as you like.'),
+                  tr(
+                    'Type a product, paste a shop page or an EAN: Price Watch finds the shops, checks their prices and watches them for as long as you like.',
+                  ),
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: AppSpace.lg),
                 _quick(context),
                 const SizedBox(height: AppSpace.sm),
-                Center(child: TextButton.icon(key: const ValueKey('empty-new-watch'), onPressed: widget.onNewWatch, icon: const Icon(Icons.add), label: Text(tr('New watch with all parameters')))),
+                Center(
+                  child: TextButton.icon(
+                    key: const ValueKey('empty-new-watch'),
+                    onPressed: widget.onNewWatch,
+                    icon: const Icon(Icons.add),
+                    label: Text(tr('New watch with all parameters')),
+                  ),
+                ),
               ],
             ),
           ),
@@ -90,21 +109,41 @@ class _WatchesPageState extends State<WatchesPage> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: KeyedSubtree(key: const ValueKey('watch-column'), child: _watchColumn(context))),
+          Expanded(
+            child: KeyedSubtree(
+              key: const ValueKey('watch-column'),
+              child: _watchColumn(context),
+            ),
+          ),
           VendorStrip(onShow: () => widget.onVendorsCollapsed?.call(false)),
         ],
       );
     }
     return LayoutBuilder(
       builder: (context, box) {
-        final maxWidth = (box.maxWidth - 320).clamp(minWatchColumn.toDouble(), maxWatchColumn.toDouble());
-        final width = (_dragging ?? widget.columnWidth).clamp(minWatchColumn.toDouble(), maxWidth);
+        final maxWidth = (box.maxWidth - 320).clamp(
+          minWatchColumn.toDouble(),
+          maxWatchColumn.toDouble(),
+        );
+        final width = (_dragging ?? widget.columnWidth).clamp(
+          minWatchColumn.toDouble(),
+          maxWidth,
+        );
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(key: const ValueKey('watch-column'), width: width, child: _watchColumn(context)),
+            SizedBox(
+              key: const ValueKey('watch-column'),
+              width: width,
+              child: _watchColumn(context),
+            ),
             ColumnDivider(
-              onDrag: (dx) => setState(() => _dragging = ((_dragging ?? width) + dx).clamp(minWatchColumn.toDouble(), maxWidth)),
+              onDrag: (dx) => setState(
+                () => _dragging = ((_dragging ?? width) + dx).clamp(
+                  minWatchColumn.toDouble(),
+                  maxWidth,
+                ),
+              ),
               onEnd: () {
                 final w = _dragging;
                 setState(() => _dragging = null);
@@ -113,13 +152,19 @@ class _WatchesPageState extends State<WatchesPage> {
             ),
             Expanded(
               child: model.selectedWatch == null
-                  ? EmptyState(icon: Icons.storefront_outlined, title: tr('Pick a watch'), text: tr('Its shops and their prices show here.'))
+                  ? EmptyState(
+                      icon: Icons.storefront_outlined,
+                      title: tr('Pick a watch'),
+                      text: tr('Its shops and their prices show here.'),
+                    )
                   : VendorColumn(
                       key: ValueKey('vendors-${model.selected}'),
                       model: model,
                       watch: model.selectedWatch!,
                       onNewList: widget.onNewList,
-                      onHide: widget.onVendorsCollapsed == null ? null : () => widget.onVendorsCollapsed!(true),
+                      onHide: widget.onVendorsCollapsed == null
+                          ? null
+                          : () => widget.onVendorsCollapsed!(true),
                     ),
             ),
           ],
@@ -132,16 +177,15 @@ class _WatchesPageState extends State<WatchesPage> {
   Widget _quick(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      QuickField(model: model, controller: widget.quickController, focusNode: widget.quickFocus, onOpenSession: widget.onOpenSession),
-      if (model.quickRunning || model.quickResult != null) ...[
+      QuickField(
+        model: model,
+        controller: widget.quickController,
+        focusNode: widget.quickFocus,
+        onOpenSession: widget.onOpenSession,
+      ),
+      if (model.offerSearch != null) ...[
         const SizedBox(height: AppSpace.sm),
-        QuickResults(
-          model: model,
-          onPrompt: (t) {
-            widget.quickController.text = t;
-            unawaited(model.runQuick(t));
-          },
-        ),
+        OffersResults(model: model),
       ],
     ],
   );
@@ -153,7 +197,12 @@ class _WatchesPageState extends State<WatchesPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.sm, AppSpace.sm),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.md,
+            AppSpace.sm,
+            AppSpace.sm,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -161,39 +210,65 @@ class _WatchesPageState extends State<WatchesPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(tr('Watches'), style: text.titleLarge),
-                    Text(trf('{0} watched', [model.watches.length]), style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                    Text(
+                      trf('{0} watched', [model.watches.length]),
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              IconButton(key: const ValueKey('column-new-watch'), tooltip: tr('New watch'), onPressed: widget.onNewWatch, icon: const Icon(Icons.add)),
+              IconButton(
+                key: const ValueKey('column-new-watch'),
+                tooltip: tr('New watch'),
+                onPressed: widget.onNewWatch,
+                icon: const Icon(Icons.add),
+              ),
             ],
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.xs, AppSpace.sm),
-          child: QuickField(model: model, controller: widget.quickController, focusNode: widget.quickFocus, onOpenSession: widget.onOpenSession),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            0,
+            AppSpace.xs,
+            AppSpace.sm,
+          ),
+          child: QuickField(
+            model: model,
+            controller: widget.quickController,
+            focusNode: widget.quickFocus,
+            onOpenSession: widget.onOpenSession,
+          ),
         ),
         Expanded(
           child: ListView.separated(
             key: const ValueKey('watch-list'),
-            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xs, AppSpace.xs, AppSpace.lg),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpace.lg,
+              AppSpace.xs,
+              AppSpace.xs,
+              AppSpace.lg,
+            ),
             itemCount: model.watches.length + 1,
-            separatorBuilder: (_, i) => i == 0 && !(model.lastCreated != null || model.quickRunning || model.quickResult != null) ? const SizedBox.shrink() : const SizedBox(height: AppSpace.md),
+            separatorBuilder: (_, i) =>
+                i == 0 &&
+                    !(model.lastCreated != null ||
+                        model.offerSearch != null)
+                ? const SizedBox.shrink()
+                : const SizedBox(height: AppSpace.md),
             itemBuilder: (context, i) {
               if (i == 0) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     QuickCreatedBanner(model: model),
-                    if (model.lastCreated != null && (model.quickRunning || model.quickResult != null)) const SizedBox(height: AppSpace.sm),
-                    if (model.quickRunning || model.quickResult != null)
-                      QuickResults(
-                        model: model,
-                        onPrompt: (t) {
-                          widget.quickController.text = t;
-                          unawaited(model.runQuick(t));
-                        },
-                      ),
+                    if (model.lastCreated != null &&
+                        model.offerSearch != null)
+                      const SizedBox(height: AppSpace.sm),
+                    if (model.offerSearch != null)
+                      OffersResults(model: model),
                   ],
                 );
               }
@@ -225,8 +300,16 @@ class VendorStrip extends StatelessWidget {
     return Container(
       key: const ValueKey('vendor-strip'),
       width: 40,
-      margin: const EdgeInsets.fromLTRB(AppSpace.xs, AppSpace.sm, AppSpace.sm, AppSpace.sm),
-      decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: BorderRadius.circular(cornerSizes(context).control)),
+      margin: const EdgeInsets.fromLTRB(
+        AppSpace.xs,
+        AppSpace.sm,
+        AppSpace.sm,
+        AppSpace.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(cornerSizes(context).control),
+      ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -235,9 +318,18 @@ class VendorStrip extends StatelessWidget {
           child: Column(
             children: [
               const SizedBox(height: AppSpace.xs),
-              IconButton(key: const ValueKey('vendors-show'), tooltip: tr('Show the shops (])'), onPressed: onShow, icon: const Icon(Icons.chevron_left)),
+              IconButton(
+                key: const ValueKey('vendors-show'),
+                tooltip: tr('Show the shops (])'),
+                onPressed: onShow,
+                icon: const Icon(Icons.chevron_left),
+              ),
               const SizedBox(height: AppSpace.sm),
-              Icon(Icons.storefront_outlined, size: 18, color: scheme.onSurfaceVariant),
+              Icon(
+                Icons.storefront_outlined,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
             ],
           ),
         ),
@@ -262,7 +354,13 @@ class ColumnDivider extends StatelessWidget {
       onHorizontalDragEnd: (_) => onEnd(),
       child: SizedBox(
         width: AppSpace.md,
-        child: Center(child: VerticalDivider(width: 1, thickness: 1, color: Theme.of(context).colorScheme.outlineVariant)),
+        child: Center(
+          child: VerticalDivider(
+            width: 1,
+            thickness: 1,
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
       ),
     ),
   );
@@ -270,7 +368,13 @@ class ColumnDivider extends StatelessWidget {
 
 /// A centred message, a muted line and one action: never a blank area.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.title, required this.text, this.action});
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.text,
+    this.action,
+  });
   final IconData icon;
   final String title, text;
   final Widget? action;
@@ -285,10 +389,23 @@ class EmptyState extends StatelessWidget {
           children: [
             Icon(icon, size: 40, color: scheme.onSurfaceVariant),
             const SizedBox(height: AppSpace.md),
-            Text(title, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600), textAlign: TextAlign.center),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: AppSpace.xs),
-            Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant), textAlign: TextAlign.center),
-            if (action != null) ...[const SizedBox(height: AppSpace.lg), action!],
+            Text(
+              text,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+            if (action != null) ...[
+              const SizedBox(height: AppSpace.lg),
+              action!,
+            ],
           ],
         ),
       ),
@@ -308,12 +425,22 @@ class Badge2 extends StatelessWidget {
     final c = color ?? scheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: c.withValues(alpha: .14), borderRadius: BorderRadius.circular(cornerSizes(context).small)),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: .14),
+        borderRadius: BorderRadius.circular(cornerSizes(context).small),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 12, color: c), const SizedBox(width: 3)],
-          Text(text, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c, fontWeight: FontWeight.w600)),
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: c),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            text,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c, fontWeight: FontWeight.w600),
+          ),
         ],
       ),
     );
@@ -323,7 +450,14 @@ class Badge2 extends StatelessWidget {
 /// One watch: title and the parameters button, best price and its change, the period used,
 /// interval and next check, state badges.
 class WatchCard extends StatelessWidget {
-  const WatchCard({super.key, required this.model, required this.watch, required this.selected, required this.onTap, required this.onParams});
+  const WatchCard({
+    super.key,
+    required this.model,
+    required this.watch,
+    required this.selected,
+    required this.onTap,
+    required this.onParams,
+  });
   final PriceModel model;
   final Watch watch;
   final bool selected;
@@ -338,14 +472,18 @@ class WatchCard extends StatelessWidget {
     final area = model.area(watch.areaId);
     final best = model.best[watch.id];
     final offers = model.offers[watch.id] ?? const <Offer>[];
-    final failed = offers.where((o) => o.status == 'error' || o.status == 'blocked').length;
+    final failed = offers
+        .where((o) => o.status == 'error' || o.status == 'blocked')
+        .length;
     final checking = model.checking.contains(watch.id);
     // a watch without pages has nothing to check
     final next = watch.seedUrls.isEmpty ? null : watch.nextCheck(now);
     final totalDays = watch.periodEnd.difference(watch.periodStart).inDays;
     final dayNow = now.difference(watch.periodStart).inDays + 1;
     final period = watch.ended(now)
-        ? trf('Ended {0}', [day(watch.periodEnd.subtract(const Duration(days: 1)))])
+        ? trf('Ended {0}', [
+            day(watch.periodEnd.subtract(const Duration(days: 1))),
+          ])
         : !watch.started(now)
         ? trf('Starts {0}', [day(watch.periodStart)])
         : trf('Day {0} of {1}', [dayNow, totalDays]);
@@ -353,9 +491,7 @@ class WatchCard extends StatelessWidget {
     final unread = model.unread[watch.id] ?? 0;
     final drop = model.latestDrop[watch.id];
     final badges = <Widget>[
-      if (model.findJob?.watchId == watch.id && watch.id != 0)
-        Badge2(tr('Looking for shops…'), key: ValueKey('finding-${watch.id}'), color: scheme.primary, icon: Icons.travel_explore)
-      else if (checking)
+      if (checking)
         Badge2(tr('Checking…'), color: scheme.primary, icon: Icons.sync),
       if (unread > 0)
         Badge2(
@@ -365,37 +501,69 @@ class WatchCard extends StatelessWidget {
           icon: Icons.trending_down,
         ),
       if (watch.paused) Badge2(tr('Paused'), icon: Icons.pause),
-      if (watch.snoozed(now)) Badge2(tr('Snoozed'), icon: Icons.notifications_paused_outlined),
-      if (!watch.notify) Badge2(tr('No alerts'), icon: Icons.notifications_off_outlined),
+      if (watch.snoozed(now))
+        Badge2(tr('Snoozed'), icon: Icons.notifications_paused_outlined),
+      if (!watch.notify)
+        Badge2(tr('No alerts'), icon: Icons.notifications_off_outlined),
       if (watch.ended(now)) Badge2(tr('Over')),
-      if (failed > 0) Badge2(trf('Not read: {0}', [failed]), color: scheme.error, icon: Icons.error_outline),
-      if (watch.seedUrls.isEmpty) Badge2(tr('No product pages'), color: marks.fresh),
+      if (failed > 0)
+        Badge2(
+          trf('Not read: {0}', [failed]),
+          color: scheme.error,
+          icon: Icons.error_outline,
+        ),
+      if (watch.seedUrls.isEmpty)
+        Badge2(tr('No product pages'), color: marks.fresh),
     ];
     return Material(
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(corners(context)),
-        side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant, width: selected ? 1.5 : 1),
+        side: BorderSide(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+          width: selected ? 1.5 : 1,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.xs, AppSpace.md),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.md,
+            AppSpace.sm,
+            AppSpace.xs,
+            AppSpace.md,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(watch.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleSmall)),
+                  Expanded(
+                    child: Text(
+                      watch.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.titleSmall,
+                    ),
+                  ),
                   if (unread > 0)
                     IconButton(
                       key: ValueKey('mark-read-${watch.id}'),
                       tooltip: tr('Mark the drops as read'),
                       onPressed: () => model.markRead(watch.id),
-                      icon: Icon(Icons.done_all, size: 20, color: marks.running),
+                      icon: Icon(
+                        Icons.done_all,
+                        size: 20,
+                        color: marks.running,
+                      ),
                     ),
-                  IconButton(key: ValueKey('watch-params-${watch.id}'), tooltip: tr('Parameters'), onPressed: onParams, icon: const Icon(Icons.tune, size: 20)),
+                  IconButton(
+                    key: ValueKey('watch-params-${watch.id}'),
+                    tooltip: tr('Parameters'),
+                    onPressed: onParams,
+                    icon: const Icon(Icons.tune, size: 20),
+                  ),
                 ],
               ),
               Padding(
@@ -408,18 +576,50 @@ class WatchCard extends StatelessWidget {
                       spacing: AppSpace.sm,
                       children: [
                         Text(
-                          best == null ? tr('No price yet') : money(best.minor, best.currency),
-                          style: (best == null ? text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant) : text.titleMedium?.copyWith(fontWeight: FontWeight.w700))?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                          best == null
+                              ? tr('No price yet')
+                              : money(best.minor, best.currency),
+                          style:
+                              (best == null
+                                      ? text.bodyMedium?.copyWith(
+                                          color: scheme.onSurfaceVariant,
+                                        )
+                                      : text.titleMedium?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ))
+                                  ?.copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
                         ),
                         if (change != null && best != null)
                           Row(
                             key: ValueKey('change-${watch.id}'),
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (change != 0) Icon(change < 0 ? Icons.arrow_downward : Icons.arrow_upward, size: 14, color: change < 0 ? marks.running : scheme.error),
+                              if (change != 0)
+                                Icon(
+                                  change < 0
+                                      ? Icons.arrow_downward
+                                      : Icons.arrow_upward,
+                                  size: 14,
+                                  color: change < 0
+                                      ? marks.running
+                                      : scheme.error,
+                                ),
                               Text(
-                                change == 0 ? tr('no change') : money(change.abs(), best.currency),
-                                style: text.bodySmall?.copyWith(color: change < 0 ? marks.running : (change > 0 ? scheme.error : scheme.onSurfaceVariant), fontWeight: FontWeight.w600),
+                                change == 0
+                                    ? tr('no change')
+                                    : money(change.abs(), best.currency),
+                                style: text.bodySmall?.copyWith(
+                                  color: change < 0
+                                      ? marks.running
+                                      : (change > 0
+                                            ? scheme.error
+                                            : scheme.onSurfaceVariant),
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ],
                           ),
@@ -427,30 +627,53 @@ class WatchCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpace.sm),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(cornerSizes(context).small),
-                      child: LinearProgressIndicator(key: ValueKey('period-${watch.id}'), value: watch.periodUsed(now), minHeight: 4, backgroundColor: scheme.surfaceContainerHighest),
+                      borderRadius: BorderRadius.circular(
+                        cornerSizes(context).small,
+                      ),
+                      child: LinearProgressIndicator(
+                        key: ValueKey('period-${watch.id}'),
+                        value: watch.periodUsed(now),
+                        minHeight: 4,
+                        backgroundColor: scheme.surfaceContainerHighest,
+                      ),
                     ),
                     const SizedBox(height: AppSpace.xs),
                     Text(
                       [
                         period,
                         intervalName(watch.intervalMinutes),
-                        if (next != null) trf('next check {0}', [fromNow(next, now)]),
+                        if (next != null)
+                          trf('next check {0}', [fromNow(next, now)]),
                         if (area != null) area.name,
                       ].join(' · '),
-                      style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
-                    if (drop != null && drop.oldMinor != null && drop.newMinor != null) ...[
+                    if (drop != null &&
+                        drop.oldMinor != null &&
+                        drop.newMinor != null) ...[
                       const SizedBox(height: AppSpace.xs),
                       Text(
-                        trf('Dropped {0} → {1} at {2}', [money(drop.oldMinor!, drop.currency), money(drop.newMinor!, drop.currency), drop.shop.isEmpty ? '?' : drop.shop]),
+                        trf('Dropped {0} → {1} at {2}', [
+                          money(drop.oldMinor!, drop.currency),
+                          money(drop.newMinor!, drop.currency),
+                          drop.shop.isEmpty ? '?' : drop.shop,
+                        ]),
                         key: ValueKey('drop-line-${watch.id}'),
-                        style: text.bodySmall?.copyWith(color: marks.running, fontWeight: FontWeight.w600),
+                        style: text.bodySmall?.copyWith(
+                          color: marks.running,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                     if (badges.isNotEmpty) ...[
                       const SizedBox(height: AppSpace.sm),
-                      Wrap(spacing: AppSpace.xs, runSpacing: AppSpace.xs, children: badges),
+                      Wrap(
+                        spacing: AppSpace.xs,
+                        runSpacing: AppSpace.xs,
+                        children: badges,
+                      ),
                     ],
                   ],
                 ),
@@ -465,7 +688,13 @@ class WatchCard extends StatelessWidget {
 
 /// The selected watch's shops: a header with Check now, then one card per shop.
 class VendorColumn extends StatefulWidget {
-  const VendorColumn({super.key, required this.model, required this.watch, required this.onNewList, this.onHide});
+  const VendorColumn({
+    super.key,
+    required this.model,
+    required this.watch,
+    required this.onNewList,
+    this.onHide,
+  });
   final PriceModel model;
   final Watch watch;
   final Future<void> Function() onNewList;
@@ -486,45 +715,64 @@ class _VendorColumnState extends State<VendorColumn> {
     final scheme = Theme.of(context).colorScheme;
     final offers = [...model.offers[w.id] ?? const <Offer>[]];
     // counted offers by compared price first, then the others
-    int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.status == 'ok' ? 1 : 2);
+    int rank(Offer o) =>
+        eligibility(o, w).counted ? 0 : (o.status == 'ok' ? 1 : 2);
     offers.sort((a, b) {
       final r = rank(a).compareTo(rank(b));
       if (r != 0) return r;
       return (a.comparedMinor ?? 1 << 50).compareTo(b.comparedMinor ?? 1 << 50);
     });
-    final pending = [for (final u in w.seedUrls) if (!offers.any((o) => o.url == u)) u];
+    final pending = [
+      for (final u in w.seedUrls)
+        if (!offers.any((o) => o.url == u)) u,
+    ];
     final checking = model.checking.contains(w.id);
-    final job = model.findJob;
-    final finding = job != null && job.watchId == w.id;
-    final found = model.lastFind[w.id];
+    final removed = model.services.store.removedPages(w.id);
+    final autoRemoved = model.services.store.autoRemovedCount(w.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.md, AppSpace.lg, AppSpace.sm),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpace.sm,
+            AppSpace.md,
+            AppSpace.lg,
+            AppSpace.sm,
+          ),
           child: Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(w.title, style: text.titleLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      w.title,
+                      style: text.titleLarge,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     Text(
                       [
-                        trf('{0} shops', [w.seedUrls.length]),
-                        w.lastCheckAt == null ? tr('not checked yet') : trf('checked {0}', [stamp(w.lastCheckAt!)]),
+                        w.seedUrls.length == 1 ? tr('1 shop') : trf('{0} shops', [w.seedUrls.length]),
+                        w.lastCheckAt == null
+                            ? tr('not checked yet')
+                            : trf('checked {0}', [stamp(w.lastCheckAt!)]),
                       ].join(' · '),
-                      style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      style: text.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                     if (model.quickRecords[w.id] case final quick?) ...[
                       const SizedBox(height: AppSpace.xs),
                       watchChips(context, model, w, quick),
                     ],
-                    if (w.shopsFound > 0 && w.shopsFoundAt != null)
+                    if (autoRemoved > 0)
                       Text(
-                        w.shopsFound == 1 ? trf('1 shop found automatically on {0}', [day(w.shopsFoundAt!)]) : trf('{0} shops found automatically on {1}', [w.shopsFound, day(w.shopsFoundAt!)]),
-                        key: ValueKey('shops-found-${w.id}'),
-                        style: text.bodySmall?.copyWith(color: markColors(context).running),
+                        trf('{0} pages removed automatically', [autoRemoved]),
+                        key: ValueKey('pages-removed-${w.id}'),
+                        style: text.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                   ],
                 ),
@@ -532,33 +780,54 @@ class _VendorColumnState extends State<VendorColumn> {
               const SizedBox(width: AppSpace.sm),
               if (w.seedUrls.isNotEmpty) ...[
                 IconButton(
-                  key: const ValueKey('header-find-shops'),
-                  tooltip: tr('Find shops'),
-                  onPressed: job != null || checking || model.checkingAll ? null : () => unawaited(model.findShops(w.id)),
+                  key: const ValueKey('header-find-more'),
+                  tooltip: tr('Find more offers'),
+                  onPressed: () => unawaited(model.searchOffers(w.title, watchId: w.id)),
                   icon: const Icon(Icons.travel_explore),
                 ),
                 const SizedBox(width: AppSpace.xs),
               ],
               FilledButton.icon(
                 key: const ValueKey('check-now'),
-                onPressed: checking || model.checkingAll ? null : () => unawaited(model.check(w.id)),
-                icon: checking ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.refresh),
+                onPressed: checking || model.checkingAll
+                    ? null
+                    : () => unawaited(model.check(w.id)),
+                icon: checking
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh),
                 label: Text(checking ? tr('Checking…') : tr('Check now')),
               ),
               if (widget.onHide != null) ...[
                 const SizedBox(width: AppSpace.xs),
-                IconButton(key: const ValueKey('vendors-hide'), tooltip: tr('Hide the shops (])'), onPressed: widget.onHide, icon: const Icon(Icons.chevron_right)),
+                IconButton(
+                  key: const ValueKey('vendors-hide'),
+                  tooltip: tr('Hide the shops (])'),
+                  onPressed: widget.onHide,
+                  icon: const Icon(Icons.chevron_right),
+                ),
               ],
             ],
           ),
         ),
         Expanded(
           child: offers.isEmpty && pending.isEmpty
-              ? FindShopsView(key: ValueKey('find-${w.id}'), model: model, watch: w)
+              ? NoPagesView(
+                  key: ValueKey('find-${w.id}'),
+                  model: model,
+                  watch: w,
+                  onFindMore: () => unawaited(model.searchOffers(w.title, watchId: w.id)),
+                )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.lg, AppSpace.lg),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpace.sm,
+                    AppSpace.xs,
+                    AppSpace.lg,
+                    AppSpace.lg,
+                  ),
                   children: [
-                    if (finding) ...[FindingCard(model: model, job: job), const SizedBox(height: AppSpace.md)],
                     for (final o in offers) ...[
                       VendorCard(
                         key: ValueKey('vendor-${o.url}'),
@@ -566,7 +835,11 @@ class _VendorColumnState extends State<VendorColumn> {
                         watch: w,
                         offer: o,
                         collapsed: _collapsed.contains(o.url),
-                        onToggle: () => setState(() => _collapsed.contains(o.url) ? _collapsed.remove(o.url) : _collapsed.add(o.url)),
+                        onToggle: () => setState(
+                          () => _collapsed.contains(o.url)
+                              ? _collapsed.remove(o.url)
+                              : _collapsed.add(o.url),
+                        ),
                         onNewList: widget.onNewList,
                       ),
                       const SizedBox(height: AppSpace.md),
@@ -576,15 +849,51 @@ class _VendorColumnState extends State<VendorColumn> {
                         key: ValueKey('vendor-$u'),
                         model: model,
                         watch: w,
-                        offer: Offer(watchId: w.id, url: u, domain: Uri.tryParse(u)?.host ?? u, shopName: (Uri.tryParse(u)?.host ?? u).replaceFirst(RegExp(r'^www\.'), '')),
+                        offer: Offer(
+                          watchId: w.id,
+                          url: u,
+                          domain: Uri.tryParse(u)?.host ?? u,
+                          shopName: (Uri.tryParse(u)?.host ?? u).replaceFirst(
+                            RegExp(r'^www\.'),
+                            '',
+                          ),
+                        ),
                         collapsed: _collapsed.contains(u),
-                        onToggle: () => setState(() => _collapsed.contains(u) ? _collapsed.remove(u) : _collapsed.add(u)),
+                        onToggle: () => setState(
+                          () => _collapsed.contains(u)
+                              ? _collapsed.remove(u)
+                              : _collapsed.add(u),
+                        ),
                         onNewList: widget.onNewList,
                       ),
                       const SizedBox(height: AppSpace.md),
                     ],
-                    // pages Find shops offered but couldn't confirm
-                    if (found != null && !finding) FindResultSummary(model: model, watch: w, result: found, onlyOffered: true),
+                    if (removed.isNotEmpty) ...[
+                      Text(tr('Removed pages'), style: text.titleSmall),
+                      const SizedBox(height: AppSpace.xs),
+                      for (final page in removed)
+                        ListTile(
+                          key: ValueKey('removed-${page['url']}'),
+                          dense: true,
+                          title: Text(page['shop'] as String),
+                          subtitle: Text(
+                            '${switch (page['why']) {
+                              'gone' => tr('Page gone'),
+                              'other_product' => tr('Other product'),
+                              'user' => tr('Removed by you'),
+                              _ => tr('Page failing'),
+                            }} · ${day(page['at'] as DateTime)}',
+                          ),
+                          trailing: IconButton(
+                            tooltip: tr('Open in the browser'),
+                            icon: const Icon(Icons.open_in_new),
+                            onPressed: () =>
+                                model.services.open(page['url'] as String),
+                          ),
+                          onTap: () =>
+                              model.services.open(page['url'] as String),
+                        ),
+                    ],
                   ],
                 ),
         ),
@@ -596,7 +905,15 @@ class _VendorColumnState extends State<VendorColumn> {
 /// One shop for the watch: name, the compared price, the pin menu; opened: the picture, price
 /// and shipping, delivery, the shop's payment claims, availability, flags, and the page's URL.
 class VendorCard extends StatelessWidget {
-  const VendorCard({super.key, required this.model, required this.watch, required this.offer, required this.collapsed, required this.onToggle, required this.onNewList});
+  const VendorCard({
+    super.key,
+    required this.model,
+    required this.watch,
+    required this.offer,
+    required this.collapsed,
+    required this.onToggle,
+    required this.onNewList,
+  });
   final PriceModel model;
   final Watch watch;
   final Offer offer;
@@ -616,9 +933,14 @@ class VendorCard extends StatelessWidget {
     final dropped = drop != null && o.id != 0 && drop.offerId == o.id;
     final shop = model.shopOf(o);
     final trust = model.assessmentOf(shop);
-    final outlier = o.id == 0 ? null : priceOutlier(o, model.offers[watch.id] ?? const []);
+    final outlier = o.id == 0
+        ? null
+        : priceOutlier(o, model.offers[watch.id] ?? const []);
     final headline = switch (o.status) {
-      'ok' when o.comparedMinor != null => money(o.comparedMinor!, o.comparedCurrency!),
+      'ok' when o.comparedMinor != null => money(
+        o.comparedMinor!,
+        o.comparedCurrency!,
+      ),
       'link_only' => tr('Link only'),
       'blocked' => tr('Not read'),
       'mismatch' => tr('Other product'),
@@ -628,7 +950,13 @@ class VendorCard extends StatelessWidget {
     final muted = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     return Material(
       color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(corners(context)), side: BorderSide(color: dropped ? marks.running : scheme.outlineVariant, width: dropped ? 1.5 : 1)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(corners(context)),
+        side: BorderSide(
+          color: dropped ? marks.running : scheme.outlineVariant,
+          width: dropped ? 1.5 : 1,
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -637,36 +965,76 @@ class VendorCard extends StatelessWidget {
             key: ValueKey('vendor-toggle-${o.url}'),
             onTap: onToggle,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.xs, AppSpace.xs),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpace.sm,
+                AppSpace.xs,
+                AppSpace.xs,
+                AppSpace.xs,
+              ),
               child: Row(
                 children: [
-                  Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 20, color: scheme.onSurfaceVariant),
+                  Icon(
+                    collapsed ? Icons.chevron_right : Icons.expand_more,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
                   const SizedBox(width: AppSpace.xs),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(o.shopName.isEmpty ? o.domain : o.shopName, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(
+                          o.shopName.isEmpty ? o.domain : o.shopName,
+                          style: text.titleSmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                         if (dropped)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Badge2(
                               key: ValueKey('dropped-${o.url}'),
-                              drop.oldMinor == null ? tr('Dropped') : trf('Dropped from {0}', [money(drop.oldMinor!, drop.currency)]),
+                              drop.oldMinor == null
+                                  ? tr('Dropped')
+                                  : trf('Dropped from {0}', [
+                                      money(drop.oldMinor!, drop.currency),
+                                    ]),
                               color: marks.running,
                               icon: Icons.trending_down,
                             ),
                           ),
-                        if (lists.isNotEmpty || shop != null || outlier?.outlier == true)
+                        if (lists.isNotEmpty ||
+                            shop != null ||
+                            outlier?.outlier == true)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: Wrap(
                               spacing: AppSpace.xs,
                               runSpacing: 2,
                               children: [
-                                if (shop != null) TrustBadge(key: ValueKey('trust-${o.url}'), assessment: trust, onTap: () => showEvidenceDialog(context, model, shop.id)),
-                                if (outlier?.outlier == true) Badge2(key: ValueKey('outlier-${o.url}'), tr('Far below the others'), color: marks.fresh, icon: Icons.price_change_outlined),
-                                for (final l in lists) Badge2(l.name, color: scheme.primary, icon: Icons.push_pin),
+                                if (shop != null)
+                                  TrustBadge(
+                                    key: ValueKey('trust-${o.url}'),
+                                    assessment: trust,
+                                    onTap: () => showEvidenceDialog(
+                                      context,
+                                      model,
+                                      shop.id,
+                                    ),
+                                  ),
+                                if (outlier?.outlier == true)
+                                  Badge2(
+                                    key: ValueKey('outlier-${o.url}'),
+                                    tr('Far below the others'),
+                                    color: marks.fresh,
+                                    icon: Icons.price_change_outlined,
+                                  ),
+                                for (final l in lists)
+                                  Badge2(
+                                    l.name,
+                                    color: scheme.primary,
+                                    icon: Icons.push_pin,
+                                  ),
                               ],
                             ),
                           ),
@@ -676,9 +1044,26 @@ class VendorCard extends StatelessWidget {
                   Text(
                     headline,
                     key: ValueKey('vendor-price-${o.url}'),
-                    style: (o.status == 'ok' ? text.titleSmall?.copyWith(fontWeight: FontWeight.w700) : muted)?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                    style:
+                        (o.status == 'ok'
+                                ? text.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  )
+                                : muted)
+                            ?.copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                   ),
-                  PinButton(model: model, offer: o, onNewList: onNewList, onRemove: watch.seedUrls.contains(o.url) ? () => model.removePage(watch.id, o.url) : null),
+                  PinButton(
+                    model: model,
+                    offer: o,
+                    onNewList: onNewList,
+                    onRemove: watch.seedUrls.contains(o.url)
+                        ? () => model.removePage(watch.id, o.url)
+                        : null,
+                  ),
                 ],
               ),
             ),
@@ -702,67 +1087,195 @@ class VendorCard extends StatelessWidget {
     );
   }
 
-  Widget _details(BuildContext context, Eligibility e, TextStyle? muted, MarkColors marks) {
+  Widget _details(
+    BuildContext context,
+    Eligibility e,
+    TextStyle? muted,
+    MarkColors marks,
+  ) {
     final o = offer;
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    Widget line(IconData icon, String words, {Color? color, Key? key}) => Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 16, color: color ?? scheme.onSurfaceVariant),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(child: Text(words, key: key, style: text.bodyMedium?.copyWith(color: color))),
-        ],
-      ),
-    );
+    Widget line(IconData icon, String words, {Color? color, Key? key}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.xs),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 16, color: color ?? scheme.onSurfaceVariant),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  words,
+                  key: key,
+                  style: text.bodyMedium?.copyWith(color: color),
+                ),
+              ),
+            ],
+          ),
+        );
     final rows = <Widget>[];
-    if (o.title.isNotEmpty) rows.add(Padding(padding: const EdgeInsets.only(bottom: AppSpace.sm), child: Text(o.title, style: muted, maxLines: 2, overflow: TextOverflow.ellipsis)));
+    if (o.title.isNotEmpty)
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.sm),
+          child: Text(
+            o.title,
+            style: muted,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
     switch (o.status) {
       case 'ok':
-        final shipping = o.ships == false ? tr('no delivery here') : o.shippingMinor == null ? tr('shipping unknown') : (o.shippingMinor == 0 ? tr('free shipping') : trf('+ {0} shipping', [money(o.shippingMinor!, o.currency!)]));
-        rows.add(line(Icons.sell_outlined, '${money(o.priceMinor!, o.currency!)} · $shipping'));
+        final shipping = o.ships == false
+            ? tr('no delivery here')
+            : o.shippingMinor == null
+            ? tr('shipping unknown')
+            : (o.shippingMinor == 0
+                  ? tr('free shipping')
+                  : trf('+ {0} shipping', [
+                      money(o.shippingMinor!, o.currency!),
+                    ]));
+        rows.add(
+          line(
+            Icons.sell_outlined,
+            '${money(o.priceMinor!, o.currency!)} · $shipping',
+          ),
+        );
         if (o.comparedCurrency != null && o.comparedCurrency != o.currency) {
-          rows.add(line(Icons.currency_exchange, trf('{0} at the ECB rate of {1}', [money(o.comparedMinor!, o.comparedCurrency!), o.fxDate ?? '?'])));
+          rows.add(
+            line(
+              Icons.currency_exchange,
+              trf('{0} at the ECB rate of {1}', [
+                money(o.comparedMinor!, o.comparedCurrency!),
+                o.fxDate ?? '?',
+              ]),
+            ),
+          );
         }
-        rows.add(o.ships == false
-            ? line(Icons.local_shipping_outlined, tr('Does not deliver to this area.'), color: scheme.error)
-            : line(Icons.local_shipping_outlined, deliveryText(o.deliveryMinDays, o.deliveryMaxDays), color: e.violations.contains('delivery') ? scheme.error : null));
-        rows.add(line(
-          Icons.payments_outlined,
-          o.paymentMethods == null || o.paymentMethods!.isEmpty ? tr('Payment methods unknown') : trf('{0} (the shop’s claim)', [o.paymentMethods!.map(paymentName).join(', ')]),
-          color: e.violations.contains('payment') ? scheme.error : null,
-        ));
-        rows.add(line(Icons.inventory_2_outlined, availabilityName(o.availability), color: o.availability == 'in_stock' ? marks.running : (o.availability == 'out_of_stock' ? scheme.error : null)));
-        if (o.aggregate) rows.add(line(Icons.info_outline, tr('The lowest of several offers on the page: may be another variant.'), color: marks.fresh));
+        rows.add(
+          o.ships == false
+              ? line(
+                  Icons.local_shipping_outlined,
+                  tr('Does not deliver to this area.'),
+                  color: scheme.error,
+                )
+              : line(
+                  Icons.local_shipping_outlined,
+                  deliveryText(o.deliveryMinDays, o.deliveryMaxDays),
+                  color: e.violations.contains('delivery')
+                      ? scheme.error
+                      : null,
+                ),
+        );
+        rows.add(
+          line(
+            Icons.payments_outlined,
+            o.paymentMethods == null || o.paymentMethods!.isEmpty
+                ? tr('Payment methods unknown')
+                : trf('{0} (the shop’s claim)', [
+                    o.paymentMethods!.map(paymentName).join(', '),
+                  ]),
+            color: e.violations.contains('payment') ? scheme.error : null,
+          ),
+        );
+        rows.add(
+          line(
+            Icons.inventory_2_outlined,
+            availabilityName(o.availability),
+            color: o.availability == 'in_stock'
+                ? marks.running
+                : (o.availability == 'out_of_stock' ? scheme.error : null),
+          ),
+        );
+        if (o.aggregate)
+          rows.add(
+            line(
+              Icons.info_outline,
+              tr(
+                'The lowest of several offers on the page: may be another variant.',
+              ),
+              color: marks.fresh,
+            ),
+          );
         final outlier = priceOutlier(o, model.offers[watch.id] ?? const []);
         if (outlier != null && outlier.outlier) {
-          rows.add(line(
-            Icons.price_change_outlined,
-            trf('Far below the other shops (median {0} of {1}): look at the shop’s evidence before you buy.', [money(outlier.median, o.comparedCurrency!), outlier.peers]),
-            color: marks.fresh,
-            key: ValueKey('outlier-line-${o.url}'),
-          ));
+          rows.add(
+            line(
+              Icons.price_change_outlined,
+              trf(
+                'Far below the other shops (median {0} of {1}): look at the shop’s evidence before you buy.',
+                [money(outlier.median, o.comparedCurrency!), outlier.peers],
+              ),
+              color: marks.fresh,
+              key: ValueKey('outlier-line-${o.url}'),
+            ),
+          );
         }
-        final unknown = [for (final u in e.unknowns) if (u != 'variant') u];
+        final unknown = [
+          for (final u in e.unknowns)
+            if (u != 'variant') u,
+        ];
         if (unknown.isNotEmpty && watch.unknownHandling != 'accept') {
-          rows.add(line(Icons.help_outline, watch.unknownHandling == 'exclude' ? tr('Left out: something the watch asks for is unknown.') : tr('Flagged: something the watch asks for is unknown.'), color: marks.fresh));
+          rows.add(
+            line(
+              Icons.help_outline,
+              watch.unknownHandling == 'exclude'
+                  ? tr('Left out: something the watch asks for is unknown.')
+                  : tr('Flagged: something the watch asks for is unknown.'),
+              color: marks.fresh,
+            ),
+          );
         }
       case 'link_only':
-        rows.add(line(Icons.open_in_new, tr('This shop is not read automatically: check the price in the browser.')));
+        rows.add(
+          line(
+            Icons.open_in_new,
+            tr(
+              'This shop is not read automatically: check the price in the browser.',
+            ),
+          ),
+        );
       case 'blocked':
-        rows.add(line(Icons.block, problemText(o.error == 'redirect_refused' ? 'redirect_refused' : 'robots_disallowed'), color: marks.fresh));
+        rows.add(
+          line(
+            Icons.block,
+            problemText(
+              o.error == 'redirect_refused'
+                  ? 'redirect_refused'
+                  : 'robots_disallowed',
+            ),
+            color: marks.fresh,
+          ),
+        );
       case 'mismatch':
-        rows.add(line(Icons.help_outline, problemText('mismatch'), color: marks.fresh));
+        rows.add(
+          line(Icons.help_outline, problemText('mismatch'), color: marks.fresh),
+        );
       case 'pending':
         rows.add(line(Icons.schedule, tr('Check now reads this page.')));
       default:
-        rows.add(line(Icons.error_outline, problemText(o.error), color: scheme.error));
+        rows.add(
+          line(Icons.error_outline, problemText(o.error), color: scheme.error),
+        );
     }
-    if (o.lastCheckedAt != null) rows.add(Padding(padding: const EdgeInsets.only(bottom: AppSpace.xs), child: Text(trf('Checked {0}', [stamp(o.lastCheckedAt!)]), style: muted)));
+    if (o.lastCheckedAt != null)
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpace.xs),
+          child: Text(
+            trf('Checked {0}', [stamp(o.lastCheckedAt!)]),
+            style: muted,
+          ),
+        ),
+      );
     rows.add(_link(context));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    );
   }
 
   Widget _link(BuildContext context) {
@@ -776,7 +1289,16 @@ class VendorCard extends StatelessWidget {
         onTap: () => model.services.open(o.url),
         child: Tooltip(
           message: tr('Open in the browser'),
-          child: Text(o.url, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall?.copyWith(color: scheme.primary, decoration: TextDecoration.underline, decorationColor: scheme.primary)),
+          child: Text(
+            o.url,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall?.copyWith(
+              color: scheme.primary,
+              decoration: TextDecoration.underline,
+              decorationColor: scheme.primary,
+            ),
+          ),
         ),
       ),
     ));
@@ -786,7 +1308,13 @@ class VendorCard extends StatelessWidget {
 /// The pin: puts the shop into a vendor list (or takes it out); the menu has every list and
 /// "New list…".
 class PinButton extends StatelessWidget {
-  const PinButton({super.key, required this.model, required this.offer, required this.onNewList, this.onRemove});
+  const PinButton({
+    super.key,
+    required this.model,
+    required this.offer,
+    required this.onNewList,
+    this.onRemove,
+  });
   final PriceModel model;
   final Offer offer;
   final Future<void> Function() onNewList;
@@ -800,7 +1328,11 @@ class PinButton extends StatelessWidget {
     return PopupMenuButton<int>(
       key: ValueKey('pin-${offer.url}'),
       tooltip: tr('Pin to a vendor list'),
-      icon: Icon(inLists.isEmpty ? Icons.push_pin_outlined : Icons.push_pin, size: 18, color: inLists.isEmpty ? null : Theme.of(context).colorScheme.primary),
+      icon: Icon(
+        inLists.isEmpty ? Icons.push_pin_outlined : Icons.push_pin,
+        size: 18,
+        color: inLists.isEmpty ? null : Theme.of(context).colorScheme.primary,
+      ),
       onSelected: (id) async {
         if (id == -2) {
           onRemove?.call();
@@ -809,7 +1341,9 @@ class PinButton extends StatelessWidget {
         if (id == -1) {
           final before = model.vendorLists.map((l) => l.id).toSet();
           await onNewList();
-          final made = model.vendorLists.where((l) => !before.contains(l.id)).firstOrNull;
+          final made = model.vendorLists
+              .where((l) => !before.contains(l.id))
+              .firstOrNull;
           if (made != null) model.pin(offer, made.id);
           return;
         }
@@ -817,15 +1351,27 @@ class PinButton extends StatelessWidget {
       },
       itemBuilder: (context) => [
         for (final l in model.vendorLists)
-          CheckedPopupMenuItem<int>(key: ValueKey('pin-list-${l.id}'), value: l.id, checked: inLists.contains(l.id), child: Text(l.name)),
+          CheckedPopupMenuItem<int>(
+            key: ValueKey('pin-list-${l.id}'),
+            value: l.id,
+            checked: inLists.contains(l.id),
+            child: Text(l.name),
+          ),
         if (model.vendorLists.isNotEmpty) const PopupMenuDivider(),
-        PopupMenuItem<int>(key: const ValueKey('pin-new-list'), value: -1, child: Text(tr('New list…'))),
+        PopupMenuItem<int>(
+          key: const ValueKey('pin-new-list'),
+          value: -1,
+          child: Text(tr('New list…')),
+        ),
         if (onRemove != null) ...[
           const PopupMenuDivider(),
           PopupMenuItem<int>(
             key: ValueKey('vendor-remove-${offer.url}'),
             value: -2,
-            child: Text(tr('Remove from this watch'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            child: Text(
+              tr('Remove from this watch'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
         ],
       ],
@@ -847,7 +1393,10 @@ class ProductPicture extends StatelessWidget {
     final placeholder = Container(
       width: side,
       height: side,
-      decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(cornerSizes(context).control)),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(cornerSizes(context).control),
+      ),
       child: Icon(Icons.image_outlined, color: scheme.onSurfaceVariant),
     );
     if (!url.startsWith('https://')) return placeholder;
@@ -858,7 +1407,13 @@ class ProductPicture extends StatelessWidget {
         if (bytes == null) return placeholder;
         return ClipRRect(
           borderRadius: BorderRadius.circular(cornerSizes(context).control),
-          child: Image.memory(bytes, width: side, height: side, fit: BoxFit.cover, errorBuilder: (_, _, _) => placeholder),
+          child: Image.memory(
+            bytes,
+            width: side,
+            height: side,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => placeholder,
+          ),
         );
       },
     );

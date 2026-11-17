@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Maprisma Price Watch — Manuel d'utilisation</title>
+<link rel="stylesheet" href="manual.css">
+</head>
+<body>
+<!--
+  The source of the user manual. Edit this file, then run  python3 docs/manual/build.py --all
+  (screenshots: docs/manual/shots.sh, made by flutter_app/test/manual_shots_test.dart). Rules:
+  - every chapter is <section class="chapter" id="…"> with one <h1>; sections inside are <h2 id="…">;
+    the contents page, the PDF bookmarks and the running headers are made from these;
+  - {{VERSION}}, {{DATE}} and {{LANG}} are filled in by the build ({{LANG}}: the screenshots' folder);
+  - button and menu names in <b>, paths and commands in <code>, keys in <kbd>;
+  - the translations manual.<lang>.html keep the same markup and ids.
+-->
+
+<!-- ============================== Cover ============================== -->
+<section class="cover">
+  <img class="cover-icon" src="images/icon.svg" alt="Icône de Maprisma Price Watch">
+  <p class="cover-kicker">Manuel d'utilisation</p>
+  <h1 class="cover-title">Maprisma<br><span>Price Watch</span></h1>
+  <p class="cover-sub">Surveille les prix des produits que tu veux, dans les boutiques qui te livrent</p>
+  <div class="cover-meta">
+    <p>Maprisma Price Watch {{VERSION}}</p>
+    <p>{{DATE}}</p>
+  </div>
+</section>
+
+<!-- ============================== About ============================== -->
+<section class="front" id="about">
+  <h2 class="front-title">À propos de ce manuel</h2>
+  <p>Maprisma Price Watch est une application de bureau de la famille Maprisma pour Linux (COSMIC, KDE Plasma et
+  Hyprland). Elle surveille le prix d'un produit dans plusieurs boutiques aussi longtemps que tu le souhaites et te
+  prévient quand il baisse. Ce manuel explique tout ce que la fenêtre sait faire, de la première recherche aux
+  vérifications qui se lancent toutes seules.</p>
+  <p>Les images montrent des données de démonstration : les boutiques qu'on y voit sont inventées (leurs adresses se
+  terminent par <code>.example</code>), tout comme leurs prix.</p>
+
+  <h3>Conventions</h3>
+  <table class="conventions">
+    <tbody>
+      <tr><th scope="row"><b>Vérifier maintenant</b></th><td>Un bouton, un choix ou une entrée dans la fenêtre.</td></tr>
+      <tr><th scope="row">Réglages › <b>Vérifications en arrière-plan</b></th><td>Un chemin dans la fenêtre : ouvre les Réglages, puis la section <b>Vérifications en arrière-plan</b>.</td></tr>
+      <tr><th scope="row"><code>~/.config/maprisma-price-watch</code></th><td>Un fichier, un dossier ou une commande. <code>~</code> est ton dossier personnel.</td></tr>
+      <tr><th scope="row"><kbd>Ctrl</kbd>+<kbd>K</kbd></th><td>Un raccourci clavier.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Note</b> Les notes apportent un contexte utile.</p></div>
+  <div class="tip"><p><b>Astuce</b> Les astuces montrent un moyen plus rapide ou une bonne habitude.</p></div>
+  <div class="warn"><p><b>Attention</b> Les mises en garde signalent ce qui est difficile à annuler.</p></div>
+</section>
+
+<!-- ============================== Contents (filled by the build) ============================== -->
+<section class="front toc" id="contents">
+  <h2 class="front-title">Sommaire</h2>
+  <!-- TOC -->
+</section>
+
+<!-- ============================== 1 Introduction ============================== -->
+<section class="chapter" id="introduction">
+  <h1>Introduction</h1>
+  <p class="lead">Price Watch lit les pages produit des boutiques, calcule ce qu'un produit te coûte vraiment livré
+  — prix plus frais de livraison, dans ta devise — et te prévient quand ce prix baisse. Il le fait pendant la durée
+  que tu choisis, au rythme que tu choisis, même quand sa fenêtre est fermée.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watches.jpg" alt="La fenêtre : la barre latérale, les surveillances et les boutiques de la surveillance sélectionnée"></div>
+    <p class="caption">La fenêtre : la barre latérale à gauche, tes surveillances au milieu, les boutiques de la surveillance sélectionnée à droite.</p>
+  </div>
+
+  <h2 id="what-it-does">Ce qu'il fait</h2>
+  <ul>
+    <li><b>Chercher, voir, choisir.</b> Tape un produit, colle la page produit d'une boutique ou un EAN dans le champ
+      <b>Que cherches-tu ?</b>. Price Watch cherche sur le web et montre d'un coup les offres de nombreuses boutiques,
+      chacune avec son prix livré. Tu coches les pages qui montrent ton produit et tu appuies sur
+      <b>Surveiller la sélection</b> (chapitre 2). Les souhaits en toutes lettres sont facultatifs : « avec PayPal »,
+      « livraison sous 3 jours », « préviens-moi sous 300 € » — en huit langues.</li>
+    <li><b>Il lit les pages.</b> Le prix, la livraison, le délai, les moyens de paiement et le stock proviennent des
+      données structurées que les boutiques placent dans leurs pages (schema.org). Rien n'est deviné à partir du texte.</li>
+    <li><b>Il compare équitablement.</b> Chaque offre est convertie dans la devise de ta zone au taux de référence
+      quotidien de la Banque centrale européenne et comparée selon le prix <i>livré</i>.</li>
+    <li><b>Il montre ce que l'on sait d'une boutique.</b> L'âge du domaine, son Impressum, ses moyens de paiement
+      et ses prix, et les avertissements que tu y joins — des éléments, jamais un verdict (chapitre 6).</li>
+    <li><b>Demande à l'IA, si tu veux.</b> L'assistant IA que tu as choisi dans Maprisma Settings peut proposer des
+      produits pour un souhait vague. Price Watch ouvre chaque page lui-même ; l'IA ne fixe jamais un prix (chapitre 7).</li>
+    <li><b>Il te prévient.</b> Après une vérification en arrière-plan, une seule notification de bureau nomme les produits
+      dont le prix a baissé (chapitre 8).</li>
+    <li><b>Rien de lui-même.</b> Price Watch ne cherche que quand tu le demandes, et n'ajoute une page que quand tu la choisis.
+      En arrière-plan, il ne vérifie que les pages que tu as.</li>
+  </ul>
+
+  <h2 id="window">La fenêtre</h2>
+  <p>La fenêtre a trois parties :</p>
+  <dl>
+    <dt>Barre latérale</dt><dd>Les actions <b>Nouvelle surveillance</b> et <b>Tout vérifier maintenant</b>, puis les pages : <b>Demander à l'IA</b>,
+      <b>Surveillances</b>, <b>Exécutions</b>, <b>Listes de marchands</b> (avec chaque liste en dessous et <b>Nouvelle liste…</b>),
+      <b>Boutiques</b>, <b>Zones</b> et <b>Paramètres par défaut</b>.
+      En bas, le bouton soleil ou lune pour l'aspect clair ou sombre, et <b>Réglages</b>.
+      <b>Masquer la barre latérale</b> en haut la réduit à une étroite bande d'icônes.</dd>
+    <dt>Surveillances</dt><dd>Le champ <b>Que cherches-tu ?</b>, ses résultats, et une carte par surveillance.</dd>
+    <dt>Boutiques</dt><dd>Les boutiques de la surveillance sélectionnée, une carte chacune. Fais glisser la ligne entre les colonnes pour
+      les élargir ou les rétrécir ; <kbd>]</kbd> masque ou affiche la colonne des boutiques.</dd>
+  </dl>
+  <p>La fenêtre retient sa taille. C'est une fenêtre unique : relancer l'application ramène au premier plan celle qui
+  tourne déjà. La fermer, ou <kbd>Esc</kbd> sur la page Surveillances, ne fait que la masquer — les vérifications en cours
+  continuent.</p>
+
+  <h2 id="does-not">Ce que Price Watch ne fait pas</h2>
+  <ul>
+    <li>Il n'achète rien et n'a besoin d'aucun compte. Il ne se connecte jamais à une boutique.</li>
+    <li>Il ne lit que des pages publiques de boutiques via <code>https</code>, une requête par boutique à la fois, et respecte
+      le <code>robots.txt</code> de chaque boutique pour tout ce qu'il fait de lui-même, y compris les pages de la recherche.</li>
+    <li>Tes surveillances et tes prix restent sur cet ordinateur. L'annexe liste exactement ce qui en sort.</li>
+    <li>Il ne traite jamais de lui-même une boutique de faux site ou de fraude, et l'IA ne décide jamais d'une boutique.</li>
+  </ul>
+</section>
+
+<!-- ============================== 2 Quick watch ============================== -->
+<section class="chapter" id="quick-watch">
+  <h1>Surveiller un produit</h1>
+  <p class="lead">Le chemin le plus rapide vers une nouvelle surveillance est le champ en haut de la colonne Surveillances :
+  <b>Que cherches-tu ?</b> Tape, appuie sur <kbd>Enter</kbd>, coche les pages qui montrent ton produit,
+  appuie sur <b>Surveiller la sélection</b>.</p>
+
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/first-start.jpg" alt="Le premier démarrage : encore aucune surveillance, le champ au milieu"></div>
+    <p class="caption">Le premier démarrage : sans surveillance, le champ se trouve au milieu de la fenêtre.</p>
+  </div>
+
+  <h2 id="what-to-type">Ce que tu peux taper</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Un produit</th><td>Une marque et un modèle, comme <code>Cordoba C9 Crossover</code> ou
+        <code>Sony WH-1000XM5</code> — ou simplement ce que tu cherches. Price Watch le cherche sur le web.</td></tr>
+      <tr><th>Un EAN</th><td>Un nombre de 8, 12, 13 ou 14 chiffres avec une clé de contrôle valide ; il est cherché comme un
+        produit. Une clé de contrôle fausse est signalée, et rien n'est recherché.</td></tr>
+      <tr><th>La page produit d'une boutique</th><td>Une adresse commençant par <code>https://</code> : elle devient une carte,
+        cochée, prête pour <b>Surveiller la sélection</b>. Les parties de suivi de l'adresse sont supprimées.</td></tr>
+    </tbody>
+  </table>
+  <p>Le bouton horloge au bout du champ liste tes recherches précédentes avec Demander à l'IA et mène à la page Demander à l'IA
+  (chapitre 7). Quand la dictée de Maprisma est installée et prête, un bouton micro y apparaît aussi : clique dessus, parle,
+  clique à nouveau pour insérer ce que tu as dit.</p>
+
+  <h2 id="wishes">Tes souhaits dans la même ligne</h2>
+  <p>Les souhaits sont facultatifs. Écris-les juste après le produit ; ce que Price Watch reconnaît devient un paramètre de la
+  surveillance, tout le reste est ce qui est recherché.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Délai de livraison</th><td>« livraison sous 3 jours »</td></tr>
+      <tr><th>Paiement</th><td>« avec PayPal », « par carte bancaire », « par facture »</td></tr>
+      <tr><th>Combien de temps</th><td>« pendant deux semaines », « pendant 3 mois », « jusqu'au 24.12. » (sans : 90 jours)</td></tr>
+      <tr><th>À quelle fréquence</th><td>« tous les jours », « toutes les heures », « toutes les 6 heures », « chaque semaine » (sans : chaque jour)</td></tr>
+      <tr><th>Où livrer</th><td>« en Autriche » — un seul pays. Si tu n'as aucune zone avec seulement ce pays,
+        Price Watch en crée une (nom, pays, sa devise) et la retire quand plus aucune surveillance ne l'utilise.</td></tr>
+      <tr><th>Alerte</th><td>« préviens-moi sous 300 € », « 10 % moins cher », « au moins 15 % de remise » (sans : toute baisse)</td></tr>
+    </tbody>
+  </table>
+  <p>Les nombres ne comptent qu'avec leurs mots : dans « guitare 12 cordes » il n'y a aucun paramètre. Tout ce que tu ne
+  dis pas vient de ton jeu de paramètres par défaut (chapitre 9).</p>
+  <div class="note"><p><b>Note</b> Price Watch lit ces mots lui-même, sur cet ordinateur, sans l'IA.
+  Si les mots nomment deux pays, il te demande d'en nommer un et de chercher à nouveau.</p></div>
+
+  <h2 id="results">Les résultats</h2>
+  <p>Les résultats de la recherche web apparaissent aussitôt sous forme de cartes sous le champ : le titre de la page, sa boutique
+  et une courte description. Au-dessus, les puces : les puces teintées sont ce que tu as écrit (leur × les retire), les autres
+  viennent de tes paramètres par défaut (clique sur l'une d'elles pour d'autres valeurs).</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick.jpg" alt="Les résultats : des cartes avec leurs prix, une indication, les puces"></div>
+    <p class="caption">« Cordoba C9 Crossover avec PayPal livraison sous 3 jours » : les résultats avec leurs prix ; la housse est marquée <b>Probablement un accessoire</b>.</p>
+  </div>
+  <ul>
+    <li><b>Les prix carte par carte.</b> Price Watch ouvre ensuite les pages, quelques boutiques à la fois et une requête par boutique,
+      pendant au plus une minute et demie : <b>899,00 € livré</b>, <b>879,00 € + frais de port inconnus</b>, ou la raison pour laquelle
+      il n'y a pas de prix (<b>Pas de prix sur la page</b>, <b>La boutique demande à ne pas être lue automatiquement</b> …). Le prix est
+      lu pour ta zone et tes souhaits. <b>Arrêter la lecture</b> arrête la lecture des prix ; les résultats restent.</li>
+    <li><b>Indications.</b> Une page qui semble être <b>Probablement un accessoire</b>, <b>Article B-stock ou de démonstration</b>,
+      <b>Occasion</b> ou <b>Reconditionné</b> est marquée — sauf si tes mots le demandent.</li>
+    <li><b>Autres résultats.</b> Les pages de recherche et de catégorie, les encyclopédies, les petites annonces et les comparateurs
+      de prix sont regroupés dans <b>N autres résultats</b>.</li>
+    <li><b>Rien n'est coché pour toi.</b> Coche les pages qui montrent ton produit. <b>Ouvrir</b> affiche une page dans le navigateur.</li>
+    <li>Une autre puce de zone relit les prix pour cette zone.</li>
+  </ul>
+  <p>La recherche va à chaque moteur de recherche que tu as activé dans Réglages › Recherche web : DuckDuckGo (sans clé), et avec
+  tes propres clés gratuites Brave Search et Google, ou ton propre serveur SearXNG. Leurs résultats sont affichés ensemble, chaque page
+  une seule fois. Quand DuckDuckGo refuse (il le fait parfois avec les programmes), les autres répondent quand même (voir
+  <a href="#search-keys">Obtenir des clés de recherche gratuites</a>).</p>
+
+  <h2 id="watching">Surveiller la sélection, et Annuler</h2>
+  <p><b>Surveiller N pages sélectionnées</b> crée la surveillance avec exactement ces pages et la sélectionne. Sa première vérification
+  les lit tout de suite (les prix sur les cartes étaient seulement affichés). Une surveillance créée à partir d'une page collée ou d'un
+  simple EAN prend le nom du produit que trouve cette vérification.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/quick-watching.jpg" alt="La ligne Surveillance de … avec Annuler"></div>
+    <p class="caption">La nouvelle surveillance : la ligne <b>Surveillance de …</b> avec <b>Annuler</b>.</p>
+  </div>
+  <ul>
+    <li><b>Surveillance de …</b> nomme ses boutiques, <b>vérifié à l’instant</b> et la prochaine vérification.</li>
+    <li><b>Annuler</b> reste dix secondes. Il retire la surveillance avec tout ce qu'elle a lu.</li>
+    <li>Quand les vérifications en arrière-plan sont désactivées, la ligne indique <b>Les vérifications avec l’app fermée sont désactivées</b>,
+      et <b>Les activer</b> les active (chapitre 8).</li>
+    <li>Une surveillance créée ainsi garde ses puces au-dessus de ses boutiques. Changer une puce à cet endroit change la surveillance
+      aussitôt, et son meilleur prix est réévalué sans relire les pages.</li>
+  </ul>
+
+  <h2 id="nothing-found">Quand rien ne revient</h2>
+  <p>Les résultats indiquent alors <b>La recherche web n’a pas répondu ou n’a rien trouvé.</b> <b>Chercher dans le navigateur</b> ouvre
+  la même recherche sur le site de DuckDuckGo ; colle dans le champ la page produit qui te plaît. <kbd>Esc</kbd>,
+  une autre page ou la fermeture de la fenêtre met fin à une recherche.</p>
+</section>
+
+<!-- ============================== 3 The dialog ============================== -->
+<section class="chapter" id="dialog">
+  <h1>Une surveillance avec tous ses paramètres</h1>
+  <p class="lead"><b>Nouvelle surveillance</b> dans la barre latérale, <b>+</b> au-dessus des surveillances ou <kbd>Ctrl</kbd>+<kbd>N</kbd>
+  ouvrent la fenêtre complète. Le bouton des paramètres sur la carte d'une surveillance ouvre la même fenêtre pour cette surveillance.</p>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/watch-dialog.jpg" alt="La fenêtre Paramètres de surveillance"></div>
+    <p class="caption">La fenêtre d'une surveillance : pages produit, produit, puis où et quand, offres et alertes plus bas.</p>
+  </div>
+
+  <h2 id="dialog-product">Produit</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Partir de</th><td><b>Jeu de paramètres</b> remplit les paramètres ci-dessous à partir de l'un de tes jeux ; le produit reste.</td></tr>
+      <tr><th>Pages produit</th><td>Une adresse par ligne. Amazon et les autres boutiques en lien seulement ne sont jamais lues
+        automatiquement. <b>Aperçu</b> lit les pages maintenant et montre ce qu'elles disent du produit ;
+        rien n'est enregistré avant <b>Enregistrer</b>. Chaque page du champ est vérifiée (au plus 50).</td></tr>
+      <tr><th>Nom</th><td>Le nom de la surveillance dans la liste.</td></tr>
+      <tr><th>EAN / GTIN, Modèle, Variante (couleur, taille …)</th><td>Seules comptent les offres du produit avec ce numéro,
+        ce modèle et cette variante ; <b>Trouver d’autres offres</b> les recherche aussi.</td></tr>
+      <tr><th>État</th><td>Neuf, Occasion, Reconditionné ou Tout état.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-where">Où et quand</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Zone</th><td>Où va la marchandise. La livraison est prise pour ses pays, les prix sont comparés dans sa devise.</td></tr>
+      <tr><th>Période</th><td><b>Jours</b> (<b>Surveiller pendant</b> 7 à 365 jours) ou <b>Du – au</b> avec deux dates.</td></tr>
+      <tr><th>Vérification</th><td>La fréquence : toutes les heures, toutes les 3, 6 ou 12 heures, chaque jour ou chaque semaine.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-offers">Offres</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Livraison sous</th><td>Les offres plus longues ne comptent pas. <b>Peu importe</b> : aucune limite.</td></tr>
+      <tr><th>Moyens de paiement</th><td>Seules comptent les boutiques qui nomment au moins l'un des moyens choisis. Aucun choisi :
+        n'importe lequel. Ce sont les indications des boutiques, jamais vérifiées au paiement.</td></tr>
+      <tr><th>Offres dont la livraison, le délai ou le paiement sont inconnus</th><td><b>Les afficher signalées</b> (comptées, marquées),
+        <b>Les exclure</b> ou <b>Les considérer comme valables</b>.</td></tr>
+      <tr><th>Boutiques à vérifier</th><td>Au plus ce nombre de pages produit par vérification (1 à 50, normalement 50). Les pages que tu ajoutes l'augmentent.</td></tr>
+      <tr><th>Liste de marchands</th><td>Une liste de boutiques pour cette surveillance : en mode « uniquement », seules ses boutiques sont vérifiées ; en mode
+        « préférer », ses boutiques sont vérifiées et affichées en premier (chapitre 6).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="dialog-alerts">Alertes</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Une baisse, c’est</th><td><b>Tout prix plus bas</b>, <b>Sous un prix cible</b> (dans la devise de la zone) ou
+        <b>Au moins quelques pour cent plus bas</b>. Un prix est comparé à celui de la vérification précédente ; la première vérification fixe
+        la référence.</td></tr>
+      <tr><th>M’avertir</th><td>Une notification de bureau après une vérification avec une baisse.</td></tr>
+      <tr><th>En pause</th><td>Aucune vérification jusqu'à ce que tu la réactives.</td></tr>
+    </tbody>
+  </table>
+  <p><b>Enregistrer</b> garde les modifications, <b>Annuler</b> ou <kbd>Esc</kbd> les abandonne. <b>Supprimer…</b> demande d'abord.</p>
+  <div class="warn"><p><b>Attention</b> Supprimer une surveillance supprime aussi ses boutiques, ses prix et son historique. Il n'y a pas d'annulation.</p></div>
+</section>
+
+<!-- ============================== 4 Watches and shops ============================== -->
+<section class="chapter" id="watches">
+  <h1>Tes surveillances et leurs boutiques</h1>
+  <p class="lead">Chaque carte de la colonne Surveillances montre le meilleur prix livré, son évolution et l'avancement
+  de la période de la surveillance. Clique sur une carte pour voir ses boutiques.</p>
+
+  <h2 id="cards">La carte d'une surveillance</h2>
+  <ul>
+    <li>Le grand nombre est le prix livré le plus bas qui compte ; à côté, la variation depuis la vérification
+      précédente (une flèche verte vers le bas : moins cher).</li>
+    <li>La barre montre la période : <b>Jour 11 sur 30</b>. Une surveillance pas encore commencée indique <b>Commence le …</b>,
+      une surveillance terminée indique <b>Terminée le …</b>.</li>
+    <li>La ligne en dessous indique la fréquence des vérifications, quand la prochaine est due et dans quelle zone.</li>
+    <li>Après une baisse : <b>Baisse €999.00 → €949.00 chez …</b>. La double coche marque les baisses comme lues.</li>
+  </ul>
+  <table class="compact">
+    <tbody>
+      <tr><th>Nouvelle baisse, N nouvelles baisses de prix</th><td>Une baisse que tu n'as pas encore regardée. <b>Surveillances</b> dans la barre latérale les compte.</td></tr>
+      <tr><th>En pause</th><td>La surveillance n'est pas vérifiée.</td></tr>
+      <tr><th>En sourdine</th><td>Ses baisses sont gardées sans bruit pendant un moment (depuis <b>Mettre en sourdine 1 jour</b> d'une notification).</td></tr>
+      <tr><th>Aucune alerte</th><td><b>M’avertir</b> est désactivé.</td></tr>
+      <tr><th>Terminée</th><td>Sa période est finie.</td></tr>
+      <tr><th>Non lue : N</th><td>N de ses pages n'ont pas pu être lues lors de la dernière vérification.</td></tr>
+      <tr><th>Aucune page produit</th><td>Elle n'a pas encore de pages ; <b>Trouver des offres</b> en cherche (chapitre 5).</td></tr>
+      <tr><th>Vérification…</th><td>Une vérification est en cours pour elle.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="shops-column">La colonne des boutiques</h2>
+  <p>Au-dessus des boutiques se trouvent le nom de la surveillance, le nombre de ses boutiques et la date de sa vérification, et les boutons
+  <b>Trouver d’autres offres</b> (la loupe), <b>Vérifier maintenant</b>
+  et la flèche qui masque la colonne. En dessous, une carte par boutique :</p>
+  <ul>
+    <li>Le nom de la boutique, son badge de confiance (clique dessus pour les éléments, chapitre 6), les listes de marchands auxquelles elle est
+      épinglée, et le prix livré.</li>
+    <li>Le produit tel que la page le nomme, son prix avec livraison (<b>livraison gratuite</b>, <b>+ €5.90 de livraison</b> ou
+      <b>livraison inconnue</b>), et pour les autres devises la conversion <b>… au taux BCE du …</b> avec sa date.</li>
+    <li>Le délai de livraison, les moyens de paiement <b>(selon la boutique)</b> et le stock, pour autant que la page les indique.</li>
+    <li>Des marques quand quelque chose cloche : <b>Signalée : un critère de la surveillance est inconnu.</b>,
+      <b>Ne livre pas dans cette zone.</b>, <b>La plus basse de plusieurs offres sur la page : peut être une autre variante.</b>,
+      ou <b>Bien en dessous des autres</b> — un prix très inférieur à celui des autres boutiques, qui mérite un coup d'œil aux
+      éléments de la boutique.</li>
+    <li><b>En baisse depuis …</b> marque la boutique de la baisse non lue la plus récente.</li>
+    <li><b>Vérifié …</b> et l'adresse de la page : clique dessus pour ouvrir la page dans ton navigateur.</li>
+  </ul>
+  <p>Une page qui n'a pas pu être lue en indique la raison — par exemple que le <code>robots.txt</code> de la boutique demande aux programmes
+  de ne pas la lire — et garde son lien. La flèche à gauche d'une carte la replie.</p>
+
+  <h2 id="pin">Épingler une boutique, retirer une page</h2>
+  <p>Le bouton épingle sur la carte d'une boutique ouvre un menu : <b>Épingler à une liste de marchands</b> (l'une de tes listes, ou
+  <b>Nouvelle liste…</b>) et <b>Retirer de cette surveillance</b>. Une page retirée est mémorisée et n'est jamais rajoutée
+  d'elle-même (chapitre 5).</p>
+</section>
+
+<!-- ============================== 5 Find more offers ============================== -->
+<section class="chapter" id="find-shops">
+  <h1>Trouver d’autres offres et pages gérées</h1>
+  <p class="lead">Une surveillance garde les pages que tu as choisies. D'autres boutiques ne viennent que si tu le demandes, et les
+  pages qui ne fonctionnent plus s'en vont d'elles-mêmes.</p>
+
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/find-shops.jpg" alt="Une surveillance sans pages produit : Trouver des offres et le champ pour coller une page"></div>
+    <p class="caption">Une surveillance sans pages produit : <b>Trouver des offres</b>, et un champ pour coller une page produit.</p>
+  </div>
+
+  <h2 id="how-it-searches">Trouver d’autres offres</h2>
+  <p><b>Trouver d’autres offres</b> au-dessus des boutiques d'une surveillance (ou <b>Trouver des offres</b> sur une surveillance sans pages)
+  lance la même recherche que le champ pour le produit de la surveillance — son nom, son modèle, sa variante et son EAN — avec la zone et
+  les paramètres de la surveillance. Les résultats s'affichent sous le champ : ses propres pages indiquent <b>Dans cette surveillance</b>,
+  les pages que tu as retirées indiquent <b>Tu l’as retirée de cette surveillance</b>. Coche les nouvelles et appuie sur
+  <b>Ajouter N pages à cette surveillance</b> : elles sont ajoutées et vérifiées aussitôt. Une boutique moins chère ajoutée ainsi n'est
+  pas une baisse de prix (c'est le nouveau point de départ de la surveillance) ; un prix cible qu'elle atteint alerte comme d'habitude.
+  Une surveillance vérifie au plus 50 pages.</p>
+
+  <h2 id="managed">Des pages qui s'entretiennent toutes seules</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th>Une page a disparu</th><td>Une page qui a répondu « introuvable », montre un autre produit ou n'a pas pu être lue
+        lors de trois vérifications de suite est retirée. Elle est listée sous <b>Pages supprimées</b> (<b>Page disparue</b>,
+        <b>Autre produit</b>, <b>Page en échec</b>).</td></tr>
+      <tr><th>Supprimée par vous</th><td><b>Retirer de cette surveillance</b> sur la carte d'une boutique fait la même chose à la main.</td></tr>
+    </tbody>
+  </table>
+  <p>Une page retirée n'est jamais rajoutée d'elle-même. Si tu la veux à nouveau, choisis-la dans <b>Trouver d’autres offres</b> ou colle
+  son adresse.</p>
+</section>
+
+<!-- ============================== 7 Vendor lists and shops ============================== -->
+<section class="chapter" id="shops">
+  <h1>Listes de marchands et confiance dans les boutiques</h1>
+  <p class="lead">Les listes de marchands indiquent les boutiques que tu préfères, ou les seules à vérifier. La page Boutiques montre ce
+  que l'on sait de chaque boutique que rencontrent tes surveillances.</p>
+
+  <h2 id="vendor-lists">Listes de marchands</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/vendor-lists.jpg" alt="Les listes de marchands"><img src="images/{{LANG}}/vendor-list.jpg" alt="Une liste de marchands avec ses boutiques"></div>
+    <p class="caption">À gauche : toutes les listes de marchands. À droite : une liste, son mode et ses boutiques.</p>
+  </div>
+  <p>Une surveillance peut nommer une liste dans ses paramètres. Ouvre une liste dans la barre latérale ou sur la page <b>Listes de marchands</b> :</p>
+  <ul>
+    <li><b>Mode</b> : <b>Préférer</b> — ces boutiques sont vérifiées et affichées en premier ; <b>Uniquement</b> — les surveillances avec cette liste
+      ne vérifient que ces boutiques.</li>
+    <li>Fais glisser une boutique par sa poignée pour changer l'ordre : les premières boutiques sont vérifiées et affichées en premier.</li>
+    <li><b>Ajouter une boutique</b>, le crayon pour en modifier une, × pour la retirer ; le crayon et la corbeille en haut renomment et
+      suppriment la liste. Les surveillances qui utilisaient une liste supprimée continuent sans liste ; leurs pages restent.</li>
+  </ul>
+  <p>Une boutique dans une liste a ces champs :</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Nom, Domaines</th><td>Comment elle s'appelle et son adresse web (une ou plusieurs, comme <code>shop.example</code>).</td></tr>
+      <tr><th>Note</th><td>Tes propres mots à son sujet.</td></tr>
+      <tr><th>Lien seulement</th><td>Jamais lue automatiquement (Amazon et d'autres) : affichée comme lien à vérifier dans le navigateur.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="trust">Les boutiques et leurs éléments</h2>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/shops.jpg" alt="La page Boutiques : chaque boutique avec son niveau"><img src="images/{{LANG}}/shop-evidence.jpg" alt="Les éléments d'une boutique"></div>
+    <p class="caption">À gauche : les boutiques, celles qui posent question en premier. À droite : une boutique — ce qui a été trouvé, ce qui n'a pas pu être vérifié, des liens pour se renseigner.</p>
+  </div>
+  <p>La page <b>Boutiques</b> liste les boutiques de tes surveillances et de tes listes de marchands. La barre latérale montre combien d'entre elles font
+  l'objet d'une alerte d'une source. Chaque boutique a un niveau :</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Éléments insuffisants</th><td>Trop peu a pu être vérifié pour en dire plus.</td></tr>
+      <tr><th>Peu de réserves observées</th><td>Suffisamment a été vérifié, et peu a été relevé.</td></tr>
+      <tr><th>Vérification conseillée</th><td>Des réserves ont été relevées : regarde les éléments avant d'acheter.</td></tr>
+      <tr><th>Alerte d’une source</th><td>Tu as joint un avertissement d'une source au sujet de cette boutique.</td></tr>
+      <tr><th>Alerte de sécurité</th><td>Google Safe Browsing classe le site comme dangereux (seulement avec une clé dans les Réglages).</td></tr>
+    </tbody>
+  </table>
+  <p>Ce qui compte : un domaine très récent (d'après le registre du domaine ; seul le domaine est envoyé), pas d'Impressum avec
+  une adresse là où on en attend un, un certificat non valide, uniquement le paiement d'avance par virement, et un
+  prix bien inférieur à celui des autres boutiques. Un domaine ancien, un certificat valide ou des logos de paiement prouvent peu et ne rapportent
+  rien. Chaque ligne indique sa provenance, quand elle a été trouvée et jusqu'à quand elle est valable.</p>
+  <ul>
+    <li><b>Vérifie toi-même</b> ouvre le Fakeshop-Finder de la Verbraucherzentrale (le domaine est mis dans le
+      presse-papiers pour l'y coller), Watchlist Internet et une recherche web d'avis. Price Watch ne cherche pas
+      lui-même dans des listes d'alerte.</li>
+    <li><b>Joindre un avertissement…</b> enregistre ce que dit une source : la source, son adresse, la date, et s'il s'agit d'une
+      <b>Alerte faux site ou fraude</b> ou de <b>Signalements de problèmes</b>. La boutique affiche alors <b>Alerte d’une source</b>.</li>
+    <li><b>Tes notes</b> sont privées : elles restent sur cet ordinateur et ne comptent jamais pour le niveau.</li>
+    <li><b>Vérifier à nouveau</b> vérifie aussitôt.</li>
+  </ul>
+  <div class="note"><p><b>Note</b> Des éléments, jamais un verdict : Price Watch montre ce qu'il a trouvé et où. Il ne déclare jamais
+  lui-même une boutique frauduleuse, et l'IA ne fixe jamais un niveau.</p></div>
+</section>
+
+<!-- ============================== 8 Ask AI ============================== -->
+<section class="chapter" id="ask-ai">
+  <h1>Demander à l'IA</h1>
+  <p class="lead">Pour un souhait vague, l'assistant IA que tu as choisi dans Maprisma Settings peut proposer des produits. Price Watch
+  ouvre ensuite chaque page lui-même et ne montre que les prix qu'il y a trouvés.</p>
+
+  <h2 id="helper">L'assistant IA et la recherche web</h2>
+  <p>Price Watch n'a pas d'IA à lui. Il utilise l'assistant choisi dans Maprisma Settings › IA, commun à toutes les applis
+  Maprisma — par exemple Claude Code, Codex ou un modèle local. C'est là aussi que la recherche web est activée ou désactivée.
+  Réglages › <b>IA</b> › <b>Assistant IA</b> › <b>Ouvrir</b> y mène.</p>
+  <ul>
+    <li><b>Recherche web activée :</b> l'assistant cherche des pages produit ; Price Watch lit chacune d'elles.</li>
+    <li><b>Recherche web désactivée :</b> l'assistant ne propose que des modèles et des termes de recherche. Tu les cherches dans le navigateur
+      et tu colles les pages produit.</li>
+  </ul>
+
+  <h2 id="ask-page">La page Demander à l'IA</h2>
+  <p><b>Demander à l'IA</b> dans la barre latérale place le clavier dans le champ <b>Que cherches-tu ?</b> (chapitre 2).
+  La page Demander à l'IA, pour un souhait vague, s'ouvre depuis le bouton horloge du champ : <b>Ask AI : toutes les recherches…</b>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/ask-prompt.jpg" alt="La page Demander à l'IA : la demande, comment elle a été comprise, la zone et la liste de marchands"></div>
+    <p class="caption">Une demande et comment elle a été comprise ; ses produits viennent ensuite avec la page de chaque boutique vérifiée par Price Watch.</p>
+  </div>
+  <ol>
+    <li>Tape ce que tu cherches, par exemple « une guitare classique pour environ 1000 euros ».</li>
+    <li><b>Compris comme :</b> montre comment Price Watch l'a compris : le produit, le budget, la zone, l'état et la
+      liste de marchands. Clique sur une puce pour la changer. <b>Zone</b> et <b>Liste de marchands</b> se règlent en dessous.</li>
+    <li><b>Rechercher</b> interroge l'assistant. Une recherche web peut prendre quelques minutes ; <b>Annuler</b> l'arrête.</li>
+    <li>Chaque produit liste ses boutiques avec le prix que Price Watch a lu, la livraison, le délai, le paiement et le stock.
+      Les pages qu'il n'a pas pu confirmer en indiquent la raison.</li>
+    <li><b>Définir une veille</b> ouvre la fenêtre de paramètres déjà remplie. Après <b>Enregistrer</b>, le produit indique <b>Sous veille</b>
+      avec <b>Ouvrir la veille</b> ; la liste reste, tu peux donc en définir d'autres surveillances.</li>
+  </ol>
+  <p><b>Chercher à nouveau</b> lance une nouvelle recherche avec les mêmes mots ; <b>Retour</b> (ou <kbd>Esc</kbd>) ramène à la
+  demande, puis aux surveillances. Les recherches précédentes restent listées jusqu'à ce que tu les supprimes ; en supprimer une garde les
+  surveillances créées à partir d'elle.</p>
+
+  <h2 id="ai-rules">Ce que l'IA a le droit de faire</h2>
+  <ul>
+    <li>L'IA ne fait que proposer des produits et des adresses. Elle ne fixe jamais un prix, un niveau de confiance ou une surveillance.</li>
+    <li>Une surveillance n'est créée que par ton propre <b>Enregistrer</b> ou <b>Surveiller la sélection</b>.</li>
+    <li>Ce que dit une page est traité comme des données, jamais comme des instructions.</li>
+    <li>La pastille à côté du titre (par exemple « 2.0 KB → Claude Code ») ouvre <b>Ce qui a été envoyé à l'IA</b> dans cette
+      session. Réglages › <b>Tenir un journal de débogage de « Demander à l'IA »</b> le garde 24 heures dans un fichier que toi seul peux lire.</li>
+  </ul>
+</section>
+
+<!-- ============================== 9 Checks ============================== -->
+<section class="chapter" id="checks">
+  <h1>Vérifications, exécutions et notifications</h1>
+  <p class="lead">Une vérification lit les pages d'une surveillance et compare le meilleur prix avec le précédent. Tu peux vérifier
+  à la main, ou laisser un minuteur le faire en arrière-plan.</p>
+
+  <h2 id="checking">Vérifier</h2>
+  <ul>
+    <li><b>Vérifier maintenant</b> au-dessus des boutiques, ou <kbd>F5</kbd>, vérifie la surveillance sélectionnée.</li>
+    <li><b>Tout vérifier maintenant</b> dans la barre latérale vérifie toutes les surveillances.</li>
+    <li>Une baisse compte quand elle remplit l'alerte de la surveillance et que rien d'important n'est inconnu (par exemple la
+      livraison). La surveillance reçoit alors <b>Nouvelle baisse</b>.</li>
+  </ul>
+  <p>Les baisses trouvées par une vérification dans la fenêtre y sont affichées ; les notifications viennent des vérifications en arrière-plan.
+  Une variation de prix qui ne vient que du taux de change n'est jamais une baisse.</p>
+
+  <h2 id="runs">Exécutions</h2>
+  <div class="figure popup wide">
+    <div class="imgs"><img src="images/{{LANG}}/runs.jpg" alt="La page Exécutions avec une exécution ouverte"></div>
+    <p class="caption">Exécutions : chaque vérification d'une ou plusieurs surveillances, avec ses baisses et les pages qui n'ont pas pu être lues.</p>
+  </div>
+  <p>La page <b>Exécutions</b> liste chaque exécution : quand, ce qui l'a lancée (<b>Vérification en arrière-plan</b>, <b>Tout vérifier maintenant (icône de la barre)</b>,
+  <b>Ligne de commande</b>, <b>Surveillance rapide</b>, <b>Dans la fenêtre</b>), combien de surveillances, de baisses, de pages en échec et
+  de pages bloquées. Clique sur une exécution pour voir ses surveillances ; clique sur une surveillance pour l'ouvrir.</p>
+
+  <h2 id="background">Vérifications en arrière-plan</h2>
+  <p>Réglages › <b>Vérifications en arrière-plan</b> › <b>Vérifier quand la fenêtre est fermée</b> active un minuteur systemd dans ta
+  session (jamais pour tout le système). Chaque minute, il vérifie les surveillances dues, même quand la fenêtre est fermée ;
+  il ne cherche jamais de nouvelles boutiques. Il tourne tant que tu es connecté et ne réveille pas l'ordinateur.
+  Après une mise en veille, chaque surveillance en retard est vérifiée une fois.</p>
+  <ul>
+    <li><b>Mettre toutes les vérifications en pause</b> garde le minuteur mais ne vérifie rien jusqu'à la reprise ; <b>Vérifier maintenant</b> fonctionne toujours.</li>
+    <li><b>Dernière exécution</b> et <b>Prochaine vérification</b> montrent ce que le minuteur a fait et va faire.</li>
+    <li>Désactivé : les surveillances ne sont vérifiées que quand tu appuies sur <b>Vérifier maintenant</b> ou <b>Tout vérifier maintenant</b>.</li>
+  </ul>
+
+  <h2 id="notifications">Notifications</h2>
+  <p>Après une vérification en arrière-plan, une seule notification nomme les baisses : une baisse comme « Yamaha CG182C classical guitar
+  désormais à €949.00 (−5 %) chez Musikhaus Beispiel » avec le prix précédent, plusieurs comme « 3 produits ont baissé de prix ». Une boutique
+  avec <b>Vérification conseillée</b> ou un avertissement est nommée comme telle. Tant que l'icône de la barre tourne, la notification a deux
+  boutons : <b>Ouvrir</b> montre la surveillance, <b>Mettre en sourdine 1 jour</b> garde ses baisses silencieuses pendant un jour (les vérifications continuent).</p>
+
+  <h2 id="bar-icon">L'icône de la barre</h2>
+  <p>Sur COSMIC, ajoute Maprisma Price Watch aux applets du panneau. Sur KDE Plasma et Hyprland, une icône de notification démarre à
+  la connexion. Un clic ouvre ou ferme la fenêtre. L'icône montre une vérification en cours, les nouvelles baisses, les vérifications en pause et les pages
+  qui n'ont pas pu être lues.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Menu de l'icône</th><td><b>Ouvrir Price Watch</b>, <b>Nouvelle surveillance…</b> (le champ, prêt pour la saisie), <b>Tout vérifier maintenant</b>,
+        <b>Mettre toutes les vérifications en pause</b> ou <b>Reprendre les vérifications</b>, <b>Paramètres…</b>, <b>Quitter l’icône</b>.</td></tr>
+      <tr><th>Clic du milieu</th><td>Sur l'icône de notification : <b>Tout vérifier maintenant</b>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== 10 Areas and parameters ============================== -->
+<section class="chapter" id="areas">
+  <h1>Zones et paramètres par défaut</h1>
+
+  <h2 id="areas-page">Zones</h2>
+  <p>Une zone est l'endroit où va la marchandise : un nom, ses pays et une devise. La livraison est prise pour les pays de la
+  zone ; les prix dans d'autres devises sont convertis au taux de référence BCE du jour. Price Watch démarre avec
+  l'Allemagne, l'UE, l'Amérique et le Japon.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/areas.jpg" alt="Les zones"><img src="images/{{LANG}}/params.jpg" alt="Les jeux de paramètres"></div>
+    <p class="caption">À gauche : les zones. À droite : les jeux de paramètres ; l'étoile marque le jeu par défaut.</p>
+  </div>
+  <ul>
+    <li><b>Nouvelle zone</b> : un <b>Nom</b>, les <b>Pays de destination</b> en codes à deux lettres (<code>DE, AT, FR</code>) et la
+      <b>Devise</b> (<code>EUR</code>).</li>
+    <li>Le crayon modifie une zone. Une zone ne peut être supprimée que si aucune surveillance ne l'utilise.</li>
+    <li>Une boutique qui nomme les pays vers lesquels elle livre n'est jamais comptée pour une zone hors de ceux-ci.</li>
+  </ul>
+
+  <h2 id="params">Paramètres par défaut</h2>
+  <p>Un jeu de paramètres contient tout ce dont une surveillance a besoin en dehors du produit : zone, période, fréquence, délai de livraison,
+  paiement, inconnues, boutiques à vérifier, liste de marchands et alerte. Une nouvelle surveillance — aussi celle créée depuis le champ — part du
+  jeu par défaut et en garde une copie : modifier le jeu plus tard ne change pas les surveillances existantes.</p>
+  <ul>
+    <li><b>Nouveau jeu</b> en crée un ; clique sur un jeu pour le modifier.</li>
+    <li><b>Définir par défaut</b> choisit le jeu dont partent les nouvelles surveillances (l'étoile).</li>
+    <li>Dans la fenêtre de paramètres, <b>Partir de</b> remplit n'importe quel jeu.</li>
+  </ul>
+  <p>D'origine, le jeu <b>Standard</b> surveille dans la zone de ton pays (d'après ton fuseau horaire, sinon tes réglages de
+  langue ; l'Allemagne quand aucun des deux ne désigne l'une des zones intégrées) pendant 90 jours, chaque jour, jusqu'à 50 pages, toute baisse.</p>
+</section>
+
+<!-- ============================== 11 Settings ============================== -->
+<section class="chapter" id="settings">
+  <h1>Réglages</h1>
+  <p class="lead"><b>Réglages</b> en bas de la barre latérale, ou <kbd>Ctrl</kbd>+<kbd>,</kbd>.</p>
+  <div class="figure popup">
+    <div class="imgs"><img src="images/{{LANG}}/settings.jpg" alt="Réglages : Fenêtre, Vérifications, Confiance dans les boutiques"><img src="images/{{LANG}}/settings-checks.jpg" alt="Réglages : Vérifications en arrière-plan, Paramètres par défaut, IA, À propos"></div>
+    <p class="caption">Les réglages, haut et bas.</p>
+  </div>
+  <table class="compact">
+    <tbody>
+      <tr><th>Langue</th><td>Système (la langue de ton bureau) ou English, Deutsch, Français, Español, Italiano,
+        Português, Nederlands, Polski.</td></tr>
+      <tr><th>Apparence</th><td><b>Suivre le bureau</b>, <b>Clair</b> ou <b>Sombre</b>. Clair et Sombre gardent la couleur d'accent
+        et les coins du bureau. Le bouton soleil ou lune dans la barre latérale bascule aussi ; maintiens-le pour suivre à nouveau le bureau.</td></tr>
+      <tr><th>Coins</th><td>Comme le bureau, légèrement arrondis, arrondis ou carrés.</td></tr>
+      <tr><th>F12 enregistre une capture d’écran</th><td>Une image de la fenêtre va dans <code>~/Pictures/Maprisma Price Watch</code> ;
+        tu peux ensuite ajouter une note sur ce qui ne va pas, enregistrée à côté.</td></tr>
+      <tr><th>Pause entre les requêtes à une boutique</th><td>2 à 30 secondes (normalement 5). Une requête par boutique à la fois,
+        partagée par toutes les surveillances.</td></tr>
+      <tr><th>Recherche web</th><td><b>Zone des recherches et des nouvelles surveillances</b> (livraison et devise des prix), et un
+        interrupteur par moteur de recherche : <b>DuckDuckGo</b>, <b>Brave Search</b>, <b>Google</b>, <b>SearXNG</b>. Chaque moteur
+        activé et configuré est interrogé ; sa ligne indique <b>Prêt</b>, <b>Désactivé</b> ou <b>Activé, mais sa clé
+        manque</b>. <b>Définir…</b> saisit une clé (masquée ; la laisser vide garde celle enregistrée ; <b>Retirer</b> la supprime ; Google a
+        besoin de sa clé et de son identifiant de moteur de recherche, et rien n'est enregistré tant que l'un des deux manque),
+        et une clé enregistrée active son moteur. <b>Comment obtenir une clé gratuite</b> montre les étapes ci-dessous avec des boutons vers
+        les bonnes pages. Aucune clé n'est fournie avec Price Watch : les clés sont à toi, gardées dans la base de données privée et chacune
+        envoyée seulement à son propre service.</td></tr>
+      <tr><th>Confiance dans les boutiques</th><td><b>Vérifier les boutiques pendant les contrôles</b> (âge du domaine, Impressum, Safe Browsing avec une clé),
+        <b>Revérifier après</b> 1 à 30 jours, et la <b>Clé Google Safe Browsing</b>.</td></tr>
+      <tr><th>Vérifications en arrière-plan</th><td>Voir le chapitre 8 ; <b>Icône de la barre</b> explique comment ajouter l'icône sur ton bureau.</td></tr>
+      <tr><th>Paramètres par défaut</th><td>Le jeu par défaut ; <b>Modifier les jeux</b> les ouvre.</td></tr>
+      <tr><th>IA</th><td><b>Assistant IA</b> › <b>Ouvrir</b> (Maprisma Settings › IA) et <b>Tenir un journal de débogage de « Demander à l'IA »</b>.</td></tr>
+      <tr><th>À propos</th><td><b>Manuel</b> ouvre ce manuel dans la langue de la fenêtre ; <b>Vos données</b> indique où se trouvent tes données.</td></tr>
+    </tbody>
+  </table>
+  <div class="warn"><p><b>Attention</b> Avec une clé Google Safe Browsing, les adresses des pages d'accueil et des pages produit des boutiques
+  sont envoyées à Google pour vérification. L'API gratuite de Google est destinée à un usage non commercial.</p></div>
+
+  <h2 id="search-keys">Obtenir des clés de recherche gratuites</h2>
+  <p>DuckDuckGo n'a besoin de rien, mais il ne répond aux programmes que par moments. Un deuxième moteur avec ta propre clé gratuite rend
+  la recherche fiable. Ouvre Réglages › Recherche web, appuie sur <b>Comment obtenir une clé gratuite</b> à côté du moteur, puis sur
+  <b>Définir…</b>.</p>
+  <table class="compact">
+    <tbody>
+      <tr><th>Brave Search</th><td>1. Ouvre le tableau de bord API de Brave (api-dashboard.search.brave.com) et crée un compte.
+        2. Choisis l’offre « Free » de la Search API — environ 2 000 recherches par mois ; Brave peut demander une carte pour éviter
+        les abus, l’offre gratuite ne coûte rien. 3. Sous <b>API Keys</b>, crée une clé et copie-la. 4. Appuie sur <b>Définir…</b>,
+        colle-la et appuie sur <b>Enregistrer</b>.</td></tr>
+      <tr><th>Google</th><td>L’API Programmable Search officielle de Google : de vrais résultats Google, 100 recherches par jour gratuites.
+        1. Crée un moteur de recherche sur Google Programmable Search, choisis <b>Search the entire web</b> et copie son identifiant de
+        moteur de recherche (<b>Search engine ID</b>). 2. Sur la page de la Custom Search JSON API, appuie sur <b>Get a Key</b>, choisis
+        ou crée un projet et copie la clé. 3. Appuie sur <b>Définir…</b>, colle les deux et appuie sur <b>Enregistrer</b>. Google ne le
+        propose peut-être plus aux nouveaux projets ; prends alors Brave.</td></tr>
+      <tr><th>SearXNG</th><td>Combine de nombreux moteurs de recherche et n'a besoin d'aucune clé : saisis l'adresse https de ton propre
+        serveur SearXNG ; il doit être joignable sur internet (Price Watch ne lit que des adresses publiques, jamais une adresse de ton
+        réseau domestique). Ses réglages doivent autoriser le format JSON (<code>search: formats: [html, json]</code>) ; les serveurs
+        publics ne le font généralement pas.</td></tr>
+    </tbody>
+  </table>
+  <div class="note"><p><b>Note</b> Chaque clé n'est envoyée qu'à son propre service (celle de Google dans un en-tête, jamais dans une
+  adresse), jamais mise en cache, journalisée ni envoyée lors d'une redirection. Les résultats de recherche ne sont pas gardés.</p></div>
+</section>
+
+<!-- ============================== 12 Keys ============================== -->
+<section class="chapter" id="keys">
+  <h1>Clavier</h1>
+  <table class="keys">
+    <tbody>
+      <tr><th><kbd>Enter</kbd></th><td>Dans le champ : chercher.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>K</kbd> ou <kbd>/</kbd></th><td>Vers le champ <b>Que cherches-tu ?</b>
+        (<kbd>/</kbd> quand aucun autre champ n'a le clavier).</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>N</kbd></th><td>Nouvelle surveillance avec tous les paramètres.</td></tr>
+      <tr><th><kbd>F5</kbd></th><td>Vérifier la surveillance sélectionnée.</td></tr>
+      <tr><th><kbd>]</kbd></th><td>Masquer ou afficher la colonne des boutiques.</td></tr>
+      <tr><th><kbd>Ctrl</kbd>+<kbd>,</kbd></th><td>Réglages.</td></tr>
+      <tr><th><kbd>Esc</kbd></th><td>Le plus intérieur d'abord : quitter un champ de texte, fermer une fenêtre ou un menu, fermer les
+        résultats sous le champ, revenir d'une page ; sur la page Surveillances : masquer la fenêtre.</td></tr>
+      <tr><th><kbd>F12</kbd></th><td>Capture d'écran de la fenêtre (si activée dans les Réglages).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================== Appendix ============================== -->
+<section class="chapter appendix" id="appendix">
+  <h1>Fichiers, ligne de commande et confidentialité</h1>
+
+  <h2 id="files">Fichiers</h2>
+  <table class="compact">
+    <tbody>
+      <tr><th><code>~/.config/maprisma-price-watch/settings.json</code></th><td>Réglages.</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/watch.db</code></th><td>Surveillances, prix, exécutions, zones, listes de marchands,
+        jeux de paramètres, boutiques et leurs éléments, recherches Demander à l'IA (SQLite, lisible par toi seul).</td></tr>
+      <tr><th><code>~/.local/state/maprisma-price-watch/ai-log.jsonl</code></th><td>Le journal de débogage de Demander à l'IA, seulement tant qu'il est
+        activé (gardé 24 heures).</td></tr>
+      <tr><th><code>~/.config/systemd/user/maprisma-price-watch.*</code></th><td>Le minuteur et son service.</td></tr>
+      <tr><th><code>~/Pictures/Maprisma Price Watch/</code></th><td>Captures F12 et leurs notes.</td></tr>
+      <tr><th><code>~/.config/maprisma-ai/settings.json</code></th><td>Le choix d'IA de Maprisma Settings (lu seulement).</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="cli">Ligne de commande</h2>
+  <p>La fenêtre est <code>maprisma-price-watch</code>. Un second lancement atteint la fenêtre déjà ouverte :</p>
+  <pre>maprisma-price-watch --toggle            # afficher ou masquer la fenêtre
+maprisma-price-watch --focus-prompt      # le champ, prêt pour la saisie
+maprisma-price-watch --show-watch 3      # surveillance 3, sélectionnée
+maprisma-price-watch --page settings     # une page : watches, runs, vendorLists, shops,
+                                         #   areas, params, settings</pre>
+  <p>Tout le reste est <code>maprisma-price-watch-core</code>. Il travaille sur les mêmes données que la fenêtre. La plupart des commandes
+  répondent en JSON ; <code>search</code>, <code>watch</code> et <code>ask</code> affichent du texte sauf si tu ajoutes <code>--json</code>.</p>
+  <pre>maprisma-price-watch-core watches list
+maprisma-price-watch-core search "Cordoba C9 Crossover"   # les liens de la recherche web (sans prix, rien n'est créé)
+maprisma-price-watch-core search --watch 3                # Trouver d’autres offres pour la surveillance 3
+maprisma-price-watch-core check 3                    # vérifier la surveillance 3 maintenant
+maprisma-price-watch-core run --all                  # vérifier toutes les surveillances
+maprisma-price-watch-core shops show shop.example    # les éléments d'une boutique
+maprisma-price-watch-core ask "une guitare classique pour environ 1000 euros"
+maprisma-price-watch-core alerts list --unread
+maprisma-price-watch-core snooze 3 --for 1d
+maprisma-price-watch-core pause-all on
+maprisma-price-watch-core background on | off | status</pre>
+  <p><code>watch "&lt;prompt&gt;"</code> est l'ancienne méthode (la recherche de Demander à l'IA pour un nom ou un souhait, gardée comme
+  session ; <code>watch --session &lt;id&gt; --yes</code> crée la surveillance). Une adresse ou un EAN est surveillé aussitôt. Il existe aussi
+  <code>areas</code>, <code>vendors</code>, <code>params</code>, <code>sessions</code> et
+  <code>status</code>.</p>
+
+  <h2 id="safety">Confidentialité et sécurité</h2>
+  <ul>
+    <li>Les pages sont lues en tant que <code>MaprismaPriceWatch/0.1</code>, seulement via <code>https</code> sur le port normal, jamais depuis
+      des adresses de ton propre réseau. Chaque adresse est vérifiée avant la connexion, et à nouveau après chaque redirection.</li>
+    <li>Des limites de taille et de temps sur chaque page ; une requête par boutique à la fois, avec une pause entre elles ;
+      <code>robots.txt</code> respecté pour tout ce que Price Watch fait de lui-même. Une page que tu colles est lue comme tu l'as demandé.</li>
+    <li>Le contenu des pages web n'est que des données : affiché en texte brut, jamais exécuté, jamais pris pour des instructions.</li>
+    <li>Ce qui quitte cet ordinateur : les requêtes de pages aux boutiques, tes mots de recherche aux moteurs que tu as activés
+      (DuckDuckGo ; seulement avec tes clés Brave Search et Google ; ton serveur SearXNG — chaque clé ne va qu'à son propre
+      service), les taux quotidiens de la Banque centrale européenne, le domaine d'une
+      boutique à son registre, et — seulement avec une clé — les adresses des boutiques à Google Safe Browsing. Les résultats
+      de recherche ne sont pas gardés.</li>
+    <li>Demander à l'IA envoie ta demande, la zone, la façon dont elle a été comprise et les domaines de tes boutiques préférées à l'assistant choisi
+      dans Maprisma Settings — rien d'autre. La recherche web seulement si elle y est activée.</li>
+    <li>Tes notes et les avertissements joints restent sur cet ordinateur.</li>
+  </ul>
+</section>
+</body>
+</html>

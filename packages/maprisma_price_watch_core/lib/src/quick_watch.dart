@@ -3,12 +3,14 @@
 ///
 /// - a **product page's address**: the page is read (as the user asked, like Preview) and the
 ///   watch is made at once — the user named the product exactly — with the page's offer as its
-///   first check; Find shops then looks for more shops in the background (the page's identity);
-/// - an **EAN/GTIN**: the watch is made at once; Find shops (and the AI's web search when it is
-///   allowed) fills in shops and the product's name;
-/// - a **product's name**: Find shops (no AI) and Ask AI's search (only with web search allowed)
-///   run together; what the pages confirm becomes one **Ready** product (or 2–5 to choose from
-///   when several models or variants were found), made into a watch by the user's Enter/click;
+///   first check;
+/// - an **EAN/GTIN**: the watch is made at once (pages: Find more offers, the user's pick);
+/// - a **product's name**: Ask AI's search (only with web search allowed); what the pages confirm
+///   becomes one **Ready** product (or 2–5 to choose from when several models or variants were
+///   found), made into a watch by the user's Enter/click;
+///
+/// The window's field uses offer_search.dart instead (simple first: the web search's links, the
+/// user picks the pages); this stays for the CLI's `watch` and Ask AI.
 /// - a **wish**: Ask AI's search; its products ranked, each with Watch.
 ///
 /// The parameters: the default parameter set (copied into the watch), then the prompt's words.
@@ -21,6 +23,7 @@ import 'dart:convert';
 
 import 'domains.dart';
 import 'drops.dart';
+import 'fx.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'quick_prompt.dart';
@@ -28,7 +31,6 @@ import 'search.dart';
 import 'search_service.dart';
 import 'search_store.dart';
 import 'service.dart';
-import 'shop_finder.dart';
 import 'shop_search.dart';
 import 'store.dart';
 
@@ -145,18 +147,23 @@ final class QuickResult {
     return s == null ? quickValues(draft) : quickValues(s.applyTo(Watch(title: draft.title, areaId: s.areaId)));
   }
 
-  /// A chip's × on the Ready card: [field] back to the set's value.
-  void revertDraft(String field) {
+  /// A chip's × on the Ready card: [field] back to the set's value. The set's target is in the
+  /// set's area's currency [setCurrency]: converted to the draft's at [fx] (none: no target).
+  void revertDraft(String field, {String? setCurrency, FxRates? fx}) {
     draft = withQuickValue(draft, field, base[field]);
+    if (field == 'drop' && setCurrency != null) draft = draft.copyWith(dropRule: targetIn(draft.dropRule, setCurrency, area.currency, fx));
     made.remove(field);
   }
 
-  /// A chip's popover on the Ready card.
-  void setDraft(String field, Object? value) => draft = withQuickValue(draft, field, value);
+  /// A chip's popover on the Ready card: the user's value, no longer the prompt's.
+  void setDraft(String field, Object? value) {
+    draft = withQuickValue(draft, field, value);
+    made.remove(field);
+  }
 
   /// The area the watch goes to (id 0: a single-country area to make with the watch).
-  final Area area;
-  final bool areaNew;
+  Area area;
+  bool areaNew;
   final ParamSet? set;
 
   /// Whether the prompt's value of [field] differs from the parameter set's (its chip has ×).
@@ -181,7 +188,6 @@ final class QuickResult {
   String aiReason = '';
   String aiMessage = '';
   int? sessionId;
-  ShopFindResult? find;
   final candidates = <QuickCandidate>[];
 
   /// Browser searches when nothing could be read (the shops', DuckDuckGo).
@@ -219,7 +225,6 @@ final class QuickResult {
     'session_id': sessionId,
     'suggested_target': suggestedTarget,
     'search_condition': searchCondition,
-    'find': find?.toJson(),
     'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
     'candidates': [
       for (final c in candidates)
@@ -249,8 +254,7 @@ final class QuickResult {
       ..aiMessage = '${j['ai_message'] ?? ''}'
       ..sessionId = j['session_id'] as int?
       ..suggestedTarget = j['suggested_target'] as int?
-      ..searchCondition = '${j['search_condition'] ?? 'new'}'
-      ..find = j['find'] is Map ? ShopFindResult.fromJson(j['find'] as Map) : null;
+      ..searchCondition = '${j['search_condition'] ?? 'new'}';
     for (final l in (j['browser_links'] as List? ?? const [])) {
       if (l is Map) r.browserLinks.add((name: '${l['name']}', url: '${l['url']}'));
     }
@@ -289,7 +293,6 @@ final class QuickResult {
     'candidates': [for (final c in candidates) c.toJson()],
     'browser_links': [for (final l in browserLinks) {'name': l.name, 'url': l.url}],
     'created_watch_id': createdWatchId,
-    if (find != null) 'find': {'status': find!.status, 'shops': [for (final s in find!.shops) s.toJson()], 'queries': find!.queries},
   };
 }
 
@@ -306,11 +309,10 @@ final class QuickJob {
 String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
 
 final class QuickWatch {
-  QuickWatch({required this.store, required this.core, this.finder, this.search, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  QuickWatch({required this.store, required this.core, this.search, DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
 
   final PriceStore store;
   final PriceWatchCore core;
-  final ShopFinder? finder;
   final PriceSearch? search;
   final DateTime Function() _clock;
 
@@ -321,13 +323,10 @@ final class QuickWatch {
   QuickJob? _job;
   QuickJob? get job => _job;
 
-  /// Find shops after an address or an EAN made a watch, by watch (tests await it).
-  final background = <int, Future<void>>{};
-
   /// The input as the app reads it (no AI, no network).
-  QuickInput read(String prompt) {
+  QuickInput read(String prompt, {bool asTyped = false}) {
     final set = store.defaultParamSet();
-    return classifyPrompt(prompt, now: _clock(), currency: store.area(set.areaId)?.currency ?? 'EUR');
+    return classifyPrompt(prompt, now: _clock(), currency: store.area(set.areaId)?.currency ?? 'EUR', asTyped: asTyped);
   }
 
   /// The area a prompt's country names: the EU's area for Europe, else an area of exactly that
@@ -346,25 +345,23 @@ final class QuickWatch {
     final j = _job;
     if (j == null) return;
     j.cancelled = true;
-    finder?.cancel();
     search?.cancel();
     _changed();
   }
 
-  /// Reads [prompt] and does what it asks (see the library's comment). An address or an EAN is
-  /// made into a watch here (unless [create] is false); everything else waits for [createWatch].
-  ///
-  /// [country]: the destination the user picked when the prompt named several.
-  Future<QuickResult> run(String prompt, {bool create = true, String? country}) async {
-    if (_job != null) throw StateError('busy');
-    var input = read(prompt);
+  /// The prompt read as a draft watch (the default parameter set, the prompt's words, its area):
+  /// what Quick watch and the offers search (offer_search.dart) start from. Nothing is searched.
+  /// The product's words are searched as typed (no brand/model cut, every "below N" a target).
+  Future<QuickResult> draftFor(String prompt, {String? country}) async => (await _draft(prompt, country: country, asTyped: true)).$1;
+
+  Future<(QuickResult, QuickInput, Area, QuickParams, bool)> _draft(String prompt, {String? country, bool asTyped = false}) async {
+    var input = read(prompt, asTyped: asTyped);
     final set = store.defaultParamSet();
     final code = country ?? input.params.country;
     final (area, areaNew) = code == null ? (store.area(set.areaId) ?? store.areas().first, false) : areaForCountry(code);
     // amounts without a currency are the destination's: read again in it when it differs
     final parsedIn = store.area(set.areaId)?.currency ?? 'EUR';
-    if (area.currency != parsedIn) input = classifyPrompt(prompt, now: _clock(), currency: area.currency);
-    final job = _job = QuickJob(input);
+    if (area.currency != parsedIn) input = classifyPrompt(prompt, now: _clock(), currency: area.currency, asTyped: asTyped);
     var params = input.params;
     final fx = params.dropRule?.kind == 'below' && params.targetCurrency != area.currency || params.underMinor != null && params.underCurrency != area.currency ? await core.rates() : null;
     int? inArea(int? minor, String? currency) {
@@ -385,7 +382,8 @@ final class QuickWatch {
         periodTo: params.periodTo,
         intervalMinutes: params.intervalMinutes,
         country: params.country,
-        dropRule: v == null ? null : DropRule.below(v),
+        // not convertible: no target (said so), never the set's instead
+        dropRule: v == null ? const DropRule.any() : DropRule.below(v),
         underMinor: params.underMinor,
         underCurrency: params.underCurrency,
         targetCurrency: area.currency,
@@ -393,11 +391,31 @@ final class QuickWatch {
         countryChoices: params.countryChoices,
       );
     }
-    final (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, params, area: code == null ? null : area, now: _clock());
+    var (draft, made) = quickDraft(Watch(title: input.rest.isEmpty ? input.prompt : input.rest, areaId: set.areaId), set, params, area: code == null ? null : area, now: _clock());
+    // a lost target is no prompt chip ("No target price set" says it)
+    if (targetLost) made = [for (final f in made) if (f != 'drop') f];
+    // the set's target in another currency than the prompt's area: converted, never carried as
+    // the same number (no rate: no target, said so)
+    if (!made.contains('drop') && draft.dropRule.kind == 'below' && parsedIn != area.currency) {
+      final moved = targetIn(draft.dropRule, parsedIn, area.currency, core.storedRates());
+      draft = draft.copyWith(dropRule: moved);
+      if (moved.kind != 'below') targetLost = true;
+    }
     final r = QuickResult(input: input, draft: draft, made: made, area: area, areaNew: areaNew, set: set)
       ..searchCondition = draft.condition
       ..suggestedTarget = input.kind == QuickKind.wish ? inArea(input.params.underMinor, input.params.underCurrency) : null;
     if (targetLost) r.message = 'no_rate_target';
+    return (r, input, area, params, targetLost);
+  }
+
+  /// Reads [prompt] and does what it asks (see the library's comment). An address or an EAN is
+  /// made into a watch here (unless [create] is false); everything else waits for [createWatch].
+  ///
+  /// [country]: the destination the user picked when the prompt named several.
+  Future<QuickResult> run(String prompt, {bool create = true, String? country}) async {
+    if (_job != null) throw StateError('busy');
+    final (r, input, area, params, targetLost) = await _draft(prompt, country: country);
+    final job = _job = QuickJob(input);
     _changed();
     try {
       if (country == null && input.params.countryChoices.isNotEmpty) {
@@ -412,13 +430,13 @@ final class QuickWatch {
           await _url(r, job, create: create);
         case QuickKind.gtin:
           r.aiReason = 'not_needed';
-          final c = QuickCandidate(title: input.rest.isEmpty ? trf('EAN {0}', [input.gtin]) : input.rest, gtin: input.gtin, condition: draft.condition);
+          final c = QuickCandidate(title: input.rest.isEmpty ? trf('EAN {0}', [input.gtin]) : input.rest, gtin: input.gtin, condition: r.draft.condition);
           r.candidates.add(c);
           r.view = 'created';
           if (create) {
             job.phase = 'creating';
             _changed();
-            final id = await createWatch(r, c, titlePending: input.rest.isEmpty);
+            final id = await createWatch(r, c);
             r.createdWatchId = id;
           }
         case QuickKind.name:
@@ -494,18 +512,7 @@ final class QuickWatch {
 
   Future<void> _name(QuickResult r, QuickJob job) async {
     final input = r.input;
-    final f = finder;
     final s = search;
-    final probe = r.draft.copyWith(title: input.rest, model: input.model);
-    Future<ShopFindResult?> shops() async {
-      if (f == null || f.job != null) return null;
-      try {
-        return await f.find(probe, trigger: 'quick', useAi: false, inArea: r.area);
-      } on StateError {
-        return null;
-      }
-    }
-
     Future<SearchSession?> ai() async {
       if (s == null) {
         r.aiReason = 'no_helper';
@@ -537,26 +544,15 @@ final class QuickWatch {
       }
     }
 
-    final results = await Future.wait<Object?>([shops(), ai()]);
-    r.find = results[0] as ShopFindResult?;
-    _assemble(r, results[1] as SearchSession?);
+    _assemble(r, await ai());
   }
 
-  /// A name's products from what Find shops ([QuickResult.find]) and the AI's search
-  /// ([session]) found.
+  /// A name's products from what the AI's search ([session]) found.
   void _assemble(QuickResult r, SearchSession? session) {
     final input = r.input;
     final local = QuickCandidate(title: input.rest, brand: input.brand, model: input.model, condition: r.draft.condition);
-    final find = r.find;
     r.candidates.clear();
     r.browserLinks.clear();
-    if (find != null) {
-      for (final p in find.pages) {
-        if (p.offer == null || !(p.confirmed || p.offered)) continue;
-        local.pages.add(QuickPage(url: p.url, status: p.confirmed ? 'confirmed' : 'possible', reason: p.reason, offer: p.offer!, source: p.source, shop: p.shop));
-      }
-      r.browserLinks.addAll(find.browserLinks);
-    }
     // the AI's products: one that is the named product joins it, the others stay apart
     final others = <QuickCandidate>[];
     for (final p in session?.sorted ?? const <SearchProduct>[]) {
@@ -741,7 +737,10 @@ final class QuickWatch {
   /// limit; [include]: possible ones the user took), the area made when it is new. The pages'
   /// offers are copied in as the watch's first check (no second fetch). [targetMinor]: the
   /// wish's "Set target ≤ N". Returns the watch's id.
-  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool titlePending = false}) async {
+  /// [everyPage]: the pages the user picked from the offers search: all of them go in (no
+  /// identity filter, not one per shop), the first check reads them, and nothing is searched
+  /// afterwards.
+  Future<int> createWatch(QuickResult r, QuickCandidate c, {Set<String> include = const {}, int? targetMinor, bool everyPage = false}) async {
     if (c.watchId != null && store.watch(c.watchId!) != null) return c.watchId!;
     // The final destination first: the draft's area (a chip may have changed it), or the new
     // single-country area the prompt named. The pages read during the search are reused only
@@ -780,14 +779,27 @@ final class QuickWatch {
     // every confirmed page again against the watch's final identity (its GTIN, model, variant):
     // one that doesn't fit is left out; the user's Include goes in, but is read by the check
     final included = {for (final p in c.pages) if (include.contains(p.url) && !p.confirmed) p.url};
-    for (final p in [for (final p in c.confirmed) if (offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
-      if (pages.length >= w.sellerLimit) break;
-      if (pages.any((x) => x.url == p.url) || !shops.add(p.shopKeyOf)) continue;
-      pages.add(p);
+    if (everyPage) {
+      // the pages the user picked, every one (two of one shop, one without a price too); the
+      // first check reads them all
+      for (final p in c.pages) {
+        if (pages.length >= maxSellerLimit) break;
+        if (pages.any((x) => x.url == p.url)) continue;
+        pages.add(p);
+        included.add(p.url);
+      }
+      if (pages.length > w.sellerLimit) w = w.copyWith(sellerLimit: pages.length);
+    } else {
+      for (final p in [for (final p in c.confirmed) if (offerFitsIdentity(p.offer, w)) p, for (final p in c.pages) if (included.contains(p.url)) p]) {
+        if (pages.length >= w.sellerLimit) break;
+        if (pages.any((x) => x.url == p.url) || !shops.add(p.shopKeyOf)) continue;
+        pages.add(p);
+      }
     }
     w = w.copyWith(seedUrls: [for (final p in pages) p.url]);
     // reused only when read for this destination and condition, and confirmed for this identity
-    final reuse = sameDestination && w.condition == r.searchCondition;
+    // (Ask AI's pages; the offers search's picks are always read again: everyPage)
+    final reuse = !everyPage && sameDestination && w.condition == r.searchCondition;
     final saved = store.transaction(() {
       final s = store.addWatch(w, now: _clock());
       final set = r.set;
@@ -800,17 +812,10 @@ final class QuickWatch {
         'base': base,
         'made': {for (final f in made) f: values[f]},
         'area_created': areaCreated ? area.id : null,
-        'title_pending': titlePending,
         'session_id': r.sessionId,
         'created_at': _clock().toUtc().toIso8601String(),
       });
       if (c.productId != null && store.hasSearchProduct(c.productId!)) store.setProductWatch(c.productId!, s.id);
-      // the shop search this came from counts as the watch's (Find shops runs again only a day later)
-      final find = r.find;
-      if (find != null) {
-        final id = store.startShopSearch(s.id, trigger: 'quick', at: find.startedAt);
-        store.finishShopSearch(id, status: find.status, added: pages.where((p) => p.source == 'shop').length, result: find.toJson(), at: find.finishedAt ?? _clock());
-      }
       return s;
     });
     c.watchId = saved.id;
@@ -819,39 +824,8 @@ final class QuickWatch {
     if (pages.isNotEmpty) {
       await core.check(saved.id, trigger: 'quick', prefetched: reuse ? {for (final p in pages) if (!included.contains(p.url)) p.url: p.offer} : const {});
     }
-    // an address or an EAN: more shops in the background (the page's identity), the name filled in
-    final kind = r.input.kind;
-    if (kind == QuickKind.url || kind == QuickKind.gtin || pages.isEmpty && kind == QuickKind.wish) {
-      background[saved.id] = _findMore(saved.id);
-    }
     _changed();
     return saved.id;
-  }
-
-  /// Find shops for a watch just made (under the runner lock), the pages it adds checked with the
-  /// offers it read; an EAN's watch gets the cheapest confirmed page's name.
-  Future<void> _findMore(int watchId) async {
-    try {
-      // the pages of the first check (moments ago) are not read again either
-      final fresh = {for (final o in store.offers(watchId)) if (reusableOffer(o)) o.url: o};
-      // with "any drop" a cheaper shop found in these first minutes is no drop (decided in the
-      // check, so the run, the batch and the alerts agree); a target it meets alerts
-      final r = await core.findShops(watchId, trigger: 'quick', thenCheck: true, reuse: true, prefetched: fresh, discovery: true);
-      final q = store.watchQuick(watchId);
-      final w = store.watch(watchId);
-      if (r == null || q == null || w == null) return;
-      if (q['title_pending'] == true) {
-        final named = [for (final p in r.result.confirmed) if (p.title.isNotEmpty) p].firstOrNull;
-        if (named != null) {
-          store.updateWatch(w.copyWith(title: clipTitle(named.title)), now: _clock());
-          store.setWatchQuick(watchId, {...q, 'title_pending': false});
-        }
-      }
-    } on Object {
-      // the watch stays; its first check looks again (once a day)
-    } finally {
-      _changed();
-    }
   }
 
   // --- results kept for a while (CLI `watch --session <id> --pick <n>`) ----------------------
@@ -878,8 +852,6 @@ final class QuickWatch {
     if (store.watch(watchId) == null) return;
     // work still running for it stops (Find shops, its helper); a check that is under way
     // finds the watch gone and writes nothing (ids are never reused)
-    if (finder?.job?.watchId == watchId) finder!.cancel();
-    background.remove(watchId);
     // the watch, its offers, samples and runs; areas a prompt made that nothing uses any more
     store.removeWatch(watchId);
     _changed();
@@ -893,22 +865,42 @@ final class QuickWatch {
     final w = store.watch(watchId);
     if (q == null || w == null || base is! Map || !base.containsKey(field)) return w;
     final made = Map<String, Object?>.from(q['made'] is Map ? q['made'] as Map : const {})..remove(field);
-    final saved = store.updateWatch(withQuickValue(w, field, base[field]), now: _clock());
+    var back = _movedTarget(w, withQuickValue(w, field, base[field]));
+    // the set's target is in the set's area's currency: converted to the watch's
+    final from = base['area'] is int ? store.area(base['area'] as int)?.currency : null, to = store.area(w.areaId)?.currency;
+    if (field == 'drop' && from != null && to != null) back = back.copyWith(dropRule: targetIn(back.dropRule, from, to, core.storedRates()));
+    final saved = store.updateWatch(back, now: _clock());
     store.setWatchQuick(watchId, {...q, 'made': made});
     store.reassessLatest(saved);
     _changed();
     return saved;
   }
 
+  /// [after] (a chip's edit of [before]) in another area's currency: its target converted.
+  Watch _movedTarget(Watch before, Watch after) {
+    if (before.areaId == after.areaId) return after;
+    final from = store.area(before.areaId)?.currency, to = store.area(after.areaId)?.currency;
+    if (from == null || to == null) return after;
+    return after.copyWith(dropRule: targetIn(after.dropRule, from, to, core.storedRates()));
+  }
+
   /// A chip's popover: [field] set to [value] (as [quickValues] writes it); judged again at once.
   Watch? setField(int watchId, String field, Object? value) {
     final w = store.watch(watchId);
     if (w == null) return null;
-    final saved = store.updateWatch(withQuickValue(w, field, value), now: _clock());
+    final saved = store.updateWatch(_movedTarget(w, withQuickValue(w, field, value)), now: _clock());
     store.reassessLatest(saved);
     _changed();
     return saved;
   }
+}
+
+/// [d] moved from currency [from] to [to]: a below-target converted at [fx] (stored rates; none:
+/// no target, `any`), never carried as the same number of minor units (€500 is no ¥500).
+DropRule targetIn(DropRule d, String from, String to, FxRates? fx) {
+  if (d.kind != 'below' || from == to || d.value == null) return d;
+  final v = fx?.convert(d.value!, from, to);
+  return v == null ? const DropRule.any() : DropRule.below(v);
 }
 
 /// A page's product name as a watch's title (one line, at most 160 characters).

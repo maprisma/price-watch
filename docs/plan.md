@@ -11,6 +11,7 @@ described in [architecture.md](architecture.md).
 | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | **done on branch `step-4`** (fake helper and fake shops in tests; the real end-to-end run is still to do: web search is off on this PC), not installed |
 | 4b | **Find shops**: a watch without product pages finds them in the shops' own search pages (no AI) and with the AI's web search when allowed | **done on branch `find-shops`** (fake shops in tests; one real smoke run), not installed |
 | 4c | **Quick watch**: one prompt ("What would you like to watch?") becomes a watch; Find shops and Ask AI do the rest | **done on branch `quick-watch`** (fake shops and helper in tests; one real smoke run without AI), not installed |
+| 4d | **Simple first** (Shop Watch 0.6's concept): the field searches the web, prices card by card, the user picks the pages; Find shops, starter shops and shop lists removed | **done on branch `simple-first`** (worktree maprisma-price-watch-simple; agy review brief docs/review-simple-first-brief.md), not merged |
 | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
 
 ## Step 2 in detail

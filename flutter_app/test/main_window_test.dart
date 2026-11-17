@@ -38,7 +38,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('change-1')), matching: find.byIcon(Icons.arrow_downward)), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('change-1')), matching: find.text('€18.52')), findsOneWidget);
     expect(find.byKey(const ValueKey('period-1')), findsOneWidget);
-    expect(find.textContaining('Day 11 of 30'), findsOneWidget);
+    expect(find.textContaining('Day 11 of 90'), findsOneWidget);
     expect(find.textContaining('Every 6 hours'), findsOneWidget);
     expect(find.text('Paused'), findsOneWidget);
     // vendor cards of watch 1: price, shipping, delivery, payment claims, link
@@ -205,6 +205,29 @@ void main() {
     expect(w.store.watch(1)!.dropRule.toJson(), {'kind': 'below', 'value': 50000});
   });
 
+  testWidgets('changing an amount watch to another currency requires a new target', (tester) async {
+    final w = await openWindow(tester);
+    w.store.updateWatch(w.store.watch(1)!.copyWith(dropRule: const DropRule.below(50000)));
+    w.state(tester).model.reload();
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('watch-params-1')));
+    await settle(tester);
+    await tapChoice(tester, 'param-area');
+    await settle(tester);
+    await tester.tap(find.text('America').last);
+    await settle(tester);
+    final save = tester.widget<FilledButton>(find.byKey(const ValueKey('watch-save')));
+    expect(save.onPressed, isNull);
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('drop-value'))).controller!.text, isEmpty);
+    await tester.ensureVisible(find.byKey(const ValueKey('drop-value')));
+    await tester.enterText(find.byKey(const ValueKey('drop-value')), '300');
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('watch-save')));
+    await settle(tester);
+    expect(w.store.watch(1)!.areaId, 3);
+    expect(w.store.watch(1)!.dropRule, const DropRule.below(30000));
+  });
+
   testWidgets('applying a set with the same target as before shows it again and enables Save', (tester) async {
     final w = await openWindow(tester);
     w.store.updateWatch(w.store.watch(1)!.copyWith(dropRule: const DropRule.below(50000)));
@@ -250,6 +273,22 @@ void main() {
     expect(calls, isNot(contains('hide')));
     await key(tester, LogicalKeyboardKey.escape);
     expect(calls, contains('hide'));
+  });
+
+  testWidgets('a guarded close resets the page before the window can reopen', (tester) async {
+    final calls = recordWindow(tester);
+    final w = await openWindow(tester);
+    await tester.tap(find.byKey(const ValueKey('nav-settings')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('settings-page')), findsOneWidget);
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'maprisma-price-watch/window',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('close-request')),
+      (_) {},
+    );
+    await settle(tester);
+    expect(w.state(tester).home.currentState!.section, Section.watches);
+    expect(calls, contains('close'));
   });
 
   testWidgets('Esc in a text field leaves it first', (tester) async {
@@ -366,7 +405,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('area-save')));
     await settle(tester);
     expect(w.store.areas().last.countries, ['CH', 'LI']);
-    expect(find.text('Switzerland'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('areas-page')), matching: find.text('Switzerland')), findsOneWidget);
   });
 
   testWidgets('appearance: the sun/moon button switches, a long press follows the desktop again', (tester) async {

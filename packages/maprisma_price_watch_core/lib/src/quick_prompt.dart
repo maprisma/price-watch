@@ -262,23 +262,29 @@ final _deliveryPatterns = [
   // de
   '(?:(?:lieferung|lieferbar|geliefert|versand|lieferzeit)\\s+)?innerhalb\\s+(?:von\\s+)?$_n\\s+(?:$_dayUnits)',
   '(?:lieferung|lieferzeit|lieferbar|geliefert)\\s+(?:in\\s+)?(?:max\\.?\\s+|maximal\\s+|höchstens\\s+|bis\\s+)?$_n\\s+(?:$_dayUnits)',
-  'in\\s+$_n\\s+(?:$_dayUnits)\\s+(?:geliefert|lieferbar|da)',
+  'in\\s+$_n\\s+(?:$_dayUnits)\\s+(?:geliefert(?:\\s+werden)?|lieferbar|da)',
   // fr
   '(?:(?:livré|livrée|livraison|expédié)\\s+)?(?:sous|en\\s+moins\\s+de|d\'ici)\\s+$_n\\s+(?:$_dayUnits)',
   'livraison\\s+(?:en\\s+)?$_n\\s+(?:$_dayUnits)',
+  'sous\\s+$_n\\s+(?:$_dayUnits)',
   // es
   '(?:entrega|envío|envio|entregado|recibir(?:lo)?)\\s+en\\s+(?:menos\\s+de\\s+|un\\s+máximo\\s+de\\s+)?$_n\\s+(?:$_dayUnits)',
   'en\\s+menos\\s+de\\s+$_n\\s+(?:$_dayUnits)',
+  'en\\s+$_n\\s+(?:$_dayUnits)',
   // it
   '(?:(?:consegna|consegnato|spedizione)\\s+)?entro\\s+$_n\\s+(?:$_dayUnits)',
   'consegna\\s+in\\s+$_n\\s+(?:$_dayUnits)',
+  'entro\\s+$_n\\s+(?:$_dayUnits)',
   // pt
   '(?:(?:entrega|entregue|envio)\\s+)?(?:em\\s+até|em\\s+no\\s+máximo|dentro\\s+de)\\s+$_n\\s+(?:$_dayUnits)',
+  'em\\s+$_n\\s+(?:$_dayUnits)',
   // nl
   '(?:(?:geleverd|levering|bezorgd|bezorging)\\s+)?binnen\\s+$_n\\s+(?:$_dayUnits)',
+  'in\\s+$_n\\s+(?:$_dayUnits)\\s+(?:geleverd|bezorgd)',
   // pl
   '(?:(?:dostawa|dostawą|dostarczenie|wysyłka)\\s+)?w\\s+ciągu\\s+$_n\\s+(?:$_dayUnits)',
   '(?:dostawa|dostawą|dostarczenie)\\s+(?:do\\s+)?$_n\\s+(?:$_dayUnits)',
+  'w\\s+$_n\\s+(?:$_dayUnits)',
 ];
 
 /// For N days/weeks/months.
@@ -307,7 +313,7 @@ const _paymentWords = <(String, String, bool)>[
   ('tarjeta de crédito', 'card', true), ('carta di credito', 'card', true), ('cartão de crédito', 'card', true), ('creditcard', 'card', true), ('karta kredytowa', 'card', true), ('kartą kredytową', 'card', true),
   ('visa', 'card', false), ('mastercard', 'card', true), ('card', 'card', false), ('karte', 'card', false), ('carte', 'card', false), ('tarjeta', 'card', false), ('carta', 'card', false), ('cartão', 'card', false), ('kaart', 'card', false), ('karta', 'card', false), ('kartą', 'card', false),
   ('auf rechnung', 'invoice', true), ('kauf auf rechnung', 'invoice', true), ('on invoice', 'invoice', true), ('invoice', 'invoice', true), ('rechnung', 'invoice', false), ('facture', 'invoice', false), ('factura', 'invoice', false), ('fattura', 'invoice', false),
-  ('fatura', 'invoice', false), ('op rekening', 'invoice', true), ('factuur', 'invoice', false), ('achteraf betalen', 'invoice', true), ('przelewem po', 'invoice', true), ('faktura', 'invoice', false), ('fakturę', 'invoice', false),
+  ('fatura', 'invoice', false), ('op rekening', 'invoice', true), ('op factuur', 'invoice', true), ('factuur', 'invoice', false), ('achteraf betalen', 'invoice', true), ('przelewem po', 'invoice', true), ('faktura', 'invoice', false), ('fakturę', 'invoice', false), ('fakturą', 'invoice', true),
   ('bank transfer', 'bank_transfer', true), ('wire transfer', 'bank_transfer', true), ('überweisung', 'bank_transfer', true), ('virement', 'bank_transfer', true), ('transferencia', 'bank_transfer', true), ('bonifico', 'bank_transfer', true),
   ('transferência', 'bank_transfer', true), ('overschrijving', 'bank_transfer', true), ('przelew', 'bank_transfer', true), ('przelewem', 'bank_transfer', true),
   ('direct debit', 'direct_debit', true), ('lastschrift', 'direct_debit', true), ('sepa-lastschrift', 'direct_debit', true), ('prélèvement', 'direct_debit', true), ('domiciliación', 'direct_debit', true), ('addebito diretto', 'direct_debit', true),
@@ -612,7 +618,11 @@ bool _modelToken(String t) => RegExp(r'\p{L}', unicode: true).hasMatch(t) && Reg
 ///   preference words) or a known brand followed by a distinguishing word (no preference words);
 ///   else a **wish**. The brand is the word before the model (or the known brand), the model the
 ///   words from it on.
-QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR'}) {
+///
+/// [asTyped] (the field's offers search, simple first): words are the product's words as typed,
+/// parameter phrases taken out — no name/wish classifier, no brand/model cut, every "below/under
+/// N" a target; a number with a wrong check digit is said so only when it is all that was typed.
+QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR', bool asTyped = false}) {
   final text = _squash(prompt);
   final url = _urlIn.firstMatch(text);
   if (url != null) {
@@ -632,6 +642,11 @@ QuickInput classifyPrompt(String prompt, {DateTime? now, String currency = 'EUR'
     }
     final (params, rest) = readQuickParams('${text.substring(0, m.start)} ${text.substring(m.end)}', specific: true, now: now, currency: currency);
     return QuickInput(kind: QuickKind.gtin, prompt: text, rest: rest, gtin: g, params: params);
+  }
+  if (asTyped) {
+    final (params, rest) = readQuickParams(text, specific: true, now: now, currency: currency);
+    final only = badGtin.isNotEmpty && _squash(rest.replaceAll(RegExp(r'[\s-]'), '')) == badGtin;
+    return QuickInput(kind: QuickKind.name, prompt: text, rest: rest, badGtin: only ? badGtin : '', params: params);
   }
   // words: first how they read as a wish (budget only), then as a name if they are one. The
   // reading has already dropped "I am looking for / ich suche / je cherche …" and articles.

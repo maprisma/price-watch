@@ -226,7 +226,8 @@ List<ExtractedProduct> _jsonLd(dom.Document doc, Uri? base) {
 
   final products = <ExtractedProduct>[];
   final seen = <Map>{};
-  for (final n in nodes) {
+  // A graph can define a variant before the group that supplies its common fields.
+  for (final n in [...nodes.where((n) => _isType(n, 'ProductGroup')), ...nodes.where((n) => !_isType(n, 'ProductGroup'))]) {
     if (seen.contains(n)) continue;
     if (_isType(n, 'Product') || _isType(n, 'IndividualProduct') || _isType(n, 'ProductModel')) {
       seen.add(n);

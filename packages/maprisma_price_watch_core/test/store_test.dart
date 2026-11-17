@@ -102,6 +102,8 @@ void main() {
     expect(() => store.addWatch(Watch(title: 'x', areaId: 99)), throwsA(isA<StoreError>()));
     expect(() => store.addWatch(Watch(title: 'x', areaId: 1, seedUrls: ['http://shop.example/'])), throwsA(isA<StoreError>()));
     expect(() => store.addWatch(Watch(title: 'x', areaId: 1, periodFrom: DateTime(2026, 12, 2), periodTo: DateTime(2026, 12, 1))), throwsA(isA<StoreError>()));
+    expect(() => store.addWatch(Watch(title: 'x', areaId: 1, createdAt: DateTime(2026, 11, 15), periodTo: DateTime(2020, 1, 1))), throwsA(isA<StoreError>()));
+    expect(() => store.addWatch(Watch(title: 'x', areaId: 1, seedUrls: ['https://localhost./item'])), throwsA(isA<StoreError>()));
   });
 
   test('best price and its change over the last two runs, eligible samples only', () {
@@ -170,7 +172,7 @@ void main() {
     expect(renamed.name, 'Fast');
     // broken stored params fall back to the standard values
     store.db.execute("UPDATE param_sets SET params = '{\"seller_limit\": \"lots\"}'");
-    expect(store.paramSets().single.sellerLimit, 10);
+    expect(store.paramSets().single.sellerLimit, 50);
   });
 
   test('watch period, progress and next check', () {
@@ -182,6 +184,8 @@ void main() {
     final checked = w.copyWith(lastCheckAt: DateTime(2026, 11, 2, 8));
     expect(checked.nextCheck(DateTime(2026, 11, 2, 9)), DateTime(2026, 11, 2, 14));
     expect(checked.nextCheck(DateTime(2026, 11, 12)), isNull, reason: 'over');
+    final finalDay = w.copyWith(lastCheckAt: DateTime(2026, 11, 10, 22));
+    expect(finalDay.nextCheck(DateTime(2026, 11, 10, 23)), isNull, reason: 'next interval falls after the period');
     expect(checked.copyWith(paused: true).nextCheck(DateTime(2026, 11, 2, 9)), isNull);
     final dated = Watch(title: 'x', areaId: 1, periodFrom: DateTime(2026, 12, 1), periodTo: DateTime(2026, 12, 3));
     expect(dated.periodEnd, DateTime(2026, 12, 4));

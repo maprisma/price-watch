@@ -57,7 +57,10 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   /// Esc that nothing took (rule 5a): leave a field, then Back (a side page to the watches),
   /// then hide the window as `--toggle` does.
   late final esc = EscFallback(
-    onClose: () => unawaited(AppWindow.hide()),
+    onClose: () {
+      home.currentState?.resetForClose();
+      unawaited(AppWindow.hide());
+    },
     sidePage: () => home.currentState?.hasSidePage ?? false,
     onBack: () => home.currentState?.back(),
   );
@@ -85,6 +88,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     AppWindow.listen(onOpen: openWords, onCloseRequest: () async {
       // a resize right before closing is saved first (the process may end)
       await _windowSize.flush();
+      home.currentState?.resetForClose();
       await AppWindow.close();
     });
     HardwareKeyboard.instance.addHandler(_f12);
@@ -133,6 +137,9 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _windowPlace.lifecycle(AppLifecycleStateName.values.byName(state.name));
+    // hidden (the close button while a check runs, the bar's --toggle) or gone: a search under
+    // the field stops; nothing is fetched for a window nobody sees
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.detached) model.closeOffers();
     if (state == AppLifecycleState.resumed && _lookCooling?.isActive != true) _reloadLook();
   }
 

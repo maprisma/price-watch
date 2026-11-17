@@ -3,23 +3,38 @@
 /// (attention), checks paused, background checks on, the last batch and the next due check.
 library;
 
+
 import 'models.dart';
 import 'runner_lock.dart';
 import 'schedule.dart';
 import 'store.dart';
 
 /// The watches that count: not paused, inside their period, with product pages.
-List<Watch> activeWatches(Iterable<Watch> watches, DateTime now) =>
-    [for (final w in watches) if (!w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty) w];
+List<Watch> activeWatches(Iterable<Watch> watches, DateTime now) => [
+  for (final w in watches)
+    if (!w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty)
+      w,
+];
 
 /// Active watches with at least one page that failed or was blocked at their last check.
 int attentionCount(PriceStore store, DateTime now) {
-  final rows = store.db.select("SELECT DISTINCT watch_id FROM offers WHERE status IN ('error', 'blocked')");
+  final rows = store.db.select(
+    "SELECT DISTINCT watch_id FROM offers WHERE status IN ('error', 'blocked')",
+  );
   final ids = {for (final r in rows) r['watch_id'] as int};
-  return activeWatches(store.watches(), now).where((w) => ids.contains(w.id)).length;
+  return activeWatches(
+    store.watches(),
+    now,
+  ).where((w) => ids.contains(w.id)).length;
 }
 
-Map<String, Object?> statusOf(PriceStore store, {required String lockPath, required Map<String, dynamic> settings, required DateTime now, String? procLocks}) {
+Map<String, Object?> statusOf(
+  PriceStore store, {
+  required String lockPath,
+  required Map<String, dynamic> settings,
+  required DateTime now,
+  String? procLocks,
+}) {
   final watches = store.watches();
   final unread = store.unreadCounts().values.fold(0, (a, b) => a + b);
   final last = store.lastBatch();

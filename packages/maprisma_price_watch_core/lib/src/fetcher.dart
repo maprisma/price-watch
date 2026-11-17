@@ -124,6 +124,7 @@ String decodeBody(Uint8List body, String contentType) {
 /// Whether [a] is a public unicast address (not loopback, private, link-local, CGNAT, multicast,
 /// documentation, benchmarking, reserved, or IPv6 forms that embed one of those).
 bool isPublicAddress(InternetAddress a) {
+  if (a.address.contains('%')) return false; // scoped IPv6 is tied to a local interface
   final b = a.rawAddress;
   if (b.length == 4) return _publicV4(b);
   if (b.length != 16) return false;
@@ -138,6 +139,8 @@ bool isPublicAddress(InternetAddress a) {
   if (zero(0, 15) && b[15] == 1) return false; // ::1
   // ::ffff:a.b.c.d (mapped) and ::a.b.c.d (compatible)
   if (zero(0, 10) && b[10] == 0xff && b[11] == 0xff) return _publicV4(b.sublist(12));
+  // ::ffff:0:0/96 embeds IPv4 too (RFC 6052 translated addresses).
+  if (zero(0, 8) && b[8] == 0xff && b[9] == 0xff && b[10] == 0 && b[11] == 0) return _publicV4(b.sublist(12));
   if (zero(0, 12)) return false;
   // 64:ff9b::/96 NAT64 embeds an IPv4 address
   if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && zero(4, 12)) return _publicV4(b.sublist(12));
@@ -146,6 +149,8 @@ bool isPublicAddress(InternetAddress a) {
   if (b[0] == 0xfe && (b[1] & 0xc0) == 0xc0) return false; // fec0::/10 site-local (old)
   if (b[0] == 0xff) return false; // multicast
   if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) return false; // 2001:db8::/32 documentation
+  if (b[0] == 0x20 && b[1] == 0x01 && (b[2] & 0xfe) == 0) return false; // 2001::/23 IETF protocol assignments
+  if (b[0] == 0x20 && b[1] == 0x01 && (b[2] & 0xf0) == 0x20) return false; // 2001:20::/28 ORCHIDv2
   if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0) return false; // 2001::/32 Teredo
   if (b[0] == 0x20 && b[1] == 0x02) return _publicV4(b.sublist(2, 6)); // 2002::/16 6to4
   if (b[0] == 0x01 && zero(1, 8)) return false; // 100::/64 discard
@@ -170,11 +175,22 @@ bool _publicV4(List<int> b) {
 
 /// [text] as a URL we may fetch: https, a host, no user info, port 443; throws [FetchError].
 Uri checkUrl(String text) {
-  final uri = Uri.tryParse(text.trim());
+  final raw = text.trim();
+  if (RegExp(r'[\x00-\x20\x7f]').hasMatch(raw)) throw FetchError('bad_url', text);
+  final uri = Uri.tryParse(raw);
   if (uri == null || !uri.hasScheme || uri.host.isEmpty) throw FetchError('bad_url', text);
   if (uri.scheme.toLowerCase() != 'https') throw FetchError('not_https', text);
-  if (uri.userInfo.isNotEmpty) throw FetchError('bad_url', 'user info in the URL');
+  final authority = raw.substring(raw.indexOf('://') + 3).split(RegExp(r'[/?#]')).first;
+  if (authority.contains('@')) throw FetchError('bad_url', 'user info in the URL');
   if (uri.hasPort && uri.port != 443) throw FetchError('bad_port', '${uri.port}');
+  final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+  if (host == 'localhost' || ['.local', '.localhost', '.test', '.invalid', '.internal', '.arpa', '.onion'].any(host.endsWith)) {
+    throw FetchError('bad_url', text);
+  }
+  // Some resolvers accept shortened, octal or hexadecimal IPv4 notation.
+  final numericLast = RegExp(r'^(?:0x[0-9a-f]+|[0-9]+)$').hasMatch(host.split('.').last);
+  final canonicalV4 = RegExp(r'^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$').hasMatch(host);
+  if (!host.contains(':') && numericLast && !canonicalV4) throw FetchError('bad_url', text);
   return uri.replace(fragment: '').removeFragment();
 }
 
@@ -255,8 +271,20 @@ final class Fetcher {
     bool useCache = true,
     bool Function(Uri uri)? allow,
     FetchBudget? budget,
+    Map<String, String> extraHeaders = const {},
   }) async {
     var uri = checkUrl(url);
+    // only a search API's key and what to accept; each key goes to its own API and nowhere else
+    const keyHosts = {'x-subscription-token': 'api.search.brave.com', 'x-goog-api-key': 'www.googleapis.com'};
+    for (final e in extraHeaders.entries) {
+      final k = e.key.toLowerCase();
+      if (!(k == 'accept' || keyHosts.containsKey(k)) || e.value.isEmpty || e.value.length > 200 || RegExp(r'[\x00-\x1f\x7f]').hasMatch(e.value)) {
+        throw FetchError('bad_header', k);
+      }
+      if (keyHosts.containsKey(k) && uri.host.toLowerCase() != keyHosts[k]) throw FetchError('bad_header', 'a search key goes only to its own service');
+    }
+    // an API's answer (sent with a key) is never kept
+    if (extraHeaders.isNotEmpty) useCache = false;
     if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
     final original = uri.toString();
     if (automated && !await _robotsAllow(uri, budget)) throw FetchError('robots_disallowed', uri.host);
@@ -268,14 +296,16 @@ final class Fetcher {
         'accept-language': 'en;q=0.8, *;q=0.5',
         if (hop == 0 && cached?.etag != null) 'if-none-match': cached!.etag!,
         if (hop == 0 && cached?.lastModified != null) 'if-modified-since': cached!.lastModified!,
+        for (final e in extraHeaders.entries) e.key.toLowerCase(): e.value,
       };
-      final response = await _get(uri, headers, maxBytes, budget: budget);
+      final response = await _get(uri, headers, maxBytes, budget: budget, short: !automated && uri.path == '/robots.txt');
       final status = response.status;
       if (status >= 300 && status < 400 && status != 304) {
         final location = response.headers['location'];
         if (location == null || location.isEmpty) throw FetchError('http_status', 'redirect without a location', status);
         final next = uri.resolve(location);
         if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
+        if (extraHeaders.isNotEmpty) throw FetchError('redirect_refused', '$next');
         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
         uri = checkUrl('$next');
         if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
@@ -317,7 +347,7 @@ final class Fetcher {
   /// One request through the host's queue: resolved, checked, and spaced [gap] from the last.
   /// With a [budget]: no request starts after it is over, waiting (the queue, the pause) ends
   /// with it, and a running request is ended (`aborted`).
-  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body, FetchBudget? budget}) {
+  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes, {List<int>? body, FetchBudget? budget, bool short = false}) {
     final host = uri.host.toLowerCase();
     final before = _hostQueue[host] ?? Future.value();
     final done = Completer<void>();
@@ -327,6 +357,7 @@ final class Fetcher {
     }
 
     Future<void> wait(Future<void> f) => budget == null ? f : Future.any([f, budget.over]);
+    var sent = false;
     return () async {
       try {
         await wait(before);
@@ -343,48 +374,61 @@ final class Fetcher {
             check();
           }
         }
-        final address = await _publicAddress(host);
+        final hop = Stopwatch()..start();
+        final addresses = await _publicAddresses(host);
         check();
-        final t = budget == null || budget.left > timeout ? timeout : budget.left;
-        try {
-          final sent = body == null
-              ? transport.get(uri, address, headers, maxBytes: maxBytes, timeout: t, abort: budget?.over)
-              : transport.post(uri, address, headers, body, maxBytes: maxBytes, timeout: t, abort: budget?.over);
-          final bounded = sent.timeout(t + const Duration(seconds: 2));
-          if (budget == null) return await bounded;
-          // the budget ends a request the transport hasn't ended itself
-          final r = await Future.any<TransportResponse?>([bounded, budget.over.then((_) => null)]);
-          if (r == null) {
-            unawaited(bounded.then((_) {}, onError: (_) {}));
+        FetchError? lastFailure;
+        for (final address in addresses) {
+          check();
+          final left = timeout - hop.elapsed;
+          if (left <= Duration.zero) throw FetchError('timeout', host);
+          final t = budget == null || budget.left > left ? left : budget.left;
+          try {
+            sent = true;
+            final request = body == null
+                ? transport.get(uri, address, headers, maxBytes: maxBytes, timeout: t, abort: budget?.over)
+                : transport.post(uri, address, headers, body, maxBytes: maxBytes, timeout: t, abort: budget?.over);
+            final bounded = request.timeout(t + const Duration(seconds: 2));
+            if (budget == null) return await bounded;
+            // the budget ends a request the transport hasn't ended itself
+            final r = await Future.any<TransportResponse?>([bounded, budget.over.then((_) => null)]);
+            if (r == null) {
+              unawaited(bounded.then((_) {}, onError: (_) {}));
+              check();
+            }
+            return r!;
+          } on TimeoutException {
             check();
+            lastFailure = FetchError('timeout', host);
+          } on FetchError catch (e) {
+            if (e.code != 'network' && e.code != 'timeout') rethrow;
+            lastFailure = e;
+          } on TlsException catch (e) {
+            // An invalid certificate is evidence about this host, not one address.
+            throw FetchError('tls', 'TLS: ${e.message}');
+          } on SocketException catch (e) {
+            check();
+            lastFailure = FetchError('network', e.message);
+          } on HttpException catch (e) {
+            check();
+            lastFailure = FetchError('network', e.message);
           }
-          return r!;
-        } on TimeoutException {
-          check();
-          throw FetchError('timeout', host);
-        } on FetchError {
-          rethrow;
-        } on TlsException catch (e) {
-          // its own code: a certificate that isn't valid is evidence about a shop (trust.dart)
-          throw FetchError('tls', 'TLS: ${e.message}');
-        } on SocketException catch (e) {
-          check();
-          throw FetchError('network', e.message);
-        } on HttpException catch (e) {
-          check();
-          throw FetchError('network', e.message);
         }
+        throw lastFailure ?? FetchError('network', host);
       } finally {
-        _hostDone[host] = _clock();
+        // robots.txt and the page right after it: one second apart, not the whole pause
+        // (only after a request went out: one that ended while waiting leaves the pause as it was)
+        final now = _clock();
+        if (sent) _hostDone[host] = short && gap > const Duration(seconds: 1) ? now.subtract(gap - const Duration(seconds: 1)) : now;
         if (identical(_hostQueue[host], done.future)) _hostQueue.remove(host);
         done.complete();
       }
     }();
   }
 
-  /// The first address of [host] when every address it resolves to is public (a name that
+  /// All addresses of [host] when every address it resolves to is public (a name that
   /// also points somewhere private is refused as a whole).
-  Future<InternetAddress> _publicAddress(String host) async {
+  Future<List<InternetAddress>> _publicAddresses(String host) async {
     final literal = InternetAddress.tryParse(host.replaceAll(RegExp(r'^\[|\]$'), ''));
     final List<InternetAddress> all;
     if (literal != null) {
@@ -398,7 +442,7 @@ final class Fetcher {
     }
     if (all.isEmpty) throw FetchError('dns_failed', host);
     if (!all.every(isPublicAddress)) throw FetchError('private_address', host);
-    return all.firstWhere((a) => a.type == InternetAddressType.IPv4, orElse: () => all.first);
+    return [...all.where((a) => a.type == InternetAddressType.IPv4), ...all.where((a) => a.type != InternetAddressType.IPv4)];
   }
 
   /// robots.txt of [uri]'s host (cached 24 h; an unreachable one 1 h) allows its path.
