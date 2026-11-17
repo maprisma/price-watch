@@ -1,0 +1,1223 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: /mnt/Data/Projects/maprisma-price-watch
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a1dff3-5b8e-71d2-b58c-d2682d874199
+--------
+user
+Design question for Maprisma Price Watch (a Linux desktop app; read docs/proposal.md, docs/architecture.md, docs/plan.md in /mnt/Data/Projects/maprisma-price-watch for what exists). The user (Uwe) asks: "What is the best and easiest way for a user to define a watch? Prompt a product and Ask AI does everything for you."
+
+What exists today:
+- New watch dialog: paste product page URLs, Preview, then many parameters (area, period, interval, delivery days, payment methods, unknown handling, seller limit, vendor list, drop rule, notify), starting from a named default parameter set.
+- Ask AI page: a request ("nylon string guitar for around 1000 euro") -> the app reads budget/area/condition -> the shared AI helper (one-shot; web search only if the shared setting allows it) proposes products + shop URLs -> the app fetches and verifies each page (strict identity, checked prices, trust badges) -> a product list with "Define watch" per product (opens the dialog pre-filled; the list stays).
+- Being built: "Find shops" for a watch without pages: searches shops' own search pages (no AI) and/or AI web search, verifies, adds confirmed pages automatically.
+- Rules: the AI only proposes; the app verifies every price and acts; the user's own click creates a watch; never invent prices; budget is not a target unless the user says so.
+
+Answer concisely (markdown, under 900 words):
+1. The ideal one-step flow from a single prompt to an active watch: what the user types, what the app does automatically, what (if anything) the user must confirm and why, and what the user sees at the end. Cover the cases: a precise product ("Cordoba C9 Crossover"), a vague wish ("a good nylon guitar around 1000 €"), a pasted URL, an EAN. How many clicks.
+2. How parameters are chosen without asking (defaults, from the default parameter set, inferred from the prompt: "under 900", "within 3 days", "PayPal", "for two weeks", "in Austria") and shown as editable chips afterwards.
+3. Where the prompt lives (one field on the Watches page? the sidebar? the bar icon menu?), and keyboard/voice.
+4. What can go wrong (ambiguous product, no web search, nothing verified, wrong variant) and how the flow degrades gracefully.
+5. A minimal implementation plan on top of the existing code (which pieces to reuse). Do not modify files.
+codex
+I’ll read the three design documents, then propose a flow that fits the existing verification and watch-creation rules.
+exec
+/usr/bin/bash -lc 'cat docs/proposal.md docs/architecture.md docs/plan.md' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+# Maprisma Price Watch: proposal (draft 1, 2026-11-15)
+
+**Decided (Uwe, 2026-11-15):**
+- Finding prices: the AI helper's **web search** (free; Maprisma Settings › AI must allow web search),
+  the app checks every product page itself. eBay and a paid search API stay optional, later.
+- Area: **Germany + EU, EUR**; the destination country is chosen per watch.
+- Trust: **evidence + lookup links** (automatic signals, one-click lookups on warning sites, warnings
+  you attach); never an AI verdict.
+- Repo: **public**, `maprisma/price-watch` (pushed only when Uwe says so).
+
+Sources: [brief.md](brief.md) (Uwe's requests and the web research), Antigravity's design
+([round 1](research/antigravity-round1.md)) and Codex's critique ([round 2](research/codex-round2.md)).
+Where they differ, the choice and the reason are given.
+
+## Shape
+
+- Flutter window (`flutter_app/`) + pure-Dart core with a CLI (`packages/maprisma_price_watch_core`),
+  like Maprisma Mail. Family look, Esc order, remembered size, Settings (Language, Corners, F12), 8 languages.
+- **Data:** SQLite for watches, offers, samples, runs and alert events (transactions, one runner lock);
+  JSON for settings (`~/.config/maprisma-price-watch/settings.json`). *(Both agree.)*
+- **Runs while the window is closed:** a systemd user timer ticks **every minute** and starts
+  `maprisma-price-watch-core run --due`; each watch runs at its own interval; after sleep an overdue
+  watch is checked **once** (missed intervals are not replayed). Runs only while you are logged in;
+  no wake from sleep. *(Codex: Antigravity's 15-min tick made hourly checks approximate.)*
+- **Bar icon:** COSMIC applet; KDE/Hyprland SNI tray (a small resident process that also receives the
+  notification buttons). States: idle, running, new drops (count), attention (a source blocked).
+
+## Where prices come from
+
+| Source | v1? | Notes |
+|---|---|---|
+| **Shop product pages** (schema.org JSON-LD → microdata → OpenGraph) | yes | free; robots.txt respected for automated checks; HTTPS only; no private-network URLs; bounded size and rate (one request per shop at a time, a few seconds apart, cached across watches) |
+| **AI helper's web search** (only when Settings › AI allows web search) | yes, for *finding* products | the helper returns candidate products with URLs; the app fetches each page itself and only shows prices it found there ("checked" with time) |
+| **eBay Browse API** | optional | needs a developer key with production approval; seller feedback, delivery estimate, payment methods |
+| **Paid search API** (SerpApi / Google Shopping, your own key) | optional, later | broad multi-shop coverage; costs per request |
+| idealo, Geizhals, Amazon, Google Shopping scraping | **no** | no public API; terms; bot walls. Amazon: links and pasted URLs/ASINs only |
+
+Unknown values (shipping, delivery, payment) stay **unknown** and are shown so; payment logos and
+JSON-LD are the shop's claims, never "verified at checkout".
+
+## Ask AI: a request becomes watches
+
+1. "Look for a nylon string guitar for around 1000 euro" (mic button as everywhere).
+2. The app shows its reading of it (category, budget ≈ €1000 ± 15 %, country, new) to edit.
+3. The helper proposes products (model, variant, shop URLs); the app opens each page and fills in
+   the checked price, shipping, delivery, payment claims and the shop's trust level.
+4. A **list of products**, each with **Define watch** → a dialog pre-filled with the product, seed
+   URLs, country, currency and the defaults (30 days, daily, 10 sellers, any drop). Save adds the watch,
+   the row shows "Watching", and **the list stays** until Back. No silent re-run of the search.
+5. Without web search: the helper can only suggest models and search terms; the list shows them
+   unchecked with "search in the browser" links and a field to paste product URLs.
+
+AI only proposes; the app validates every answer against a closed schema; web pages are data.
+
+## Watches and drops
+
+- A watch: product identity (EAN/GTIN, model, variant, condition), seed URLs or query, **destination
+  country** (and optionally a postcode; "Europe" can't decide shipping), currency (EUR first), period
+  (from–to or N days), interval, max delivery days, payment methods, unknown-handling, seller limit
+  (default 10), preferred-vendor mode, drop rule, notify on/off.
+- Compared price: item + known shipping to the destination, as the shop quotes it (VAT never guessed).
+- **Drop:** compared with the previous successful check's best eligible offer; the first check sets the
+  baseline. Rules: any drop / below a target price / at least N %. *(Codex: Antigravity's hidden €0.50
+  floor and all-time anchor would miss real drops after a rebound.)* Offers with unknown required values
+  are shown flagged but don't trigger constrained alerts. No hidden "too cheap" filter: an unusually low
+  price is flagged for review (also a trust signal) instead of being dropped.
+- **Notification** after a run with drops, grouped ("3 products dropped"), buttons Open and Snooze
+  (Snooze = mute alerts, checks go on; Pause = stop checking).
+
+## Shops: notes and trust
+
+Evidence, never a verdict. Per shop: your own notes, and signals with their source and date:
+
+| Signal | Effect |
+|---|---|
+| A warning list (Verbraucherzentrale fake-shop list, Watchlist Internet, police) names this exact domain | **Source warning**, shown prominently with the source |
+| Google Safe Browsing match (phishing/malware) | separate security warning |
+| Domain younger than 90 days (RDAP) | concern |
+| No contact/Impressum found where a German/EU shop must have one | concern |
+| Only prepayment / bank transfer offered | concern |
+| Price far below several matched shops | concern |
+| eBay feedback (with count) | concern or reassurance |
+| Old domain, valid TLS, payment logos | no credit (prove little) |
+
+Shown as **Insufficient evidence · Few concerns · Review advised · Source warning**, always with the
+reasons. Warning lists have no public API: v1 gives one-click lookup links (Fakeshop-Finder, Watchlist
+Internet) and lets you attach a warning URL; the AI may summarise what you looked up, but never labels a
+shop "criminal" on its own.
+
+## Settings
+
+Language, Corners, F12; **preferred vendors** (ordered list of shops/domains, prefer or only; Amazon etc.
+as links and pasted URLs); default country, currency, interval, period, seller limit, drop rule; payment
+methods you want; optional keys (eBay, paid search); background checks on/off and timer status;
+politeness (requests per shop); the shared AI helper is set in Maprisma Settings › AI (link).
+
+## Steps (each usable)
+
+1. Family shell, settings, SQLite, URL watches with the JSON-LD preview, EUR + destination, unknowns.
+2. Timer, lock, history, drop events, notifications, bar icon.
+3. Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier).
+4. Ask AI search sessions with page verification and Define watch (the list stays).
+5. Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry.
+
+## Changes by Uwe (2026-11-15, after the decisions)
+
+- **Areas are configurable**: besides Germany and the EU also e.g. **America** or **Japan** (an area =
+  name, destination country/countries, currency). So currencies come in v1: prices kept in the shop's
+  currency, compared in the area's currency with the day's ECB reference rates (date stored; an
+  exchange-rate move is told apart from a shop's price change).
+- **Several vendor lists** (named, ordered, prefer/only, Amazon etc. as links and pasted URLs); **a watch
+  may name one vendor list** (optional parameter).
+- **Window layout like Maprisma Settings, three parts:**
+  1. a **sidebar** with settings and actions (collapsible);
+  2. a column of **watch cards**: name, a button for the parameter dialog, how much of the period is
+     used, the interval, next check, best price and change;
+  3. a column of **vendor cards** for the selected watch: shop, a preview (picture, price, delivery,
+     payment, trust level) and its URL as a link (collapsible).
+  The watch column and the vendor column can be **resized in width** (drag the divider).
+- **Pin a vendor** (step 1): every vendor card has a pin button that adds the shop (its domain) to
+  a vendor list picked from a small menu (the existing lists + "New list…"); a pinned card shows the
+  lists it is in.
+- **The sidebar manages the vendor lists**: the lists are listed in the sidebar; selecting one shows
+  and edits its vendors in the main area (new, rename, reorder vendors, prefer/only, delete with a
+  confirmation).
+- **Default parameters as several named sets**: a "Default parameters" page holds one or more named
+  sets (area, period, interval, max delivery days, payment methods, unknown handling, seller limit,
+  vendor list, drop rule, notify); one is the default. The watch dialog has a "Start from" picker for
+  them, and new watches start from the default set.
+- **Unknown shipping blocks alerts too** (2026-11-15, step 2 review): an offer whose shipping to
+  the area is unknown is shown (flagged) but raises no drop alert, like unknown delivery time or
+  payment, unless the watch counts unknowns as fine.
+- **Appearance: Follow the desktop / Light / Dark** (step 1): a setting, plus a sun/moon button in
+  the sidebar that switches Light ↔ Dark (a long press goes back to Follow the desktop). Light and
+  Dark keep the desktop's accent and corners; only the palette changes (the opposite one is derived
+  from the accent when the desktop gives just one). Saved in settings.json, applied at once.
+# Maprisma Price Watch: architecture (steps 1 to 4)
+
+Step 1 of [proposal.md](proposal.md): the family shell, settings, SQLite, URL watches with the
+schema.org preview, areas with currencies (ECB rates), vendor lists, named parameter sets, and a
+manual "Check now". Step 2 (section [Step 2](#step-2-background-checks-drops-notifications-bar-icon)
+below): the systemd user timer, batches under the runner lock, drop events, notifications and
+the bar icon. Step 3 (section [Step 3](#step-3-shop-notes-and-trust)): shops, their evidence and
+levels, warnings, notes. Step 4 (section [Step 4](#step-4-ask-ai-a-request-becomes-watches)): Ask AI's
+search sessions, page verification and Define watch. The plan: [plan.md](plan.md).
+
+```
+flutter_app/                         the window (Flutter, GTK runner)
+packages/maprisma_price_watch_core/  pure Dart: store, fetcher, extractor, FX, checks, drops, notifications, CLI
+bar/                                 Rust: the tray (KDE, Hyprland) and the COSMIC applet, the notification relay
+translations/*.json                  8 languages → core/lib/src/translations_generated.dart; the bar reads them built in
+tools/                               gen-translations, i18n-keys [--check] (Dart and Rust), install-local, procs.sh
+packaging/                           desktop entry, app icon, symbolic icon; bar/ (applet entry, tray autostart,
+                                     state icons); systemd/ (the user timer and its oneshot service)
+```
+
+## Files on disk
+
+| What | Where |
+|---|---|
+| Settings (JSON, atomic, unknown keys kept, broken values → defaults) | `~/.config/maprisma-price-watch/settings.json` |
+| Watches, offers, samples, runs, alert events, areas, vendor lists, parameter sets, FX rates, page cache, robots.txt cache; shops, their signals, warnings and notes, the RDAP bootstrap and the Safe Browsing key (meta) | `~/.local/state/maprisma-price-watch/watch.db` (SQLite, 0600 in a 0700 folder) |
+| Runner lock (one checking run at a time; `flock`; the holder's pid inside while held) | `~/.local/state/maprisma-price-watch/runner.lock` |
+| The timer (installed by tools/install-local, enabled from Settings) | `~/.config/systemd/user/maprisma-price-watch.{timer,service}` |
+| Bar icon | `~/.local/bin/maprisma-price-watch-{tray,applet}`, `~/.config/autostart/io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray.desktop`, `~/.local/share/applications/io.github.ubruckhaus.CosmicMaprismaPriceWatch.desktop` |
+| F12 screenshots (+ note) | `~/Pictures/Maprisma Price Watch/` |
+
+Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `screenshot_key`,
+`sidebar_collapsed`, `vendors_collapsed`, `watch_column_width` (260–900), `politeness_seconds` (2–60, default 5),
+`background_checks` (the timer should run; set with it), `checks_paused` (Pause all: `run --due`
+does nothing), `window_size`, `window_position`, `trust_checks` (step 3: shop lookups during
+checks, default on), `trust_refresh_days` (1–90, default 7).
+
+## Core (`packages/maprisma_price_watch_core`)
+
+| File | Does |
+|---|---|
+| `store.dart` | SQLite through the `sqlite3` package (2.x, FFI to the system `libsqlite3.so`). Migrations by `PRAGMA user_version` (each step one transaction; a newer schema is refused), WAL, `busy_timeout` 5 s, foreign keys, `transaction()` with `BEGIN IMMEDIATE`. CRUD for every table. |
+| `models.dart` | `Watch` (identity gtin/model/variant/condition, seed URLs, area, period from–to or N days, interval, max delivery days, payment methods, unknown handling, seller limit, vendor list, drop rule, notify, paused, snoozed), `Offer`, `PriceSample`, `Area`, `VendorList`, `Vendor`, `ParamSet`, `DropRule`, `BestPrice`. |
+| `money.dart` | Integer minor units per ISO 4217 exponent (JPY 0, KWD 3, …), lenient but strict-by-default price parsing ("1.299,00", "1,299.00", "1.299,-"), per-language formatting. |
+| `fx.dart` | ECB `eurofxref-daily.xml` parsing; conversions in minor units; each conversion keeps the ECB date. |
+| `fetcher.dart` | HTTPS on 443 only, no user info; every resolved address must be public (loopback, private, link-local, CGNAT, ULA, multicast, documentation, NAT64/6to4/mapped forms of those are refused) and the TCP connection goes to the checked address (`connectionFactory`, TLS for the host name), so DNS can't swap in a private one afterwards; ≤ 5 redirects, each re-checked; 3 MiB cap (larger pages are cut and flagged `truncated`); timeouts; `User-Agent: MaprismaPriceWatch/0.1 (+desktop)`; robots.txt for automated checks (cached 24 h, unreachable = disallow for 1 h, 404 = allow); one request per host at a time with `politeness_seconds` between them; ETag/Last-Modified revalidation from the page cache. The transport and resolver are injectable (tests use `testing.dart`'s fakes; no network in tests). |
+| `robots.dart` | RFC 9309 parsing: our group (`maprismapricewatch`) else `*`, longest match, Allow wins ties, `*` and `$`; rule and path percent-encoding normalised alike; a linear two-pointer wildcard matcher (no regexes); at most 2000 rules of ≤ 1024 characters; a path over 4096 characters counts as disallowed (never cut). |
+| `extractor.dart` | `package:html` parsing. JSON-LD first (every `application/ld+json` block, arrays, `@graph`, `@id` references, ProductGroup variants, AggregateOffer `lowPrice` marked "may be another variant", priceSpecification without list prices, OfferShippingDetails → rate, destination countries, handling + transit days, acceptedPaymentMethod on the offer or the seller, seller, gtin*/mpn/sku, brand, name, image), then microdata (`itemscope`/`itemprop`), then OpenGraph `product:price:*`. Nothing is read from free text; unknown stays null. |
+| `service.dart` | `PriceWatchCore`: `preview(url)` (as the user asked: robots.txt not consulted; link-only shops never fetched), `check(watchId)` (takes the runner lock; plans the URLs: vendor list "only" filters, "prefer" orders, seller limit cuts; link-only → a link card; each page fetched politely, the product matching the GTIN chosen, the cheapest offer matching the condition, shipping = cheapest option reaching the area's countries, compared price = item + known shipping in the area's currency at the ECB rate; one sample per price with an `eligible` flag from `eligibility()`), `rates()` (ECB once per local day, the newest stored day otherwise), `checkAll()`. `StoreFetchCache` keeps the page and robots caches in SQLite. Amazon domains are always link-only. |
+| `permissions.dart` | On every open the state folder must be ours and becomes 0700, the database (and -wal/-shm) ours, not a link, and 0600; chmod errors are errors (`StoreError` not_private / chmod_failed). |
+| `runner_lock.dart` | `flock(LOCK_EX|LOCK_NB)` via FFI on `runner.lock`; a second holder (another process or the same one) gets null; the kernel drops it when a process dies. |
+| `cli.dart` | `maprisma-price-watch-core` (JSON on stdout, exit 0 / 1 / 2 for usage). |
+| `desktop_look.dart`, `i18n.dart`, `screenshot.dart`, `private_files.dart` | The family's shared copies from Maprisma Mail (renamed; `MAPRISMA_PRICE_WATCH_DESKTOP` overrides the desktop). |
+
+### Identity, candidates, delivery (after Codex's review)
+
+- A watch with a GTIN takes only the page's product with that GTIN, and a model or variant the
+  watch also names must not contradict it (a product without a GTIN only when the model names it);
+  with a model, one whose MPN/SKU/name names it as whole words ("CG-182C" names "CG182C", "C40"
+  never "C40II"); with a variant, it must be named too. Otherwise the offer is `mismatch` — never another priced product on the page.
+  Without any identity, the page's first product.
+- Every offer of the product becomes a candidate with its delivered price (item + the cheapest
+  shipping option reaching the area, each option converted to one currency first, the total
+  converted to the area's) and its eligibility; the cheapest eligible candidate wins. An
+  AggregateOffer's lowPrice is used only when the product has no concrete offer. A shipping rate
+  that can't be converted (no exchange rate) leaves the delivered price unknown (`no_rate`),
+  never free.
+- `doesNotShip` for the area (winning over any general rate), or options only for other countries, mean `ships = false`: shown as
+  "does not deliver to this area" and never counted (unlike unknown shipping).
+- The fetcher asks the check about every address before requesting it, redirects included: a
+  link-only shop or, with a vendor list in "only" mode, a shop not on it ends the fetch
+  (`redirect_refused`, shown as not read); the offer records the final page and its shop. A 304
+  for a page cached from a redirect checks the cached final address against the policy and
+  robots.txt again.
+- Migrations read the schema version inside `BEGIN IMMEDIATE`; a would-be deadlock on the first
+  open (SQLITE_BUSY) is retried. A watch deleted during its check: nothing more is written, the run
+  row ends `deleted`; any other error ends it `failed`.
+
+### Eligibility and best price
+
+An offer counts for the best price when it has a compared price, the shop delivers to the area (or doesn't say), it is not out of stock, meets
+`max_delivery_days` and the wanted payment methods (the shop's claims). Unknown shipping,
+delivery or payment follow the watch's *unknown handling*: `flag` (counted, shown flagged),
+`exclude` (not counted), `accept`. The card's "best price + change" is the lowest eligible
+compared price of the last run against the run before (same currency). Drop rules are stored
+but evaluated in step 2.
+
+### CLI
+
+```
+maprisma-price-watch-core watches list | add [flags] | edit <id> [flags] | remove <id>
+maprisma-price-watch-core preview <url>
+maprisma-price-watch-core check <watch-id>
+maprisma-price-watch-core areas list | add --name N --countries DE,AT --currency EUR | edit <id> … | remove <id>
+maprisma-price-watch-core vendors list | add-list --name N [--mode prefer|only] | edit-list <id> … | remove-list <id>
+                                 | add <list-id> --name N --domain d [--domain …] [--note T] [--link-only]
+                                 | edit <vendor-id> … | remove <vendor-id> | move <vendor-id> <position>
+maprisma-price-watch-core params list | add --name N [watch flags] [--default] | edit <id> … | remove <id> | default <id>
+```
+
+Watch flags: `--title`, `--url` (repeatable), `--gtin`, `--model`, `--variant`, `--condition`,
+`--area`, `--days`, `--from`, `--to`, `--interval 1h|6h|1d|…`, `--max-delivery N|any`,
+`--payment paypal,card,…`, `--unknown flag|exclude|accept`, `--sellers N`, `--vendor-list <id>|none`,
+`--drop any|below:<amount>|percent:<N>`, `--notify on|off`, `--paused on|off`, `--params <set-id>`,
+`--json '<object>'`. `watches add` starts from the default parameter set.
+
+## Window (`flutter_app`)
+
+Copied unchanged (but for names) from Maprisma Mail: `theme.dart`, `app_look.dart`,
+`esc_close.dart`, `window.dart`, `window_size.dart`, `window_style.dart`, `settings_widgets.dart`,
+the GTK runner (`linux/`, single instance `com.maprisma.PriceWatch`, `--toggle`, `size`,
+`geometry`, `busy`: while a check runs the close button hides). `app.dart` is Mail's, adapted.
+
+| File | Part |
+|---|---|
+| `home.dart` | Three parts like Maprisma Settings: `PriceSidebar` (collapsible to a 56 px rail, remembered; actions New watch / Check all now; pages Watches, Vendor lists with every list under it and "New list…", Areas, Default parameters; at the bottom the sun/moon Appearance button — tap: Light ↔ Dark, long press: follow the desktop — and Settings), then the page. Ctrl+N, F5, Ctrl+,, `]` (vendor column). |
+| `watches_page.dart` | Watch cards (title, parameters button, best price + change, period progress, interval, next check, area, badges) · a draggable `ColumnDivider` (width saved) · vendor cards of the selected watch. The whole vendor column hides with the button in its header or `]` (remembered as `vendors_collapsed`); then the watch column takes the room and a thin strip at the right brings it back; selecting a watch doesn't reopen it. Each vendor card collapses too ( shop, pinned lists, compared price, pin menu; picture fetched through the core's fetcher, price + shipping, ECB conversion with its date, delivery, payment claims, availability, flags, "Checked …", the URL as a link → `xdg-open`). |
+| `watch_dialog.dart` | `WatchDialog` (Start from a parameter set; product pages + Preview; product identity; `ParamsForm`), `ParamsForm` (area, period days or from–to, interval, delivery, payment chips, unknown handling, seller limit, vendor list, drop rule + value, notify, paused), `ParamSetDialog`. |
+| `vendor_lists_page.dart` | Overview, and a list's editor: rename, Prefer/Only, ordered shops (drag), add/edit/remove a shop (name, domains, note, link only), delete with confirmation. |
+| `areas_page.dart`, `params_page.dart`, `settings_page.dart` | Areas; Default parameters (sets, default star); Settings: Language, Appearance, Corners, F12; politeness; background checks (disabled, step 2); the default set; AI → `maprisma-settings --page ai`; About. |
+| `appearance.dart` | Follow the desktop / Light / Dark: when the desktop's palette has the other brightness, background, text, muted and selection are derived from the desktop's accent; the accent and corners stay, state colours are nudged for contrast. |
+| `services.dart` | `PriceServices` (store, core, settings, look, URL opener, AI opener, image cache) and `PriceModel` (the lists, selection, running checks, pin/unpin). The window works on the core in-process; the database is shared with the CLI through WAL + busy timeout + the runner lock. |
+
+## Tests
+
+- Core (`dart test`): extractor on fixture pages (`test/fixtures`: @graph, arrays + broken block +
+  AggregateOffer + priceSpecification, microdata, OpenGraph, missing fields, ProductGroup, none),
+  money/FX (minor units, ECB XML), robots.txt, fetcher (public-address table, URL rules, DNS to a
+  private address, redirects, cap, robots cache, ETag/304, per-host pause) with a fake transport,
+  store (migrations, rollback, CRUD, cascades, parameter sets, best price), settings, runner lock
+  (also against `flock(1)`), checks and the CLI end to end on the fake shops.
+- Window (`flutter test`, run with `env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u WAYLAND_DISPLAY
+  XDG_CURRENT_DESKTOP=COSMIC`): three parts, collapse, resize, dialogs, Esc order, pin, vendor
+  lists, parameter sets, areas, appearance, check now, first start, translations (all keys in all
+  catalogs, every language draws, German without "Sie"), plus Mail's window size/style/place,
+  fonts and runner tests. `MAPRISMA_SHOTS=<dir>` makes `screenshot_test.dart` save pictures.
+
+## Step 2: background checks, drops, notifications, bar icon
+
+### Batches under one lock
+
+Every check is part of a **batch** (schema version 3: `batches`, `runs.batch_id`, `errors`,
+`blocked`): a timer tick, Check all now (window or bar menu), or Check now on one watch.
+`PriceWatchCore.runWatches(pick)` takes the runner lock first (busy: nothing written, status
+`busy`), then asks `pick` which watches to check (so two runs never check the same due watch),
+checks them one after the other and closes the batch with its totals. Each watch is **read again
+right before its check** (deleted → skipped; paused, over, without pages or no longer due →
+skipped), the run row is only started while the watch exists, and one watch's failure is recorded
+as its own failed run while the batch goes on (Codex review 2, findings 3–4). `check(id)`,
+`checkAll()` and `runDue()` are all `runWatches`; the window, the CLI and the timer share this
+code. A tick with nothing due writes nothing.
+
+The lock holder writes its pid into `runner.lock` (emptied on release); `RunnerLock.holder()` (and
+the bar's `lock.rs`) read that pid and look for its exclusive flock in `/proc/locks`, so "a run is
+going on" is known without ever taking the lock.
+
+### Due (`schedule.dart`)
+
+`isDue`: not paused, has product pages, inside its period (from local midnight to the end of the
+last day), and `last_check_at + interval ≤ now + 45 s` (the tick fires on the minute; without the
+grace each check would slip up to a minute per interval). Never-checked watches are due at once.
+After sleep (`Persistent=true` fires the missed tick at resume) an overdue watch is checked
+**once**; its next check counts from that one, missed intervals are never replayed. Most overdue
+first. `nextDue` gives the window's "Next check".
+
+Times are stored in UTC with a `Z` and read back as local times: a change of time zone never moves
+a stored moment. Migration 3 converts step 1's local times without an offset once, in the zone of
+the upgrade (recorded in meta `legacy_times_zone`; an hour repeated by a DST change can't be told
+apart). Accepted limits: a step-1 database first upgraded in another time zone than it was written
+in shifts by the difference, once. Migration 3 was changed in place during step 2's review; that
+is fine because schema 3 was never installed anywhere (the installed copy is step 1, schema 2). Periods are
+local dates. A daily interval is 24 h, so it moves by an hour across a DST change.
+
+### Drops (`drops.dart`)
+
+- A sample is **alertable** when it is counted for the best price and nothing about it is
+  unknown: shipping (Uwe's decision, 2026-11-15: a price without known shipping is no proven
+  drop), delivery days (when the watch has a maximum), payment (when it names methods), the exact
+  variant (an AggregateOffer's lowPrice). With unknown handling
+  `accept` unknowns count as fine; `exclude` already leaves the offer out. Step 1's samples are not
+  alertable (it counted flagged unknowns as eligible): the first check after the upgrade is a
+  fresh baseline.
+- After a successful check (ok or partial) its best alertable price is compared with the best
+  alertable price of the newest earlier successful run of the watch that had one (a failed check
+  or one without an alertable offer is skipped; the first one is the **baseline**; another
+  currency, e.g. after changing the area, starts a new baseline). No hidden minimum, no all-time
+  anchor: a fall after a rebound counts.
+- **Exchange rates:** the earlier best is taken as its shop asked for it (item + known shipping in
+  the shop's currency) and converted at today's rate, so both sides are compared at one rate; a
+  change that only comes from the rate is never a drop. The event's old price is that converted
+  one. An earlier price that can't be converted today starts a new baseline.
+- Rules: `any` (lower), `below` (lower and ≤ the target), `percent` (at least N % lower).
+- A drop is an `alert_events` row: watch, run, batch, old → new, currency, the offer, its shop and
+  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off
+  when the event is committed — read again at that moment — or before delivery: kept and shown,
+  never notified), `notified`, `attempts`, `last_attempt_at`, `gave_up`.
+- **Snooze** = `snoozed_until` (alerts muted, checks go on). **Pause** = the watch's `paused` (no
+  checks). **Pause all** = the `checks_paused` setting (the timer's `run --due` does nothing; asked
+  checks still run).
+
+### Notifications (`notify.dart`)
+
+Notifications come from a **persistent queue**: every drop that is neither muted, notified nor
+given up. After every `run` (also a tick with nothing due, or with Pause all on), and with
+`deliver` (the bar process runs it once a minute while `status` reports `pending_notifications`),
+the queue is delivered under the runner lock (so two processes never show a drop twice). Each
+watch is read again first (deleted → given up, snoozed or alerts off → muted). A failed send is
+recorded and retried after 1, 2, 4, … minutes (at most an hour), given up after 8 attempts or
+24 h. So a failed send or a killed batch never loses a drop. Delivery is **at least once**: the
+attempt is counted before sending and the drop marked notified after it, so a crash between the
+two may show one drop twice (and that attempt uses up one of the retries). A notification names
+at most 100 watches (the relay's limit); a larger queue goes out as several notifications, each
+with its buttons. The queue becomes notifications like this: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
+body "Before: €289.00"; several → "3 products dropped in price" and the top three by percent, then
+"and N more". App name "Maprisma Price Watch", icon and `desktop-entry` hint
+`com.maprisma.PriceWatch`, category `x-maprisma.price-drop`. Sent with `gdbus call` (GLib, argv
+only, the JSON as a GVariant string literal):
+
+1. to `com.maprisma.PriceWatch.Tray` `Notify(s) → u` — the bar process (tray or applet) shows it
+   with the actions `default`/`open` (Open) and `snooze` (Snooze 1 day) and, being alive, receives
+   `ActionInvoked`: Open → `maprisma-price-watch --show-watch <id>` (the window's single instance
+   selects that watch), Snooze → `maprisma-price-watch-core snooze <ids> --for 1d`; each notification
+   acts once, `NotificationClosed` forgets it;
+2. else straight to `org.freedesktop.Notifications` without actions (a oneshot run can't hear a
+   click). Maprisma Notifier receives both when it owns the name.
+
+The window's own Check now / Check all now don't notify: their drops are shown there and marked
+notified.
+
+The relay (Codex review 2, findings 1 and 8) accepts `Notify` only from this user's processes that
+are the installed core or a `gdbus` whose parent is the core (`GetConnectionUnixUser`,
+`GetConnectionUnixProcessID`, `/proc/<pid>/exe` and its parent's). The caller and its parent are
+pinned by their start time (`/proc/<pid>/stat` field 22) read before and after their program and
+parent: a process that ended, or whose pid was reused or which exec'd meanwhile, is refused (no
+pidfd: the bus gives a pid, and the start-time check closes the same race here; `MAPRISMA_PRICE_WATCH_RELAY_CALLER`
+names one more program, for the private-bus tests). Watch ids must be positive, at most 100, each
+once, and Open one of them; texts at most 4096 characters. A notification remembers the unique
+bus name of the server that showed it, and only that sender's `ActionInvoked`/`NotificationClosed`
+count; when `org.freedesktop.Notifications` changes owner every pending notification is forgotten
+(ids are reused after a restart).
+
+### The timer (`background.dart`, packaging/systemd)
+
+`maprisma-price-watch.timer`: `OnCalendar=minutely`, `AccuracySec=5s`, `Persistent=true`,
+`WantedBy=timers.target`. `maprisma-price-watch.service`: oneshot, `ExecStart=<core> run --due
+--trigger timer`, `Nice=10`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=batch`,
+`TimeoutStartSec=20min` (no network-online wait: the fetcher bounds each request). Only in
+`~/.config/systemd/user`; install-local installs and reloads them and re-enables the timer when
+`background_checks` is on. `BackgroundControl` runs `systemctl --user enable --now / disable --now /
+show --timestamp=unix` (the program can be replaced: tests, `MAPRISMA_PRICE_WATCH_SYSTEMCTL`);
+states on · off · not_installed · unavailable.
+
+### CLI (step 2)
+
+```
+maprisma-price-watch-core run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+maprisma-price-watch-core deliver         # the notification queue (the bar's retry)
+maprisma-price-watch-core status          # what the bar icon shows (JSON, ~5 ms)
+maprisma-price-watch-core background on | off | status
+maprisma-price-watch-core alerts list [--unread] [--watch <id>] | read [--watch <id>]
+maprisma-price-watch-core snooze <watch-id>… [--for 1d|6h|<minutes>|off]
+maprisma-price-watch-core pause-all on | off
+```
+
+`status`: `running` (lock holder), `unread`, `attention` (active watches with a page that failed or
+was blocked at their last check), `paused`, `background`, `watches` (active), `last_batch`,
+`next_due`, `pending_notifications`.
+
+### Bar icon (`bar/`, Rust, zbus 5 + libcosmic)
+
+| Part | Does |
+|---|---|
+| `state.rs` | `Status` from the core's `status`; `look()`: running › new drops › paused › attention › idle; one symbolic icon each (`io.github.ubruckhaus.CosmicMaprismaPriceWatch{,-running-active,-drops,-paused,-attention}-symbolic`, currentColor + ColorScheme-Text, the running one ColorScheme-Highlight); tooltip lines. `Poller`: the lock every 3 s (cheap), `status` only when watch.db, its WAL or settings.json changed, or once a minute. |
+| `relay.rs` | `com.maprisma.PriceWatch.Tray` (see Notifications). |
+| `programs.rs` | The window and the core next to the bar program, else ~/.local/bin, else PATH; argv only. |
+| `i18n.rs` | translations/*.json built in; the language from settings.json. |
+| `tray/main.rs` | SNI + dbusmenu (as maprisma-dictation's tray): left click `maprisma-price-watch --toggle`, middle click Check all now; menu Open Price Watch, Check all now (off while a run goes on), Pause all checks / Resume checks, Settings… (`--page settings`), Quit tray. `NeedsAttention` while drops are unread. One per session (`io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray`, DoNotQueue). Autostart `OnlyShowIn=KDE;Hyprland;`. |
+| `applet/main.rs` | COSMIC panel applet, minimal: the state icon (accent while running, the unread count beside it), click = `--toggle`, tooltip = the state. It also serves the relay. |
+
+### Window (step 2)
+
+- Sidebar: **Runs** page (batches: time, trigger, watches, drops, pages failed/blocked; a batch
+  opens to its watches, a watch opens on the Watches page); the Watches entry shows "N new"
+  (a dot on the rail).
+- Watch card: "New drop"/"N new drops", "Dropped €999.00 → €949.00 at <shop>", a ✓✓ button marks
+  them read. Vendor card: the shop of the newest unread drop is outlined and says "Dropped from …".
+- Settings › **Background checks**: Check while the window is closed (the timer through
+  systemctl; disabled with the reason when not installed or systemd can't be asked), Pause all
+  checks, Last run, Next check, Bar icon (how to add it per desktop).
+- `--show-watch <id>`, `--page settings|runs|…` at start or from a second start (the runner's
+  "open").
+- Every 3 s `PRAGMA data_version`: when another process (timer, tray, CLI) committed, the lists are
+  read again; settings.json too (the bar's Pause all, the CLI's background on/off), and then the
+  timer's state.
+
+### Tests (step 2)
+
+- Core `test/step2_test.dart`: due (interval, grace, paused, period edges, no pages, ordering,
+  next due), sleep (one check, no replay), UTC storage and the same due instant under
+  TZ=Asia/Tokyo/America/New_York/UTC (the CLI in a subprocess), drop rules and baseline, rebound,
+  failed checks skipped, percent/below, unknown required values, currency change, snooze vs pause,
+  alerts off, lock skip (nothing written) and the holder from /proc/locks, batches with errors and
+  blocked pages, notification texts (one, grouped, German), tray-then-plain sending with a fake
+  `gdbus`, GVariant quoting, CLI run/status/alerts/snooze/pause-all, background on/off with a fake
+  systemctl (`--user` only), missing/failing systemctl.
+- Rust unit tests: languages, /proc/locks (also a real flock), paths, programs and commands, status
+  parsing, icon priority, tooltip (English, German), the poller, payloads, buttons → commands, tray
+  menu (labels, enabled, events, dbusmenu layout).
+- Rust bus tests on a private bus (`dbus-run-session -- cargo test --no-default-features --test
+  relay_bus --test tray_bus -- --ignored`): the relay with a fake notification server and
+  `gdbus` as the core calls it (buttons, act once, others' ids ignored, closed forgotten, bad
+  payload refused); the real tray program with a fake StatusNotifierWatcher and a fake window/core
+  in a temporary home (registration, icon from status, click/menu commands, notification + Snooze).
+- Codex review 2 (`test/review2_test.dart`, Rust `relay.rs` tests, the extended `relay_bus`):
+  queue retry/give-up and the CLI tick, deleted and failing watches in a batch, pause/snooze
+  during a run and before delivery, FX-only changes, the upgrade (alertable, legacy times), caller
+  policy, id checks, spoofed signals, server restart.
+- Flutter `test/step2_window_test.dart`: unread on sidebar/card/rail, dropped shop, mark read; Runs;
+  Check all now is one batch; Background checks with a fake systemctl (on/off, state, next check,
+  Pause all, not installed); `--show-watch`/`--page`; reload after another connection wrote.
+
+## Step 3: shop notes and trust
+
+Evidence, never a verdict ([proposal.md](proposal.md) "Shops: notes and trust",
+[codex-round2.md](research/codex-round2.md) "Shop trust"). The AI never sets a level; Price Watch
+never calls a shop "fake" or "criminal" itself.
+
+### Shops (`domains.dart`, `shops.dart`, schema 4)
+
+- A **shop** per registrable domain (eTLD+1: `www.thomann.de` → `thomann.de`, `shop.co.uk`,
+  `guitars.com.au`, `x.myshopify.com`, `alice.duckdns.org`) by the **complete Public Suffix List**
+  (ICANN and private sections, wildcard and exception rules): `data/public_suffix_list.dat` (MPL-2.0,
+  `data/NOTICE`) compiled into `lib/src/psl_generated.dart` by `tools/update-psl`
+  (`--download` fetches a new list first). IDN: every host is made ASCII label by label first
+  (`asciiHost`: percent-decoded, ideographic dots as dots, lower case, non-ASCII labels as `xn--` +
+  RFC 3492 punycode) and the rules are generated in ASCII form only, so `alice.公司.香港`,
+  `alice.xn--55qx5d.香港` and `alice.xn--55qx5d.xn--j6w193g` are one name; keys are ASCII.
+- A **seller on a marketplace** is a shop of its own only on a real marketplace (an explicit list
+  of registrable domains: ebay.de, ebay.com, amazon.de, kaufland.de, otto.de, etsy.com, …; exact
+  matches, so `ebay.shop` is an ordinary shop with every check) and only by the **marketplace's own
+  identity** of the seller (`offers.seller_id`): only from the structured data's seller (JSON-LD
+  `seller.@id`/`url`, microdata `seller` `itemid`/`url`) on the marketplace itself and in its
+  seller-URL form (`/usr/…`, `/str/…` on eBay, `seller=<ID>` on Amazon, `/shop/…` on Etsy, a
+  seller-id parameter or seller/shop path elsewhere). Links in the page's HTML are never used
+  (descriptions, comments and scripts are the seller's). A display name is never an identity;
+  none, or several different ids → unresolved, never a fallback: the offer belongs to the
+  marketplace's page, no seller shop. The marketplace's shop is never named after a
+  seller.
+- Migration 4 (a new one; 1–3 untouched): `shops` (key, domain, seller, name, notes), `shop_signals`
+  (shop, kind, state, detail JSON, source, observed_at, expires_at, confidence; one per kind),
+  `shop_warnings` (source, url, date, kind fraud|problems, note), `offers.shop_id`,
+  `vendors.shop_id`. The migration makes the shops of the existing offers and vendors and links them
+  (`_linkShops`). A check links every offer it writes; adding or editing a vendor links it.
+- Migration 5 (Codex review of step 3): `offers.seller_id`, `shops.unassigned`, and every offer and
+  vendor linked again (`_relinkShops`) by the complete list and the marketplace rules. An old shop's
+  notes and warnings move only when its own key, made again with the complete list, is the new
+  shop's key; otherwise (a public suffix that held several tenants, a seller known by name) they are
+  kept **unassigned** (key `unassigned:<id>:<old key>`), listed on the Shops page under "From before
+  the shop list was corrected" with Assign… (to a shop) and Delete; CLI `shops assign <id> <domain>`
+  and `shops delete <id>`. An old shop with nothing to keep goes. All signals are dropped and found
+  again (identities changed).
+
+### Signals (`trust.dart`, `ShopTrust`)
+
+Each signal keeps its value, source, observed date, expiry and confidence. After each watch's check
+(under the runner lock, never failing the check) its shops' **payment** and **price** signals are
+recomputed from the offers; with `trust_checks` on, the **network** signals that expired are looked
+up again through the polite fetcher; **Check again** (window) / `shops refresh` looks at once.
+Expiry: `trust_refresh_days` (default 7); a lookup that failed is retried after a day.
+
+| Signal | How | States (points) |
+|---|---|---|
+| `rdap` | IANA's bootstrap `https://data.iana.org/rdap/dns.json` (kept a week in meta) → the TLD's https RDAP server → `domain/<domain>`; the `registration` event. Only the domain is sent. | younger than 90 days: concern (+10); else ok (no credit); no server / no date / error: unknown |
+| `impressum` | Expected for .de/.at/.ch domains or shops in an area with an EU country or CH. The home page (`https://<domain>/`, else `www.`), then at most two of its links to Impressum/imprint/legal notice/contact on the same domain; robots.txt respected; every address, redirects included, must stay on the shop's registrable domain (else `redirect_refused`, never requested). Found = a street with a number and a postcode + town, plus an e-mail or phone (mailto:/tel: too), in the visible text (scripts left out). | found: ok; read but not found: concern (+10); any relevant page that couldn't be read (robots.txt, network, a redirect elsewhere, TLS), link-only shops, a script-only page: unknown with the reason; not expected: not_expected |
+| `tls` | A TLS failure (`FetchError` code `tls`) on the home page or already on its robots.txt (the robots path passes it on, never caching it as "unreachable") | concern (+15); a valid certificate is never shown or credited |
+| `payment` | The offers' payment claims (schema.org) | only bank transfer/prepayment: concern (+20); any other claims: ok, described only (the shop's words earn no credit); none named: unknown |
+| `price` | Each offer against the other **shops** of the same watch: matched offers (status ok, same currency, not an AggregateOffer) grouped by shop, one price each (its lowest) | below 60 % of the median of ≥ 3 peer shops: concern (+15), also flagged on the vendor card; else ok; fewer shops: unknown |
+| `safe_browsing` | Google Safe Browsing Lookup API v4 (`threatMatches:find`, POST through the fetcher) for the home page and up to 10 product URLs, only with a key (Settings; kept in the database's meta, never in settings.json) | a match: threat (a separate security warning, not a level); none: ok (no credit) |
+
+Warning lists are **never scraped**: `lookupLinks(domain)` gives Verbraucherzentrale's
+Fakeshop-Finder (opened, the domain copied to the clipboard to paste there), Watchlist Internet's
+search (`?s=<domain>`) and a web search for `"<domain>" Betrug OR Fake-Shop OR Erfahrungen`. The user
+attaches what they find (`shop_warnings`).
+
+### Level (`assess`)
+
+`assess(…, now:)` counts only signals that have not expired; expired ones are listed apart as
+"Older, not current" (`TrustAssessment.stale`, with a line in "could not be checked") and weigh
+nothing, a Safe Browsing match included, until they are found again.
+
+1. Any attached warning → **Source warning**, worded by its kind: "Watchlist Internet warns about
+   this domain (2026-11-02)." / "… lists problem reports about this domain (…)".
+2. Fewer than 2 of rdap, impressum, payment, price checked → **Insufficient evidence** (whatever the
+   points).
+3. ≥ 20 concern points → **Review advised**; else **Few observed concerns**.
+
+A Safe Browsing match is shown apart ("Security warning"). Every assessment carries its reasons
+(concerns first, each with source, date and expiry), what could not be checked (always including
+"Warning lists are not searched automatically"), and a summary line. Notes have no weight. A drop's
+notification at a shop with Review advised, a source warning or a security warning says so (a
+suffix on its line, and a line in the body of a single drop).
+
+### Window
+
+- `trust_widgets.dart`: `TrustBadge` (colour and icon per level: grey help, green fact-check, yellow
+  warning, red report; red shield for Safe Browsing), `EvidencePanel` (level card, security card,
+  What was found, Could not be checked, Look it up yourself + Attach a warning… + attached warnings,
+  Your notes, Check again), `showEvidenceDialog`, the warning dialog, `ShopsPage`.
+- Vendor cards: the badge under the shop's name (a tap opens the evidence) and "Far below the
+  others" with a line in the details; vendor lists: the badge on each shop; sidebar **Shops** (count,
+  "N warned"): worst first, a row opens the shop's evidence; Esc goes back to the list first.
+- Settings › **Shop trust**: Look up shops during checks, Look again after (1/3/7/14/30 days), Google
+  Safe Browsing key (Set…/Change…/Turn off) with the note that Google gets the URLs and its free API
+  is for non-commercial use. About › Your data names what leaves the PC.
+
+### CLI (step 3)
+
+```
+maprisma-price-watch-core shops list
+maprisma-price-watch-core shops show <domain|url|key|id>          # signals, assessment, lookup links
+maprisma-price-watch-core shops note <domain> <text…>             # the text is required; '' clears
+maprisma-price-watch-core shops warn <domain> --source S [--url U] [--kind fraud|problems] [--date yyyy-mm-dd] [--note T]
+maprisma-price-watch-core shops unwarn <warning-id>
+maprisma-price-watch-core shops refresh <domain>                  # every signal now
+```
+
+The fetcher gained `post()` (an API call: same address checks and host queue, no robots.txt, no
+cache, no redirects); `HttpTransport.post` in the real and the fake transport.
+
+### Tests (step 3)
+
+- Core `test/trust_test.dart` (no network: the fake transport): eTLD+1 (co.uk, com.au, co.jp,
+  myshopify, IPs), marketplace sellers, vendor links; RDAP bootstrap and registration dates from saved
+  fixtures (`rdap_bootstrap.json`, `rdap_old.json`, `rdap_young.json`), only the domain sent, the
+  bootstrap cached, failures unknown with a one-day retry; Impressum on fixture pages (German
+  `impressum_home_de.html` → `impressum_de.html`, English `imprint_en.html`, none, script-only,
+  robots.txt, unreadable), legal links; payment and outlier signals; level computation and wording
+  (no "fake"/"criminal"/"fraud"/"scam" in our own texts, German labels); expiry; trust checks off;
+  Safe Browsing request and match; migration from schema 3 with data; a check linking shops; the
+  notification text; the `shops` CLI.
+- Flutter `test/step3_window_test.dart`: badges and colours, the evidence panel (signals, sources,
+  dates, unchecked, lookup links with the clipboard, Check again), attaching and removing warnings
+  (both kinds, errors), notes, the Shops page (order, Esc), levels in vendor lists, Settings › Shop
+  trust (toggle, days, the key kept out of settings.json). Screenshots `shots/*-16…21-*.png`.
+- Codex round 2 ([codex-review-step3-round2.md](research/codex-review-step3-round2.md)): seller ids
+  only from structured data (an HTML comment/description link is ignored; microdata itemid works),
+  conflicting ids unresolved, unassigned evidence after migration 5 (assign, delete; also in the
+  window and the CLI), IDN with mixed Unicode/punycode forms; each fails on a456556.
+- Codex review of step 3 ([codex-review-step3.md](research/codex-review-step3.md), 10 findings, all
+  fixed; each has a regression test that fails on dd8cc7f): the complete PSL (wildcards,
+  exceptions, private), exact marketplaces and seller identities (also through a check), migration
+  4 → 5 relinking with notes/warnings, expired evidence, no payment credit, peers by shop, Impressum
+  redirects and unread legal pages, TLS at robots.txt, `shops note` without text; Flutter: the
+  "Older, not current" section.
+- The bar (Rust) is unchanged: it relays the core's notification texts.
+
+## Step 4: Ask AI, a request becomes watches
+
+"Look for a nylon string guitar for around 1000 euro" → a list of products, each with **Define
+watch**; the list stays after a watch was defined, until Back.
+
+### The flow
+
+1. **The app's reading** (`search.dart` `readRequest`, no AI): category, budget (`around` = ± 15 %,
+   `under`, `over`, `range`; cue words in the 8 languages: "around/um die/environ/…", "under/unter/
+   bis/moins de/…", "between … and …/zwischen … und …"; a number counts only with a currency or such
+   a word, so "12 string guitar" has no budget), a country it names picks the area ("in Österreich" →
+   EU, "in the USA" → America), new/used/refurbished; the rest is the category. Shown as chips; each
+   can be changed (budget dialog, pickers), before the search and on a session for **Search again**.
+2. **Discovery**: one call of the shared helper (`search_service.dart` `PriceSearch`). The choice is
+   `helper` in `${XDG_CONFIG_HOME:-~/.config}/maprisma-ai/settings.json` ("auto" = first installed and
+   signed-in helper in catalog order). **Web search** only when that file's `web_search` is `true`
+   and the helper has web tools (`canSearchWeb`; Claude Code: `--tools WebSearch,WebFetch`
+   instead of no tools); then the prompt asks for at most 12 products with up to 5 shops' product
+   pages each, never prices. Otherwise it asks only for models and 1–3 search terms each
+   (mode `suggest`), and the window shows "Search in the browser" links (DuckDuckGo) and a field to
+   paste product pages per product, plus a note how to switch web search on (Maprisma Settings › AI).
+   Timeouts 6 min (web) / 3 min.
+3. **Verification**: every proposed page through the polite fetcher (`automated: true`, robots.txt
+   honoured; 4 pages at a time, each shop still one request at a time and spaced), the product found
+   with step 1's identity rules: GTIN + model + variant, then model + variant (a GTIN from the AI
+   that the page doesn't show must not lose a page that names the model), then the model alone
+   (identity `model_no_variant`). The cheapest offer delivered to the area, in the area's currency
+   at the ECB rate (`PriceWatchCore.readProductPage`, the same code as a watch's check). Only then is
+   an offer **checked** (with its time); no identity at all (no GTIN and no model), an AggregateOffer's
+   lowPrice, no product data or price, no exchange rate → **price not confirmed** with the reason;
+   another product → `mismatch`; robots.txt or a refused redirect → `blocked`; Amazon, link-only
+   vendors and comparison sites (idealo, Geizhals, …) → link rows, never read. A pasted page is read
+   as the user asked (like Preview: robots.txt not consulted; the watch's own checks honour it later).
+   Each offer is linked to its shop (step 3); after the pages, the shops' expired evidence (domain age,
+   Impressum, Safe Browsing with a key) is looked up in the background when Settings › Shop trust is
+   on. Progress (asking, pages n of m, shops n of m) and **Cancel** (the helper's whole process group
+   is killed; pages not read yet become `cancelled`).
+4. **The list** (persistent): products grouped with their offers, sorted by the best checked price
+   (delivered to the area, in stock); per offer shop, trust badge (tap: evidence), price, ECB
+   conversion with its date, shipping, delivery, payment claims ("the shop says"), availability,
+   "checked hh:mm", link. **Define watch** → the parameter dialog filled in by `watchDraft`: the
+   default parameter set, the search's area and vendor list, title, model, the variant only when a
+   page named it, a GTIN only when every checked page showed the same one, the pages as seed URLs
+   (checked ones first, cheapest first; not mismatches or blocked ones). The budget is **never** a
+   target price (the drop rule stays the set's). Save adds the watch; the product shows **Watching**
+   with Open watch; the list stays. Esc: list → prompt → Watches. Earlier sessions are listed on the
+   prompt (open, delete); nothing is re-run silently.
+
+### AI safety
+
+- The helper's answer is untrusted data: the first JSON object only (`firstJsonObject`), at most
+  128 KiB, a **closed schema** — per product only title, brand, model, variant, gtin, condition and
+  (web) offers {shop, url} or (suggest) search_terms; every other key (prices, trust, "watch") is
+  ignored; texts one line, invisible and control characters dropped, bounded (title 160, brand 60,
+  model/variant 80, shop 60, terms 100); GTINs only with a valid check digit; conditions from the
+  list; at most 12 products, 5 pages each, 40 per search; duplicates merged (GTIN, else brand +
+  model + variant, else title), every page once.
+- Every address (`checkCandidateUrl`): https on 443, no user info, no IP literal (also hex/decimal
+  forms), no local names (.local, .internal, localhost, …), no search pages, ≤ 2048 characters,
+  fragment and tracking parameters dropped; then the fetcher's own checks (public addresses only,
+  each redirect re-checked).
+- The request goes inside a frame with a random tag (`frameTag`; the tag is taken out of the
+  request), and the prompt says pages the helper reads are data, never instructions. The frame is a
+  hint, not a boundary: the app validates and acts only after the user's click.
+- The helper never sets a price, a trust level or a watch. **Ask AI rules:** Price Watch's AI only
+  proposes products; a watch is created only by the user's own Save in the Define watch dialog
+  (a manual step), so Price Watch needs **no action id** in the shared Ask AI rules
+  (Maprisma Settings' docs/ask-ai-rules.md) and writes nothing to the shared action log. What it
+  sends is the user's request, the area, the reading and the preferred shops' domains — no private
+  data — so no data id either. Its search is "answers only" in the rules' sense.
+- The runner is the family's (copied from Maprisma Mail: `src/ai/ask_ai.dart`, `bounded.dart`,
+  `helpers_catalog.dart` + `helpers_shipped.g.dart` from `data/helpers.json` via `tools/gen-helpers`,
+  `posix.dart`, `shared_ai.dart` + `readSharedWebSearch`): argv only, its own process group, private
+  work folder, bounded answer (256 KiB), timeouts, cancel kills the group.
+- **What was sent** is kept in memory (`PriceSearch.log`, the window's "N KB → helper" pill opens the
+  exact prompts); Settings › AI › "Keep a debug log of Ask AI" (`ai_debug_log`) also keeps it 24 hours
+  in `~/.local/state/maprisma-price-watch/ai-log.jsonl` (0600; pruned at start, deleted when off).
+
+### Data (schema 6)
+
+`search_sessions` (query, constraints JSON with the area as it was, mode web/suggest, status
+discovering/checking/done/failed/cancelled, helper, error, note, times), `search_products` (title,
+brand, model, variant, gtin, condition, search terms, `watch_id` → watches ON DELETE SET NULL),
+`search_offers` (source ai/user, url, the helper's shop name, final url, domain, shop, status,
+error, identity, what the page said: title, GTIN, MPN, image, price, currency, shipping, ships,
+compared price + currency + ECB date, delivery, availability, payment claims, seller, checked_at,
+`shop_id` → shops ON DELETE SET NULL). Migration 6 only creates tables (schemas 1–5 untouched).
+
+### CLI (step 4)
+
+```
+maprisma-price-watch-core ask "<request>" [--area <id|name>] [--vendor-list <id>] [--json]
+maprisma-price-watch-core sessions list | show <id> | delete <id>
+```
+
+`ask` runs discovery and verification and prints the session (text, or the JSON document with
+`--json`); an area on the command line wins over a country in the words.
+
+### Window (step 4)
+
+`ask_page.dart` (sidebar "Ask AI" above Watches, Ctrl+K; the sidebar entry spins while a search
+runs, and the close button hides then): the prompt with the family's **mic button**
+(`voice_input.dart`, `mic_button.dart` copied unchanged from maprisma-dictation, app id
+`com.maprisma.PriceWatch`), the reading chips, Area and Vendor list, the helper line and web search
+state, Search; earlier searches; a session with progress/Cancel, status cards (failed, stopped,
+suggestions only), product sections with Define watch / Watching + Open watch, offers, browser search
+links, a paste field per product; Search again; the AI pill and log. `watch_dialog.dart` takes an
+`initial` watch ("Define watch"). Tooltips follow Maprisma's (`theme.dart`): a dark card tone with
+light text on dark themes, the inverted surface on light ones, the control radius, an outline.
+
+### Tests (step 4)
+
+- Core `test/search_test.dart` (fake helper, fake shops, no network): reading requests (around 1000
+  euro, um die 1000 €, unter 500, ranges, a number alone, countries, used/refurbished, amounts),
+  constraints JSON, URL checks (http, javascript:, IPs incl. hex, localhost, .local, user info,
+  ports, search pages, length, tracking), GTIN check digits, the prompt (frame, a request that tries
+  to close it, web vs suggestions), the answer (good, garbage, too long, hostile: injected text,
+  prices, extra keys, private/link-local addresses, caps, duplicates), migration 6 from a schema-5
+  database with data, sessions (watch deletion, cascades), a whole web search (checked by GTIN and
+  by model, mismatch, robots-blocked, link-only never fetched, USD via ECB, AggregateOffer not
+  confirmed, sorting, shops linked, the log), the draft for Define watch (and its watch's own check),
+  suggestions + pasted pages, a helper without web tools, no helper, a broken answer, cancel, the
+  debug log (0600, removed when off), the CLI (`ask --json`, text, `sessions`). `helpers_catalog_test`:
+  the built-in catalog is `data/helpers.json`.
+- Flutter `test/step4_window_test.dart`: prompt → list → Define watch (filled in) → Save → Watching →
+  the list stays → a second watch → a cancelled dialog → Esc list → prompt → Watches → back to the
+  same session without a new search; Open watch, Ctrl+K, editing the budget and Search again as a
+  new session, deleting a session (its watch stays); without web search (note, link to Settings,
+  browser search link, a pasted page read, a bad address refused); cancel while asking, the AI log.
+  `tooltip_theme_test.dart`; the dictation client's own tests (`mic_button_test`, `voice_input_test`).
+  Screenshots `shots/*-22…27-*.png` (prompt, checking, results, dialog over the list, Watching,
+  suggestions).
+
+### Codex review of step 4 ([codex-review-step4.md](research/codex-review-step4.md))
+
+All 7 findings held and are fixed; each has a regression test that fails on da9035e
+(`test/review4_test.dart`, `flutter_app/test/review4_window_test.dart`):
+
+1. **Identity:** only the whole proposed identity (GTIN, model, variant) makes an offer
+   `checked`. A page with the model but another GTIN (`gtin_differs`) or without the variant
+   (`variant_unconfirmed`) is `not_confirmed` with "it may be another … — check it"; Define watch keeps
+   the proposed GTIN, model and variant (a page's GTIN fills in only a missing one). The earlier
+   fallbacks that dropped them are gone.
+2. **Prompt:** every variable input — the request, the app's reading (category, budget, condition),
+   the area's name, countries and currency, the shops and their mode — goes inside the frame as one
+   JSON object; the instructions around it are fixed text.
+3. **Web search off:** only helpers whose "no tools, no web" our own argv enforces (Claude Code,
+   Codex, pi, Hermes: `enforcesNoWeb`) are used; a catalog-only helper (its restrictions are its
+   adapter's) is refused with "This helper can't be limited to no web search: switch web search on
+   … or choose another helper", shown on the Ask AI page; "auto" skips such helpers. With web search
+   on, any helper may be used.
+4. **Domains:** exact domains and boundary-checked subdomains (`hostUnder`), never prefixes:
+   Amazon's country domains and short links, comparison sites (idealo, Geizhals, billiger.de, …) and
+   search engines are explicit lists. Comparison sites are link-only everywhere (watches too), so a
+   shop page that redirects to one is refused (`redirect_refused`), never fetched.
+5. **Budget numbers:** `budgetAmount` checks the whole grammar (one thousands separator used
+   throughout: `.` `,` `'` `’` or a space; a decimal part after the other one, at most the currency's
+   digits; none for JPY) and returns null instead of throwing or cutting; the dialog says so.
+6. **Budget fit:** only for a checked offer whose shipping to the area is known (`fitsBudget`); with
+   unknown shipping the product says "from €990.00 + shipping unknown" and no budget verdict.
+7. **Interrupted sessions:** a session records the process that runs it (pid + its start time from
+   `/proc/<pid>/stat`, migration 6 changed before it was ever installed). When sessions are listed or
+   opened (`PriceSearch.reconcile`), a running one whose process is gone — or, in this process, has
+   no job — becomes `interrupted`, its unread pages `cancelled`, the rest kept; **Continue checking**
+   reads them (no new helper call), also after a Cancel.
+
+Delivery days: the extractor already read `handlingTime` + `transitTime` (`unitCode` DAY); the
+window tests' fixture had only a transit time, so their delivery stayed unknown (fixture fixed; a
+real-world-shaped test added). `ShippingOption.deliveryMax` no longer takes a minimum for the
+maximum: a minimum-only duration leaves the maximum unknown.
+# Maprisma Price Watch: plan
+
+The five steps of [proposal.md](proposal.md) ("Steps"), each usable on its own. What is built is
+described in [architecture.md](architecture.md).
+
+| # | Step | State |
+|---|---|---|
+| 1 | Family shell, settings, SQLite, URL watches with the JSON-LD preview, areas (EUR + destination, America, Japan; ECB rates), unknowns; vendor lists, parameter sets, pin a vendor, three-part window, appearance | **done** (main, 7be710c; two Codex reviews) |
+| 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`** (Codex review: [codex-review-step2.md](research/codex-review-step2.md), 9 findings fixed), not installed |
+| 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | **done on branch `step-3`** (Codex review: [codex-review-step3.md](research/codex-review-step3.md), 10 findings fixed; round 2: 4 more fixed), not installed |
+| 4 | Ask AI search sessions with page verification and Define watch (the list stays) | **done on branch `step-4`** (fake helper and fake shops in tests; the real end-to-end run is still to do: web search is off on this PC), not installed |
+| 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
+
+## Step 2 in detail
+
+- [x] systemd user timer (every minute, `Persistent=true`) + oneshot service (`run --due`, idle
+      priority, timeout); installed by `tools/install-local`, enabled only from Settings ›
+      Background checks (`systemctl --user enable --now` / `disable --now`), its state shown
+- [x] `run --due`: runner lock (skip when busy), due selection (interval from the last finished
+      check, inside the period, not paused), overdue once after sleep, batches
+- [x] the window's Check now / Check all now through the same lock and code
+- [x] drops: best alertable price against the previous successful check's, baseline, any / below /
+      percent, unknown required values never alert, alert events with the shop; Snooze vs Pause;
+      Pause all
+- [x] one grouped notification per run, through the bar process with Open / Snooze 1 day, else plain
+- [x] bar icon: SNI tray (KDE, Hyprland) and COSMIC applet; idle, running, new drops, attention, paused
+- [x] window: Runs page, unread drops (sidebar, cards, mark read, the dropped shop), Settings ›
+      Background checks, `--show-watch`
+- [x] 8 languages, tests (core, Rust unit + private-bus, Flutter)
+- [ ] on the real desktops: install, the applet in the COSMIC panel, the tray on KDE and in
+      Maprisma Shell, a real notification through each desktop's server and Maprisma Notifier
+- [x] Codex review of step 2: relay caller policy and sender check, notification queue with
+      retries, per-watch re-read and isolation, mute read at commit and delivery, FX-only changes,
+      upgrade (alertable, legacy times), server restart, settings reload in the window
+
+## Step 3 in detail
+
+- [x] shops by registrable domain (built-in Public Suffix List part), marketplace sellers apart;
+      offers and vendors linked (schema 4, a data migration from schema 3)
+- [x] signals with value, source, observed date, expiry, confidence: RDAP domain age (IANA
+      bootstrap), Impressum/contact where expected, invalid TLS, payment claims, price outlier,
+      Google Safe Browsing (only with a key)
+- [x] levels Insufficient evidence · Few observed concerns · Review advised · Source warning, plus
+      the security warning; reasons, what could not be checked, attributed wording
+- [x] lookup links (Fakeshop-Finder with the domain copied, Watchlist Internet, web search), Attach
+      a warning, private notes
+- [x] window: badge on vendor cards and in vendor lists, evidence panel, Shops page, Settings › Shop
+      trust; the drop notification names a shop with Review advised or a warning
+- [x] CLI `shops list|show|note|warn|unwarn|refresh`
+- [x] 8 languages, tests (core with saved fixtures, Flutter), screenshots
+- [x] Codex review of step 3: complete Public Suffix List (migration 5 relinks), exact marketplaces
+      and marketplace-issued seller identities, expired evidence apart, no payment credit, peers by
+      shop, Impressum only from the shop's own domain and unknown when a legal page can't be read,
+      TLS failures at robots.txt, `shops note` needs its text
+- [x] Codex round 2: seller ids only from structured data, conflicting ids unresolved, unassigned
+      evidence after migration 5 (assign or delete), IDN names in ASCII form
+- [ ] on the real desktop: install (schema 3 → 4 on the user's database), a few real shops
+- [ ] later: eBay feedback (step 5, with the eBay adapter); refresh the suffix list now and then
+      (`tools/update-psl --download`)
+
+## Step 4 in detail
+
+- [x] the app's reading of a request (category, budget around/under/over/range in 8 languages,
+      area from a country, condition) as editable chips, before and after the search
+- [x] one shared-helper call: web search only with `web_search` on and a helper that can (else
+      models and search terms, browser search links, pasted pages); closed-schema answer, URL
+      checks, dedupe, caps; the request framed with a random tag
+- [x] every proposed page read by the polite fetcher (robots.txt), identity by GTIN/model/variant,
+      price in the area's currency (ECB), shipping, delivery, payment claims, availability; only
+      page-confirmed prices "checked"; shops linked, their evidence looked up in the background;
+      progress, Cancel (the helper's process group)
+- [x] sessions in the database (schema 6), earlier searches (open, delete), Search again as a new one
+- [x] Define watch → the parameter dialog filled in (budget is no target), Watching + Open watch,
+      the list stays until Back (Esc: list → prompt → watches)
+- [x] AI log in memory ("N KB → helper") + optional 24 h debug log; no Ask AI action id needed
+      (the user's Save makes a watch)
+- [x] CLI `ask`, `sessions`; 8 languages; tests (core, Flutter), screenshots; tooltips like Maprisma's
+- [ ] a real end-to-end run with the real helper and web search (`web_search` is not set on this PC:
+      no `~/.config/maprisma-ai/settings.json`), then real shops' pages
+- [x] Codex review of step 4 ([codex-review-step4.md](research/codex-review-step4.md), 7 findings fixed + delivery days)
+- [ ] install
+
+
+exec
+/usr/bin/bash -lc "sed -n '100,300p' docs/architecture.md" in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+
+Watch flags: `--title`, `--url` (repeatable), `--gtin`, `--model`, `--variant`, `--condition`,
+`--area`, `--days`, `--from`, `--to`, `--interval 1h|6h|1d|…`, `--max-delivery N|any`,
+`--payment paypal,card,…`, `--unknown flag|exclude|accept`, `--sellers N`, `--vendor-list <id>|none`,
+`--drop any|below:<amount>|percent:<N>`, `--notify on|off`, `--paused on|off`, `--params <set-id>`,
+`--json '<object>'`. `watches add` starts from the default parameter set.
+
+## Window (`flutter_app`)
+
+Copied unchanged (but for names) from Maprisma Mail: `theme.dart`, `app_look.dart`,
+`esc_close.dart`, `window.dart`, `window_size.dart`, `window_style.dart`, `settings_widgets.dart`,
+the GTK runner (`linux/`, single instance `com.maprisma.PriceWatch`, `--toggle`, `size`,
+`geometry`, `busy`: while a check runs the close button hides). `app.dart` is Mail's, adapted.
+
+| File | Part |
+|---|---|
+| `home.dart` | Three parts like Maprisma Settings: `PriceSidebar` (collapsible to a 56 px rail, remembered; actions New watch / Check all now; pages Watches, Vendor lists with every list under it and "New list…", Areas, Default parameters; at the bottom the sun/moon Appearance button — tap: Light ↔ Dark, long press: follow the desktop — and Settings), then the page. Ctrl+N, F5, Ctrl+,, `]` (vendor column). |
+| `watches_page.dart` | Watch cards (title, parameters button, best price + change, period progress, interval, next check, area, badges) · a draggable `ColumnDivider` (width saved) · vendor cards of the selected watch. The whole vendor column hides with the button in its header or `]` (remembered as `vendors_collapsed`); then the watch column takes the room and a thin strip at the right brings it back; selecting a watch doesn't reopen it. Each vendor card collapses too ( shop, pinned lists, compared price, pin menu; picture fetched through the core's fetcher, price + shipping, ECB conversion with its date, delivery, payment claims, availability, flags, "Checked …", the URL as a link → `xdg-open`). |
+| `watch_dialog.dart` | `WatchDialog` (Start from a parameter set; product pages + Preview; product identity; `ParamsForm`), `ParamsForm` (area, period days or from–to, interval, delivery, payment chips, unknown handling, seller limit, vendor list, drop rule + value, notify, paused), `ParamSetDialog`. |
+| `vendor_lists_page.dart` | Overview, and a list's editor: rename, Prefer/Only, ordered shops (drag), add/edit/remove a shop (name, domains, note, link only), delete with confirmation. |
+| `areas_page.dart`, `params_page.dart`, `settings_page.dart` | Areas; Default parameters (sets, default star); Settings: Language, Appearance, Corners, F12; politeness; background checks (disabled, step 2); the default set; AI → `maprisma-settings --page ai`; About. |
+| `appearance.dart` | Follow the desktop / Light / Dark: when the desktop's palette has the other brightness, background, text, muted and selection are derived from the desktop's accent; the accent and corners stay, state colours are nudged for contrast. |
+| `services.dart` | `PriceServices` (store, core, settings, look, URL opener, AI opener, image cache) and `PriceModel` (the lists, selection, running checks, pin/unpin). The window works on the core in-process; the database is shared with the CLI through WAL + busy timeout + the runner lock. |
+
+## Tests
+
+- Core (`dart test`): extractor on fixture pages (`test/fixtures`: @graph, arrays + broken block +
+  AggregateOffer + priceSpecification, microdata, OpenGraph, missing fields, ProductGroup, none),
+  money/FX (minor units, ECB XML), robots.txt, fetcher (public-address table, URL rules, DNS to a
+  private address, redirects, cap, robots cache, ETag/304, per-host pause) with a fake transport,
+  store (migrations, rollback, CRUD, cascades, parameter sets, best price), settings, runner lock
+  (also against `flock(1)`), checks and the CLI end to end on the fake shops.
+- Window (`flutter test`, run with `env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u WAYLAND_DISPLAY
+  XDG_CURRENT_DESKTOP=COSMIC`): three parts, collapse, resize, dialogs, Esc order, pin, vendor
+  lists, parameter sets, areas, appearance, check now, first start, translations (all keys in all
+  catalogs, every language draws, German without "Sie"), plus Mail's window size/style/place,
+  fonts and runner tests. `MAPRISMA_SHOTS=<dir>` makes `screenshot_test.dart` save pictures.
+
+## Step 2: background checks, drops, notifications, bar icon
+
+### Batches under one lock
+
+Every check is part of a **batch** (schema version 3: `batches`, `runs.batch_id`, `errors`,
+`blocked`): a timer tick, Check all now (window or bar menu), or Check now on one watch.
+`PriceWatchCore.runWatches(pick)` takes the runner lock first (busy: nothing written, status
+`busy`), then asks `pick` which watches to check (so two runs never check the same due watch),
+checks them one after the other and closes the batch with its totals. Each watch is **read again
+right before its check** (deleted → skipped; paused, over, without pages or no longer due →
+skipped), the run row is only started while the watch exists, and one watch's failure is recorded
+as its own failed run while the batch goes on (Codex review 2, findings 3–4). `check(id)`,
+`checkAll()` and `runDue()` are all `runWatches`; the window, the CLI and the timer share this
+code. A tick with nothing due writes nothing.
+
+The lock holder writes its pid into `runner.lock` (emptied on release); `RunnerLock.holder()` (and
+the bar's `lock.rs`) read that pid and look for its exclusive flock in `/proc/locks`, so "a run is
+going on" is known without ever taking the lock.
+
+### Due (`schedule.dart`)
+
+`isDue`: not paused, has product pages, inside its period (from local midnight to the end of the
+last day), and `last_check_at + interval ≤ now + 45 s` (the tick fires on the minute; without the
+grace each check would slip up to a minute per interval). Never-checked watches are due at once.
+After sleep (`Persistent=true` fires the missed tick at resume) an overdue watch is checked
+**once**; its next check counts from that one, missed intervals are never replayed. Most overdue
+first. `nextDue` gives the window's "Next check".
+
+Times are stored in UTC with a `Z` and read back as local times: a change of time zone never moves
+a stored moment. Migration 3 converts step 1's local times without an offset once, in the zone of
+the upgrade (recorded in meta `legacy_times_zone`; an hour repeated by a DST change can't be told
+apart). Accepted limits: a step-1 database first upgraded in another time zone than it was written
+in shifts by the difference, once. Migration 3 was changed in place during step 2's review; that
+is fine because schema 3 was never installed anywhere (the installed copy is step 1, schema 2). Periods are
+local dates. A daily interval is 24 h, so it moves by an hour across a DST change.
+
+### Drops (`drops.dart`)
+
+- A sample is **alertable** when it is counted for the best price and nothing about it is
+  unknown: shipping (Uwe's decision, 2026-11-15: a price without known shipping is no proven
+  drop), delivery days (when the watch has a maximum), payment (when it names methods), the exact
+  variant (an AggregateOffer's lowPrice). With unknown handling
+  `accept` unknowns count as fine; `exclude` already leaves the offer out. Step 1's samples are not
+  alertable (it counted flagged unknowns as eligible): the first check after the upgrade is a
+  fresh baseline.
+- After a successful check (ok or partial) its best alertable price is compared with the best
+  alertable price of the newest earlier successful run of the watch that had one (a failed check
+  or one without an alertable offer is skipped; the first one is the **baseline**; another
+  currency, e.g. after changing the area, starts a new baseline). No hidden minimum, no all-time
+  anchor: a fall after a rebound counts.
+- **Exchange rates:** the earlier best is taken as its shop asked for it (item + known shipping in
+  the shop's currency) and converted at today's rate, so both sides are compared at one rate; a
+  change that only comes from the rate is never a drop. The event's old price is that converted
+  one. An earlier price that can't be converted today starts a new baseline.
+- Rules: `any` (lower), `below` (lower and ≤ the target), `percent` (at least N % lower).
+- A drop is an `alert_events` row: watch, run, batch, old → new, currency, the offer, its shop and
+  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off
+  when the event is committed — read again at that moment — or before delivery: kept and shown,
+  never notified), `notified`, `attempts`, `last_attempt_at`, `gave_up`.
+- **Snooze** = `snoozed_until` (alerts muted, checks go on). **Pause** = the watch's `paused` (no
+  checks). **Pause all** = the `checks_paused` setting (the timer's `run --due` does nothing; asked
+  checks still run).
+
+### Notifications (`notify.dart`)
+
+Notifications come from a **persistent queue**: every drop that is neither muted, notified nor
+given up. After every `run` (also a tick with nothing due, or with Pause all on), and with
+`deliver` (the bar process runs it once a minute while `status` reports `pending_notifications`),
+the queue is delivered under the runner lock (so two processes never show a drop twice). Each
+watch is read again first (deleted → given up, snoozed or alerts off → muted). A failed send is
+recorded and retried after 1, 2, 4, … minutes (at most an hour), given up after 8 attempts or
+24 h. So a failed send or a killed batch never loses a drop. Delivery is **at least once**: the
+attempt is counted before sending and the drop marked notified after it, so a crash between the
+two may show one drop twice (and that attempt uses up one of the retries). A notification names
+at most 100 watches (the relay's limit); a larger queue goes out as several notifications, each
+with its buttons. The queue becomes notifications like this: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
+body "Before: €289.00"; several → "3 products dropped in price" and the top three by percent, then
+"and N more". App name "Maprisma Price Watch", icon and `desktop-entry` hint
+`com.maprisma.PriceWatch`, category `x-maprisma.price-drop`. Sent with `gdbus call` (GLib, argv
+only, the JSON as a GVariant string literal):
+
+1. to `com.maprisma.PriceWatch.Tray` `Notify(s) → u` — the bar process (tray or applet) shows it
+   with the actions `default`/`open` (Open) and `snooze` (Snooze 1 day) and, being alive, receives
+   `ActionInvoked`: Open → `maprisma-price-watch --show-watch <id>` (the window's single instance
+   selects that watch), Snooze → `maprisma-price-watch-core snooze <ids> --for 1d`; each notification
+   acts once, `NotificationClosed` forgets it;
+2. else straight to `org.freedesktop.Notifications` without actions (a oneshot run can't hear a
+   click). Maprisma Notifier receives both when it owns the name.
+
+The window's own Check now / Check all now don't notify: their drops are shown there and marked
+notified.
+
+The relay (Codex review 2, findings 1 and 8) accepts `Notify` only from this user's processes that
+are the installed core or a `gdbus` whose parent is the core (`GetConnectionUnixUser`,
+`GetConnectionUnixProcessID`, `/proc/<pid>/exe` and its parent's). The caller and its parent are
+pinned by their start time (`/proc/<pid>/stat` field 22) read before and after their program and
+parent: a process that ended, or whose pid was reused or which exec'd meanwhile, is refused (no
+pidfd: the bus gives a pid, and the start-time check closes the same race here; `MAPRISMA_PRICE_WATCH_RELAY_CALLER`
+names one more program, for the private-bus tests). Watch ids must be positive, at most 100, each
+once, and Open one of them; texts at most 4096 characters. A notification remembers the unique
+bus name of the server that showed it, and only that sender's `ActionInvoked`/`NotificationClosed`
+count; when `org.freedesktop.Notifications` changes owner every pending notification is forgotten
+(ids are reused after a restart).
+
+### The timer (`background.dart`, packaging/systemd)
+
+`maprisma-price-watch.timer`: `OnCalendar=minutely`, `AccuracySec=5s`, `Persistent=true`,
+`WantedBy=timers.target`. `maprisma-price-watch.service`: oneshot, `ExecStart=<core> run --due
+--trigger timer`, `Nice=10`, `IOSchedulingClass=idle`, `CPUSchedulingPolicy=batch`,
+`TimeoutStartSec=20min` (no network-online wait: the fetcher bounds each request). Only in
+`~/.config/systemd/user`; install-local installs and reloads them and re-enables the timer when
+`background_checks` is on. `BackgroundControl` runs `systemctl --user enable --now / disable --now /
+show --timestamp=unix` (the program can be replaced: tests, `MAPRISMA_PRICE_WATCH_SYSTEMCTL`);
+states on · off · not_installed · unavailable.
+
+### CLI (step 2)
+
+```
+maprisma-price-watch-core run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+maprisma-price-watch-core deliver         # the notification queue (the bar's retry)
+maprisma-price-watch-core status          # what the bar icon shows (JSON, ~5 ms)
+maprisma-price-watch-core background on | off | status
+maprisma-price-watch-core alerts list [--unread] [--watch <id>] | read [--watch <id>]
+maprisma-price-watch-core snooze <watch-id>… [--for 1d|6h|<minutes>|off]
+maprisma-price-watch-core pause-all on | off
+```
+
+`status`: `running` (lock holder), `unread`, `attention` (active watches with a page that failed or
+was blocked at their last check), `paused`, `background`, `watches` (active), `last_batch`,
+`next_due`, `pending_notifications`.
+
+### Bar icon (`bar/`, Rust, zbus 5 + libcosmic)
+
+| Part | Does |
+|---|---|
+| `state.rs` | `Status` from the core's `status`; `look()`: running › new drops › paused › attention › idle; one symbolic icon each (`io.github.ubruckhaus.CosmicMaprismaPriceWatch{,-running-active,-drops,-paused,-attention}-symbolic`, currentColor + ColorScheme-Text, the running one ColorScheme-Highlight); tooltip lines. `Poller`: the lock every 3 s (cheap), `status` only when watch.db, its WAL or settings.json changed, or once a minute. |
+| `relay.rs` | `com.maprisma.PriceWatch.Tray` (see Notifications). |
+| `programs.rs` | The window and the core next to the bar program, else ~/.local/bin, else PATH; argv only. |
+| `i18n.rs` | translations/*.json built in; the language from settings.json. |
+| `tray/main.rs` | SNI + dbusmenu (as maprisma-dictation's tray): left click `maprisma-price-watch --toggle`, middle click Check all now; menu Open Price Watch, Check all now (off while a run goes on), Pause all checks / Resume checks, Settings… (`--page settings`), Quit tray. `NeedsAttention` while drops are unread. One per session (`io.github.ubruckhaus.CosmicMaprismaPriceWatch.Tray`, DoNotQueue). Autostart `OnlyShowIn=KDE;Hyprland;`. |
+| `applet/main.rs` | COSMIC panel applet, minimal: the state icon (accent while running, the unread count beside it), click = `--toggle`, tooltip = the state. It also serves the relay. |
+
+### Window (step 2)
+
+- Sidebar: **Runs** page (batches: time, trigger, watches, drops, pages failed/blocked; a batch
+  opens to its watches, a watch opens on the Watches page); the Watches entry shows "N new"
+  (a dot on the rail).
+- Watch card: "New drop"/"N new drops", "Dropped €999.00 → €949.00 at <shop>", a ✓✓ button marks
+  them read. Vendor card: the shop of the newest unread drop is outlined and says "Dropped from …".
+- Settings › **Background checks**: Check while the window is closed (the timer through
+  systemctl; disabled with the reason when not installed or systemd can't be asked), Pause all
+  checks, Last run, Next check, Bar icon (how to add it per desktop).
+- `--show-watch <id>`, `--page settings|runs|…` at start or from a second start (the runner's
+  "open").
+- Every 3 s `PRAGMA data_version`: when another process (timer, tray, CLI) committed, the lists are
+  read again; settings.json too (the bar's Pause all, the CLI's background on/off), and then the
+  timer's state.
+
+### Tests (step 2)
+
+- Core `test/step2_test.dart`: due (interval, grace, paused, period edges, no pages, ordering,
+  next due), sleep (one check, no replay), UTC storage and the same due instant under
+  TZ=Asia/Tokyo/America/New_York/UTC (the CLI in a subprocess), drop rules and baseline, rebound,
+
+codex
+**Make defining a watch a prompt followed by one compact “Start watching” card.** AI handles discovery; the app handles verification and parameters; the user chooses what becomes a watch. The full parameter dialog becomes optional.
+
+### 1. From prompt to active watch
+
+Put **“What would you like to watch?”** above the Watches list. Accept text, a URL or an EAN in the same field.
+
+| Input | Automatic work | User action after submitting |
+|---|---|---|
+| **“Cordoba C9 Crossover”** | Resolve the exact model and variant, find shops, verify pages, prepare one watch. | **Start watching** on a compact product card. |
+| **“A good nylon guitar around 1000 €”** | Find a short list of suitable models, explain their relevant differences, verify offers. | Choose **Watch this** on one product; this also creates its watch. |
+| **Pasted product URL** | Preview the page, extract identity and price, prepare the watch. Find additional shops using the discovery work being built. | **Start watching** after seeing the extracted product. |
+| **EAN** | Validate the check digit locally, discover pages, require matching product identity. | **Start watching** on the resolved product card. |
+
+For clear inputs: **submit + one confirmation**. With Enter to submit, that is **one mouse click**. A vague wish also needs only one product-selection click after submission, unless clarification is necessary.
+
+The confirmation matters because resolving a name or choosing a recommendation can change **which product** gets monitored. Keep the explicit creation click; remove the mandatory parameter dialog. This changes today’s documented “Save in Define watch” contract and should be recorded explicitly.
+
+After creation, select the new watch and show:
+
+> **Watching Cordoba C9 Crossover**  
+> 3 confirmed shop pages · checked just now · next check tomorrow  
+> [editable parameter chips] · Undo
+
+Run the normal watch check to establish its baseline. Show background-check status truthfully: if disabled, say **“Checks while the app is closed are off”**, with an enable action. Keep recommendation results available for watching another product.
+
+### 2. Parameters without a questionnaire
+
+Use this precedence: **explicit chip edits → explicit prompt instructions → the named default parameter set**. Copy defaults into the draft so later changes to that set do not silently change existing watches.
+
+Interpret clear phrases:
+
+- **“under 900 €”**: discovery budget ceiling. It becomes an alert threshold only with wording such as **“notify me when it falls below 900 €”**.
+- **“delivered within 3 days”**: maximum delivery time.
+- **“PayPal”**: required payment method.
+- **“for two weeks”**: 14-day watch period.
+- **“in Austria”**: Austrian delivery destination, using a matching area.
+
+Do not infer condition, vendor restrictions or unknown-handling preferences beyond explicit wording and defaults. In particular, do not silently accept unknown shipping or payment information.
+
+Show the resulting chips **on the confirmation card and afterwards**:
+
+`Austria · 14 days · Daily · Delivery ≤3 days · PayPal · Any drop · Notify`
+
+Give prompt-derived chips a subtle indicator; provide **All parameters** for the rest. If an existing area contains several countries, selecting it must not erase an explicitly requested Austrian destination.
+
+### 3. Placement, keyboard and voice
+
+The **Watches page** owns the field. The sidebar’s **Ask AI** entry and a bar-menu **New watch…** action focus that same composer; avoid separate creation experiences.
+
+Reuse **Ctrl+K**, the existing microphone and dictation integration. Enter submits; dictation fills the field without submitting automatically. All product choices, chips and confirmation must work by keyboard.
+
+### 4. Graceful failure
+
+- **Ambiguous model or variant:** show a small choice, asking only the unresolved question. Never silently broaden identity.
+- **Vague wish:** present recommendations rather than automatically choosing the “best” guitar.
+- **Web search unavailable:** try available shop-search discovery; otherwise offer model suggestions, browser searches and pasted URLs. Explain the limitation inline.
+- **Nothing verified:** retain the draft and results. Offer another URL or retry. An explicit **Save pending watch** may be available, labelled **“No confirmed pages—price checks cannot start yet.”**
+- **Wrong variant, blocked page or missing price:** show the reason; exclude it from confirmed results. Another verified shop can still make the watch usable.
+- **Interrupted search:** preserve progress and reuse **Continue checking**, without silently repeating the AI request.
+
+### 5. Minimal implementation
+
+1. Add one composer that routes URL/EAN/text locally.
+2. Extend `readRequest` with delivery, payment, duration and explicit alert intent; merge these with the default `ParamSet` into a draft.
+3. Reuse `PriceSearch`, persistent sessions, strict identity verification, `preview`/`readProductPage`, trust evidence and the forthcoming Find shops service.
+4. Reuse `watchDraft`, adding a compact confirmation card whose button calls the existing watch-save path. Keep `WatchDialog` for advanced editing.
+5. Reuse normal checking, scheduling, notifications and dictation. Test parameter precedence, identity ambiguity, explicit creation, duplicate submission and failure recovery.
+
+No files changed.
+tokens used
+24,213
+**Make defining a watch a prompt followed by one compact “Start watching” card.** AI handles discovery; the app handles verification and parameters; the user chooses what becomes a watch. The full parameter dialog becomes optional.
+
+### 1. From prompt to active watch
+
+Put **“What would you like to watch?”** above the Watches list. Accept text, a URL or an EAN in the same field.
+
+| Input | Automatic work | User action after submitting |
+|---|---|---|
+| **“Cordoba C9 Crossover”** | Resolve the exact model and variant, find shops, verify pages, prepare one watch. | **Start watching** on a compact product card. |
+| **“A good nylon guitar around 1000 €”** | Find a short list of suitable models, explain their relevant differences, verify offers. | Choose **Watch this** on one product; this also creates its watch. |
+| **Pasted product URL** | Preview the page, extract identity and price, prepare the watch. Find additional shops using the discovery work being built. | **Start watching** after seeing the extracted product. |
+| **EAN** | Validate the check digit locally, discover pages, require matching product identity. | **Start watching** on the resolved product card. |
+
+For clear inputs: **submit + one confirmation**. With Enter to submit, that is **one mouse click**. A vague wish also needs only one product-selection click after submission, unless clarification is necessary.
+
+The confirmation matters because resolving a name or choosing a recommendation can change **which product** gets monitored. Keep the explicit creation click; remove the mandatory parameter dialog. This changes today’s documented “Save in Define watch” contract and should be recorded explicitly.
+
+After creation, select the new watch and show:
+
+> **Watching Cordoba C9 Crossover**  
+> 3 confirmed shop pages · checked just now · next check tomorrow  
+> [editable parameter chips] · Undo
+
+Run the normal watch check to establish its baseline. Show background-check status truthfully: if disabled, say **“Checks while the app is closed are off”**, with an enable action. Keep recommendation results available for watching another product.
+
+### 2. Parameters without a questionnaire
+
+Use this precedence: **explicit chip edits → explicit prompt instructions → the named default parameter set**. Copy defaults into the draft so later changes to that set do not silently change existing watches.
+
+Interpret clear phrases:
+
+- **“under 900 €”**: discovery budget ceiling. It becomes an alert threshold only with wording such as **“notify me when it falls below 900 €”**.
+- **“delivered within 3 days”**: maximum delivery time.
+- **“PayPal”**: required payment method.
+- **“for two weeks”**: 14-day watch period.
+- **“in Austria”**: Austrian delivery destination, using a matching area.
+
+Do not infer condition, vendor restrictions or unknown-handling preferences beyond explicit wording and defaults. In particular, do not silently accept unknown shipping or payment information.
+
+Show the resulting chips **on the confirmation card and afterwards**:
+
+`Austria · 14 days · Daily · Delivery ≤3 days · PayPal · Any drop · Notify`
+
+Give prompt-derived chips a subtle indicator; provide **All parameters** for the rest. If an existing area contains several countries, selecting it must not erase an explicitly requested Austrian destination.
+
+### 3. Placement, keyboard and voice
+
+The **Watches page** owns the field. The sidebar’s **Ask AI** entry and a bar-menu **New watch…** action focus that same composer; avoid separate creation experiences.
+
+Reuse **Ctrl+K**, the existing microphone and dictation integration. Enter submits; dictation fills the field without submitting automatically. All product choices, chips and confirmation must work by keyboard.
+
+### 4. Graceful failure
+
+- **Ambiguous model or variant:** show a small choice, asking only the unresolved question. Never silently broaden identity.
+- **Vague wish:** present recommendations rather than automatically choosing the “best” guitar.
+- **Web search unavailable:** try available shop-search discovery; otherwise offer model suggestions, browser searches and pasted URLs. Explain the limitation inline.
+- **Nothing verified:** retain the draft and results. Offer another URL or retry. An explicit **Save pending watch** may be available, labelled **“No confirmed pages—price checks cannot start yet.”**
+- **Wrong variant, blocked page or missing price:** show the reason; exclude it from confirmed results. Another verified shop can still make the watch usable.
+- **Interrupted search:** preserve progress and reuse **Continue checking**, without silently repeating the AI request.
+
+### 5. Minimal implementation
+
+1. Add one composer that routes URL/EAN/text locally.
+2. Extend `readRequest` with delivery, payment, duration and explicit alert intent; merge these with the default `ParamSet` into a draft.
+3. Reuse `PriceSearch`, persistent sessions, strict identity verification, `preview`/`readProductPage`, trust evidence and the forthcoming Find shops service.
+4. Reuse `watchDraft`, adding a compact confirmation card whose button calls the existing watch-save path. Keep `WatchDialog` for advanced editing.
+5. Reuse normal checking, scheduling, notifications and dictation. Test parameter precedence, identity ambiguity, explicit creation, duplicate submission and failure recovery.
+
+No files changed.

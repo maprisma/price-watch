@@ -1,0 +1,3141 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: /mnt/Data/Projects/maprisma-price-watch
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a1df57-e455-79f0-a9df-2d20aa518ef1
+--------
+user
+Round 2, read-only. Your review docs/research/codex-review-step1.md listed 12 findings on step 1. The fixes are commit 18c665e: run 'git show 18c665e -- . ":!translations/*" ":!*translations_generated.dart" ":!*.png"'. Per finding: fixed / not fixed (why, file:line). Then any NEW bug the fixes introduced (file:line, scenario, severity). Under 600 words.
+codex
+I’ll compare the 12 findings with commit `18c665e`, then check for regressions introduced by the fixes. I’ll keep the review read-only.
+exec
+/usr/bin/bash -lc 'git show 18c665e -- . ":!translations/*" ":!*translations_generated.dart" ":!*.png"' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+commit 18c665e16460055274945ec8fd38b65dee2e5d60
+Author: Uwe Bruckhaus <uwe.bruckhaus@t-online.de>
+Date:   Sun Nov 15 14:13:38 2026 +0100
+
+    Codex review of step 1: identity, delivered-price choice, no-delivery, robots matcher, prices, redirects, migration lock, deletion, Save, permissions
+    
+    1 a watch's GTIN/model/variant must match the page's product, else 'mismatch'
+    2 every offer's delivered price (item + shipping, in the area's currency) and
+      eligibility first, then the cheapest eligible one
+    3 doesNotShip / other countries only = 'ships: false', never counted
+    4 robots.txt: linear wildcard matcher, bounded rules
+    5 robots.txt: rule and path percent-encoding normalised alike
+    6 prices: only a complete amount (no ranges, exponents, trailing words)
+    7 shipping options converted to one currency before comparing
+    8 vendor 'only' and link-only checked on every redirect target; the offer
+      records the final shop (schema 2: offers.ships, offers.final_url)
+    9 migrations read the version under BEGIN IMMEDIATE; first-open BUSY retried
+    10 a watch deleted during its check writes nothing; the run row always ends
+    11 a broken drop value disables Save; a parameter set's value shows in the field
+    12 state folder 0700 and database 0600, ours and no link, on every open
+    
+    Each with a regression test that the previous code fails.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 962a7e2..b5ee70c 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -34,16 +34,35 @@ Settings keys: `language`, `corners`, `appearance` (desktop · light · dark), `
+ | `money.dart` | Integer minor units per ISO 4217 exponent (JPY 0, KWD 3, …), lenient but strict-by-default price parsing ("1.299,00", "1,299.00", "1.299,-"), per-language formatting. |
+ | `fx.dart` | ECB `eurofxref-daily.xml` parsing; conversions in minor units; each conversion keeps the ECB date. |
+ | `fetcher.dart` | HTTPS on 443 only, no user info; every resolved address must be public (loopback, private, link-local, CGNAT, ULA, multicast, documentation, NAT64/6to4/mapped forms of those are refused) and the TCP connection goes to the checked address (`connectionFactory`, TLS for the host name), so DNS can't swap in a private one afterwards; ≤ 5 redirects, each re-checked; 3 MiB cap (larger pages are cut and flagged `truncated`); timeouts; `User-Agent: MaprismaPriceWatch/0.1 (+desktop)`; robots.txt for automated checks (cached 24 h, unreachable = disallow for 1 h, 404 = allow); one request per host at a time with `politeness_seconds` between them; ETag/Last-Modified revalidation from the page cache. The transport and resolver are injectable (tests use `testing.dart`'s fakes; no network in tests). |
+-| `robots.dart` | RFC 9309 parsing: our group (`maprismapricewatch`) else `*`, longest match, Allow wins ties, `*` and `$`. |
++| `robots.dart` | RFC 9309 parsing: our group (`maprismapricewatch`) else `*`, longest match, Allow wins ties, `*` and `$`; rule and path percent-encoding normalised alike; a linear two-pointer wildcard matcher (no regexes); at most 2000 rules of ≤ 1024 characters. |
+ | `extractor.dart` | `package:html` parsing. JSON-LD first (every `application/ld+json` block, arrays, `@graph`, `@id` references, ProductGroup variants, AggregateOffer `lowPrice` marked "may be another variant", priceSpecification without list prices, OfferShippingDetails → rate, destination countries, handling + transit days, acceptedPaymentMethod on the offer or the seller, seller, gtin*/mpn/sku, brand, name, image), then microdata (`itemscope`/`itemprop`), then OpenGraph `product:price:*`. Nothing is read from free text; unknown stays null. |
+ | `service.dart` | `PriceWatchCore`: `preview(url)` (as the user asked: robots.txt not consulted; link-only shops never fetched), `check(watchId)` (takes the runner lock; plans the URLs: vendor list "only" filters, "prefer" orders, seller limit cuts; link-only → a link card; each page fetched politely, the product matching the GTIN chosen, the cheapest offer matching the condition, shipping = cheapest option reaching the area's countries, compared price = item + known shipping in the area's currency at the ECB rate; one sample per price with an `eligible` flag from `eligibility()`), `rates()` (ECB once per local day, the newest stored day otherwise), `checkAll()`. `StoreFetchCache` keeps the page and robots caches in SQLite. Amazon domains are always link-only. |
++| `permissions.dart` | On every open the state folder must be ours and becomes 0700, the database (and -wal/-shm) ours, not a link, and 0600; chmod errors are errors (`StoreError` not_private / chmod_failed). |
+ | `runner_lock.dart` | `flock(LOCK_EX|LOCK_NB)` via FFI on `runner.lock`; a second holder (another process or the same one) gets null; the kernel drops it when a process dies. |
+ | `cli.dart` | `maprisma-price-watch-core` (JSON on stdout, exit 0 / 1 / 2 for usage). |
+ | `desktop_look.dart`, `i18n.dart`, `screenshot.dart`, `private_files.dart` | The family's shared copies from Maprisma Mail (renamed; `MAPRISMA_PRICE_WATCH_DESKTOP` overrides the desktop). |
+ 
++### Identity, candidates, delivery (after Codex's review)
++
++- A watch with a GTIN takes only the page's product with that GTIN (a product without one only
++  when the model names it); with a model, one whose MPN/SKU/name names it; with a variant, it must
++  be named too. Otherwise the offer is `mismatch` — never another priced product on the page.
++  Without any identity, the page's first product.
++- Every offer of the product becomes a candidate with its delivered price (item + the cheapest
++  shipping option reaching the area, each option converted to one currency first, the total
++  converted to the area's) and its eligibility; the cheapest eligible candidate wins.
++- `doesNotShip` for the area, or options only for other countries, mean `ships = false`: shown as
++  "does not deliver to this area" and never counted (unlike unknown shipping).
++- The fetcher asks the check about every address before requesting it, redirects included: a
++  link-only shop or, with a vendor list in "only" mode, a shop not on it ends the fetch
++  (`redirect_refused`, shown as not read); the offer records the final page and its shop.
++- Migrations read the schema version inside `BEGIN IMMEDIATE`; a would-be deadlock on the first
++  open (SQLITE_BUSY) is retried. A watch deleted during its check: nothing more is written, the run
++  row ends `deleted`; any other error ends it `failed`.
++
+ ### Eligibility and best price
+ 
+-An offer counts for the best price when it has a compared price, is not out of stock, meets
++An offer counts for the best price when it has a compared price, the shop delivers to the area (or doesn't say), it is not out of stock, meets
+ `max_delivery_days` and the wanted payment methods (the shop's claims). Unknown shipping,
+ delivery or payment follow the watch's *unknown handling*: `flag` (counted, shown flagged),
+ `exclude` (not counted), `accept`. The card's "best price + change" is the lowest eligible
+diff --git a/docs/research/codex-review-step1.md b/docs/research/codex-review-step1.md
+new file mode 100644
+index 0000000..590a39b
+--- /dev/null
++++ b/docs/research/codex-review-step1.md
+@@ -0,0 +1,27 @@
++Reviewed `fb8c564..c2e1070` read-only. No files changed. Findings below are static; Dart was unavailable for runtime tests. Core paths are relative to `packages/maprisma_price_watch_core/lib/src/`.
++
++1. **High — Wrong product silently substituted.** `extractor.dart:118`, `service.dart:300`: when a watch’s GTIN is absent, selection falls back to the first priced product. A discontinued guitar page containing a cheaper recommendation records that recommendation as the watched guitar. Model and variant constraints are also unused. **Fix:** require an identity match when specified; return an explicit mismatch/unknown state otherwise.
++
++2. **High — Offer selection precedes eligibility and total-price calculation.** `service.dart:307`: the cheapest item price wins before shipping, availability, delivery and payment checks. An unavailable €80 offer hides an eligible €90 offer; €80 plus €30 shipping beats €90 delivered. Raw minor units also compare different currencies incorrectly. **Fix:** construct and normalize every candidate’s delivered price, evaluate eligibility, then select the cheapest eligible candidate.
++
++3. **High — Explicitly unavailable shipping becomes merely unknown.** `extractor.dart:322`, `service.dart:316–327`: `doesNotShip:true` loses its prohibition; shipping exclusively to other countries likewise produces null shipping. With default `flag` handling, an offer explicitly unavailable to Germany still counts at item price. **Fix:** retain destination exclusions and distinguish “cannot deliver” from “shipping unspecified”; exclude the former.
++
++4. **High — Robots patterns permit computational denial of service.** `robots.dart:87`: server-controlled patterns become backtracking regexes. A pattern containing many `*a` segments followed by a failing suffix can consume excessive CPU against a long product path. Parsing runs synchronously, so network timeouts cannot interrupt it. **Fix:** use a bounded, non-backtracking wildcard matcher and cap rule complexity.
++
++5. **Medium — Robots percent-encoding bypass.** `robots.dart:88–90`: only the request path is decoded; the rule is never normalized. `Disallow: /%70rivate` fails to block `/private`, although these unreserved encodings are equivalent. **Fix:** normalize both rule and request according to RFC 9309, preserving encoded reserved separators.
++
++6. **Medium — Price parser accepts partial invalid amounts.** `money.dart:62`: the first numeric substring is accepted without validating the remainder. A schema price `"1e3"` becomes 1, and `"99-129"` becomes 99. **Fix:** require a complete supported monetary representation; reject ranges, unsupported exponents and trailing numeric content.
++
++7. **Medium — Shipping options compared in incompatible minor units.** `service.dart:320`: shipping selection happens before currency conversion. For example, 500 JPY loses to 400 EUR cents despite being cheaper at ordinary rates. **Fix:** convert each applicable shipping option into one currency before comparison, with explicit unavailable-rate handling.
++
++8. **Medium — Vendor “only” policy bypassed by redirects.** `service.dart:215`, `service.dart:262`: filtering checks only the seed hostname. An allowed vendor redirecting to an unlisted shop is fetched and its price recorded under the original domain. Redirects can similarly reach a link-only shop. **Fix:** enforce vendor/link-only policy on every destination and retain final-source identity.
++
++9. **Medium — Concurrent first-open migration race.** `store.dart:214–218`: schema version is read before acquiring the migration transaction. Window and CLI can both observe version zero; after one migrates, the other executes the same `CREATE TABLE` statements and fails. **Fix:** acquire `BEGIN IMMEDIATE` before reading and deciding the schema version.
++
++10. **Medium — Deleting a watch during a check aborts persistence.** `service.dart:245–270`: network awaits allow the UI or CLI to delete the watch while its snapshot remains active. The subsequent offer insert violates its foreign key; only fetch errors are caught. **Fix:** revalidate watch/run existence transactionally before persisting, handle cancellation, and finalize surviving runs on exceptional exits.
++
++11. **Medium — Invalid target input silently saves an older value.** `flutter_app/lib/watch_dialog.dart:505–513`: invalid edits update only the local error flag; Save still persists the previous valid rule. The controller also lacks synchronization when parameter sets change, allowing displayed and saved targets to diverge. **Fix:** propagate validation to the dialog, disable Save while invalid, and synchronize externally changed values.
++
++12. **Medium — Database permissions are not enforced on existing files.** `store.dart:191–197`: existing directories/databases retain permissive modes; chmod failures are ignored. A restored 0644 database in a traversable directory exposes watch URLs and cached pages. **Fix:** validate ownership and enforce private modes on every open, checking errors; create new files privately from the outset.
++
++I found no concrete DNS-rebinding or TLS-hostname bypass: connections use the checked address and explicitly secure it for the URL hostname. Dart’s [transport implementation](https://github.com/dart-lang/sdk/blob/main/sdk/lib/_http/http_impl.dart) supports this factory arrangement.
+\ No newline at end of file
+diff --git a/flutter_app/lib/labels.dart b/flutter_app/lib/labels.dart
+index b50a33a..c63d062 100644
+--- a/flutter_app/lib/labels.dart
++++ b/flutter_app/lib/labels.dart
+@@ -68,6 +68,8 @@ String problemText(String code) => switch (code) {
+   'dns_failed' => tr('The shop’s name could not be found.'),
+   'too_many_redirects' => tr('The page sends on too often.'),
+   'redirect_not_https' => tr('The page sends on to an address without https.'),
++  'redirect_refused' => tr('The page sends on to a shop this watch doesn’t read (link only, or not in its vendor list).'),
++  'mismatch' => tr('The page shows another product than the watch’s (GTIN, model or variant).'),
+   'http_status' => tr('The shop answered with an error.'),
+   'timeout' => tr('The shop took too long to answer.'),
+   'network' => tr('No connection to the shop.'),
+diff --git a/flutter_app/lib/watch_dialog.dart b/flutter_app/lib/watch_dialog.dart
+index 8157dbf..c0f0681 100644
+--- a/flutter_app/lib/watch_dialog.dart
++++ b/flutter_app/lib/watch_dialog.dart
+@@ -74,6 +74,9 @@ class _WatchDialogState extends State<WatchDialog> {
+   late final modelName = TextEditingController(text: widget.watch?.model ?? '');
+   late final variant = TextEditingController(text: widget.watch?.variant ?? '');
+   int? startFrom;
++
++  /// The drop value field holds something that is no number: Save waits.
++  bool dropValid = true;
+   List<Preview>? previews;
+   bool previewing = false;
+   String? error;
+@@ -168,7 +171,7 @@ class _WatchDialogState extends State<WatchDialog> {
+         TextButton(key: const ValueKey('dialog-cancel'), onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+         if (!isNew)
+           TextButton(key: const ValueKey('watch-delete'), style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: _remove, child: Text(tr('Delete…'))),
+-        FilledButton(key: const ValueKey('watch-save'), onPressed: _save, child: Text(tr('Save'))),
++        FilledButton(key: const ValueKey('watch-save'), onPressed: dropValid || draft.dropRule.kind == 'any' ? _save : null, child: Text(tr('Save'))),
+       ],
+       children: [
+         SettingsSection(
+@@ -189,6 +192,7 @@ class _WatchDialogState extends State<WatchDialog> {
+                 setState(() {
+                   startFrom = id;
+                   draft = set.applyTo(draft);
++                  dropValid = true;
+                 });
+               },
+             ),
+@@ -234,7 +238,16 @@ class _WatchDialogState extends State<WatchDialog> {
+             ),
+           ],
+         ),
+-        ParamsForm(model: model, value: draft, onChanged: (w) => setState(() => draft = w), dates: true),
++        ParamsForm(
++          model: model,
++          value: draft,
++          dates: true,
++          onValid: (ok) => setState(() => dropValid = ok),
++          onChanged: (w) => setState(() {
++            if (w.dropRule != draft.dropRule) dropValid = true;
++            draft = w;
++          }),
++        ),
+       ],
+     );
+   }
+@@ -293,7 +306,10 @@ class PreviewRow extends StatelessWidget {
+ /// The parameters a watch and a parameter set share. [dates]: the period may also be
+ /// from–to dates (a watch); a set only has a number of days.
+ class ParamsForm extends StatelessWidget {
+-  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false});
++  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false, this.onValid});
++
++  /// The drop value field's validity (see [DropValueRow.onValid]).
++  final ValueChanged<bool>? onValid;
+   final PriceModel model;
+   final Watch value;
+   final ValueChanged<Watch> onChanged;
+@@ -457,6 +473,7 @@ class ParamsForm extends StatelessWidget {
+                 rule: w.dropRule,
+                 currency: currency,
+                 onChanged: (r) => onChanged(w.copyWith(dropRule: r)),
++                onValid: onValid,
+               ),
+             SettingsToggle(
+               key: const ValueKey('param-notify'),
+@@ -482,20 +499,41 @@ class ParamsForm extends StatelessWidget {
+ 
+ /// The target price or the percent of a drop rule.
+ class DropValueRow extends StatefulWidget {
+-  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged});
++  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged, this.onValid});
+   final DropRule rule;
+   final String currency;
+   final ValueChanged<DropRule> onChanged;
++
++  /// Whether the field holds a usable value (the dialog disables Save while it doesn't).
++  final ValueChanged<bool>? onValid;
+   @override
+   State<DropValueRow> createState() => _DropValueRowState();
+ }
+ 
+ class _DropValueRowState extends State<DropValueRow> {
+-  late final c = TextEditingController(
+-    text: widget.rule.kind == 'below' ? formatMoney(widget.rule.value!, widget.currency, language: 'en').replaceAll(RegExp(r'[^0-9.]'), '') : '${widget.rule.value}',
+-  );
++  static String _text(DropRule r, String currency) =>
++      r.kind == 'below' ? formatMoney(r.value!, currency, language: 'en').replaceAll(RegExp(r'[^0-9.]'), '') : '${r.value}';
++
++  late final c = TextEditingController(text: _text(widget.rule, widget.currency));
+   bool bad = false;
+ 
++  /// The rule this field last sent: a different one coming in was set from outside (a
++  /// parameter set): the field shows it.
++  late DropRule _sent = widget.rule;
++
++  @override
++  void didUpdateWidget(DropValueRow old) {
++    super.didUpdateWidget(old);
++    if (widget.rule != _sent) {
++      _sent = widget.rule;
++      c.text = _text(widget.rule, widget.currency);
++      if (bad) {
++        bad = false;
++        WidgetsBinding.instance.addPostFrameCallback((_) => widget.onValid?.call(true));
++      }
++    }
++  }
++
+   @override
+   void dispose() {
+     c.dispose();
+@@ -503,14 +541,19 @@ class _DropValueRowState extends State<DropValueRow> {
+   }
+ 
+   void _changed(String v) {
++    DropRule? rule;
+     if (widget.rule.kind == 'below') {
+       final minor = parseAmount(v, currencyExponent(widget.currency), strict: false);
+-      setState(() => bad = minor == null || minor <= 0);
+-      if (!bad) widget.onChanged(DropRule.below(minor!));
++      if (minor != null && minor > 0) rule = DropRule.below(minor);
+     } else {
+       final n = int.tryParse(v.trim());
+-      setState(() => bad = n == null || n < 1 || n > 90);
+-      if (!bad) widget.onChanged(DropRule.percent(n!));
++      if (n != null && n >= 1 && n <= 90) rule = DropRule.percent(n);
++    }
++    setState(() => bad = rule == null);
++    widget.onValid?.call(rule != null);
++    if (rule != null) {
++      _sent = rule;
++      widget.onChanged(rule);
+     }
+   }
+ 
+@@ -553,6 +596,7 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
+   late Watch draft = base.applyTo(Watch(title: base.name, areaId: base.areaId));
+   late final name = TextEditingController(text: widget.set?.name ?? '');
+   late bool isDefault = widget.set?.isDefault ?? false;
++  bool dropValid = true;
+   String? error;
+ 
+   @override
+@@ -580,7 +624,7 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
+     leading: error == null ? null : Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+     actions: [
+       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+-      FilledButton(key: const ValueKey('set-save'), onPressed: _save, child: Text(tr('Save'))),
++      FilledButton(key: const ValueKey('set-save'), onPressed: dropValid || draft.dropRule.kind == 'any' ? _save : null, child: Text(tr('Save'))),
+     ],
+     children: [
+       SettingsSection(
+@@ -601,7 +645,15 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
+           ),
+         ],
+       ),
+-      ParamsForm(model: widget.model, value: draft, onChanged: (w) => setState(() => draft = w)),
++      ParamsForm(
++        model: widget.model,
++        value: draft,
++        onValid: (ok) => setState(() => dropValid = ok),
++        onChanged: (w) => setState(() {
++          if (w.dropRule != draft.dropRule) dropValid = true;
++          draft = w;
++        }),
++      ),
+     ],
+   );
+ }
+diff --git a/flutter_app/lib/watches_page.dart b/flutter_app/lib/watches_page.dart
+index 065c6b4..5de09ec 100644
+--- a/flutter_app/lib/watches_page.dart
++++ b/flutter_app/lib/watches_page.dart
+@@ -489,6 +489,7 @@ class VendorCard extends StatelessWidget {
+       'ok' when o.comparedMinor != null => money(o.comparedMinor!, o.comparedCurrency!),
+       'link_only' => tr('Link only'),
+       'blocked' => tr('Not read'),
++      'mismatch' => tr('Other product'),
+       'pending' => tr('Not checked yet'),
+       _ => tr('No price'),
+     };
+@@ -570,12 +571,14 @@ class VendorCard extends StatelessWidget {
+     if (o.title.isNotEmpty) rows.add(Padding(padding: const EdgeInsets.only(bottom: AppSpace.sm), child: Text(o.title, style: muted, maxLines: 2, overflow: TextOverflow.ellipsis)));
+     switch (o.status) {
+       case 'ok':
+-        final shipping = o.shippingMinor == null ? tr('shipping unknown') : (o.shippingMinor == 0 ? tr('free shipping') : trf('+ {0} shipping', [money(o.shippingMinor!, o.currency!)]));
++        final shipping = o.ships == false ? tr('no delivery here') : o.shippingMinor == null ? tr('shipping unknown') : (o.shippingMinor == 0 ? tr('free shipping') : trf('+ {0} shipping', [money(o.shippingMinor!, o.currency!)]));
+         rows.add(line(Icons.sell_outlined, '${money(o.priceMinor!, o.currency!)} · $shipping'));
+         if (o.comparedCurrency != null && o.comparedCurrency != o.currency) {
+           rows.add(line(Icons.currency_exchange, trf('{0} at the ECB rate of {1}', [money(o.comparedMinor!, o.comparedCurrency!), o.fxDate ?? '?'])));
+         }
+-        rows.add(line(Icons.local_shipping_outlined, deliveryText(o.deliveryMinDays, o.deliveryMaxDays), color: e.violations.contains('delivery') ? scheme.error : null));
++        rows.add(o.ships == false
++            ? line(Icons.local_shipping_outlined, tr('Does not deliver to this area.'), color: scheme.error)
++            : line(Icons.local_shipping_outlined, deliveryText(o.deliveryMinDays, o.deliveryMaxDays), color: e.violations.contains('delivery') ? scheme.error : null));
+         rows.add(line(
+           Icons.payments_outlined,
+           o.paymentMethods == null || o.paymentMethods!.isEmpty ? tr('Payment methods unknown') : trf('{0} (the shop’s claim)', [o.paymentMethods!.map(paymentName).join(', ')]),
+@@ -590,7 +593,9 @@ class VendorCard extends StatelessWidget {
+       case 'link_only':
+         rows.add(line(Icons.open_in_new, tr('This shop is not read automatically: check the price in the browser.')));
+       case 'blocked':
+-        rows.add(line(Icons.block, problemText('robots_disallowed'), color: marks.fresh));
++        rows.add(line(Icons.block, problemText(o.error == 'redirect_refused' ? 'redirect_refused' : 'robots_disallowed'), color: marks.fresh));
++      case 'mismatch':
++        rows.add(line(Icons.help_outline, problemText('mismatch'), color: marks.fresh));
+       case 'pending':
+         rows.add(line(Icons.schedule, tr('Check now reads this page.')));
+       default:
+diff --git a/flutter_app/test/helpers.dart b/flutter_app/test/helpers.dart
+index c777bcc..15341d1 100644
+--- a/flutter_app/test/helpers.dart
++++ b/flutter_app/test/helpers.dart
+@@ -59,7 +59,6 @@ Future<void> addDemo(PriceServices s, Map<String, Object> pages) async {
+   final guitar = store.addWatch(
+     Watch(
+       title: 'Yamaha CG182C classical guitar',
+-      gtin: '4957812345678',
+       areaId: 2,
+       seedUrls: ['https://shop.example/p/cg182c', 'https://laden.example/4p', 'https://us.example/guitar', 'https://www.amazon.de/dp/B000', 'https://blocked.example/p'],
+       intervalMinutes: 360,
+diff --git a/flutter_app/test/main_window_test.dart b/flutter_app/test/main_window_test.dart
+index ec2992d..b043988 100644
+--- a/flutter_app/test/main_window_test.dart
++++ b/flutter_app/test/main_window_test.dart
+@@ -179,6 +179,31 @@ void main() {
+     expect(w.store.offers(1).map((o) => o.url), ['https://shop.example/p/cg182c'], reason: 'shops no longer listed are dropped');
+   });
+ 
++  testWidgets('a broken target price disables Save; a parameter set\'s target shows in the field', (tester) async {
++    final w = await openWindow(tester);
++    w.store.addParamSet(ParamSet(name: 'Target', areaId: 2, dropRule: const DropRule.below(50000)));
++    w.state(tester).model.reload();
++    await tester.tap(find.byKey(const ValueKey('watch-params-1')));
++    await settle(tester);
++    FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('watch-save')));
++    await tapChoice(tester, 'param-drop');
++    await settle(tester);
++    await tester.tap(find.text('Below a target price').last);
++    await settle(tester);
++    await tester.enterText(find.byKey(const ValueKey('drop-value')), 'lots');
++    await settle(tester);
++    expect(save().onPressed, isNull, reason: 'an unreadable target never saves the old one');
++    await tapChoice(tester, 'start-from');
++    await settle(tester);
++    await tester.tap(find.text('Target').last);
++    await settle(tester);
++    expect(tester.widget<TextField>(find.byKey(const ValueKey('drop-value'))).controller!.text, '500.00');
++    expect(save().onPressed, isNotNull);
++    await tester.tap(find.byKey(const ValueKey('watch-save')));
++    await settle(tester);
++    expect(w.store.watch(1)!.dropRule.toJson(), {'kind': 'below', 'value': 50000});
++  });
++
+   testWidgets('Esc: menu, then dialog, then a field, then a side page, then the window hides', (tester) async {
+     final calls = recordWindow(tester);
+     await openWindow(tester);
+diff --git a/packages/maprisma_price_watch_core/lib/src/extractor.dart b/packages/maprisma_price_watch_core/lib/src/extractor.dart
+index f6bfb1e..4c13b2b 100644
+--- a/packages/maprisma_price_watch_core/lib/src/extractor.dart
++++ b/packages/maprisma_price_watch_core/lib/src/extractor.dart
+@@ -13,7 +13,10 @@ import 'money.dart';
+ 
+ /// Shipping to some countries, as an OfferShippingDetails says it.
+ final class ShippingOption {
+-  ShippingOption({this.rateMinor, this.currency, this.countries = const [], this.handlingMin, this.handlingMax, this.transitMin, this.transitMax});
++  ShippingOption({this.rateMinor, this.currency, this.countries = const [], this.handlingMin, this.handlingMax, this.transitMin, this.transitMax, this.doesNotShip = false});
++
++  /// `doesNotShip: true`: the shop says it does not deliver to [countries].
++  final bool doesNotShip;
+ 
+   /// The rate in [currency]'s minor units (0: free; null: not said).
+   final int? rateMinor;
+@@ -33,6 +36,7 @@ final class ShippingOption {
+   bool reaches(List<String> destination) => countries.isEmpty || destination.any(countries.contains);
+ 
+   Map<String, Object?> toJson() => {
++    if (doesNotShip) 'does_not_ship': true,
+     'rate_minor': rateMinor,
+     'currency': currency,
+     'countries': countries,
+@@ -107,15 +111,38 @@ final class Extraction {
+ 
+   bool get found => products.any((p) => p.offers.any((o) => o.priceMinor != null));
+ 
+-  /// The product that matches [gtin] (or the first with a price, or the first).
+-  ExtractedProduct? product({String gtin = ''}) {
++  /// The product a watch with this identity means, or null: with a [gtin] only the product
++  /// with that GTIN; else with a [model] one whose MPN, SKU or name names it; with a [variant]
++  /// only one whose name or SKU names it too. Without any identity the page's first product
++  /// (its main one). Never another product with a price instead: that is a mismatch.
++  ExtractedProduct? product({String gtin = '', String model = '', String variant = ''}) {
+     if (products.isEmpty) return null;
+     if (gtin.isNotEmpty) {
+       for (final p in products) {
+         if (_sameGtin(p.gtin, gtin)) return p;
+       }
++      // a product without a GTIN may still be it when the model says so
++      if (model.isEmpty) return null;
++      return _byModel(products.where((p) => p.gtin.isEmpty), model, variant);
++    }
++    if (model.isNotEmpty) return _byModel(products, model, variant);
++    if (variant.isNotEmpty) return products.where((p) => _names(p, variant)).firstOrNull;
++    return products.first;
++  }
++
++  static String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s_./-]+'), '');
++  static bool _names(ExtractedProduct p, String word) {
++    final w = _plain(word);
++    return w.isNotEmpty && [p.name, p.sku, p.mpn].any((x) => _plain(x).contains(w));
++  }
++
++  static ExtractedProduct? _byModel(Iterable<ExtractedProduct> list, String model, String variant) {
++    final m = _plain(model);
++    for (final p in list) {
++      final named = _plain(p.mpn) == m || _plain(p.sku) == m || _plain(p.name).contains(m);
++      if (named && (variant.isEmpty || _names(p, variant))) return p;
+     }
+-    return products.firstWhere((p) => p.offers.any((o) => o.priceMinor != null), orElse: () => products.first);
++    return null;
+   }
+ 
+   Map<String, Object?> toJson() => {'source': source, 'site_name': siteName, 'products': [for (final p in products) p.toJson()]};
+@@ -319,7 +346,8 @@ ShippingOption _ldShipping(Map s, Object? Function(Object?) deref, String? offer
+     currency = offerCurrency;
+     rateMinor = parseAmount(rate, currencyExponent(offerCurrency));
+   }
+-  if (s['doesNotShip'] == true || s['doesNotShip'] == 'true') {
++  final noShipping = s['doesNotShip'] == true || '${s['doesNotShip']}'.toLowerCase() == 'true';
++  if (noShipping) {
+     rateMinor = null;
+     currency = null;
+   }
+@@ -351,7 +379,7 @@ ShippingOption _ldShipping(Map s, Object? Function(Object?) deref, String? offer
+ 
+   final (hMin, hMax) = time is Map ? days(time['handlingTime']) : (null, null);
+   final (tMin, tMax) = time is Map ? days(time['transitTime']) : (null, null);
+-  return ShippingOption(rateMinor: rateMinor, currency: rateMinor == null ? null : currency, countries: countries, handlingMin: hMin, handlingMax: hMax, transitMin: tMin, transitMax: tMax);
++  return ShippingOption(rateMinor: rateMinor, currency: rateMinor == null ? null : currency, countries: countries, handlingMin: hMin, handlingMax: hMax, transitMin: tMin, transitMax: tMax, doesNotShip: noShipping);
+ }
+ 
+ String? _availability(String v) {
+diff --git a/packages/maprisma_price_watch_core/lib/src/fetcher.dart b/packages/maprisma_price_watch_core/lib/src/fetcher.dart
+index 64bdd82..8ad236a 100644
+--- a/packages/maprisma_price_watch_core/lib/src/fetcher.dart
++++ b/packages/maprisma_price_watch_core/lib/src/fetcher.dart
+@@ -20,7 +20,7 @@ const robotsTtl = Duration(hours: 24);
+ 
+ /// Why a fetch failed; [code] is stable (the CLI prints it, the window translates it):
+ /// bad_url, not_https, bad_port, private_address, dns_failed, too_many_redirects,
+-/// redirect_not_https, http_status, robots_disallowed, timeout, network, too_large.
++/// redirect_not_https, redirect_refused, http_status, robots_disallowed, timeout, network, too_large.
+ final class FetchError implements Exception {
+   FetchError(this.code, [this.message = '', this.status]);
+   final String code, message;
+@@ -200,9 +200,19 @@ final class Fetcher {
+   final _hostDone = <String, DateTime>{};
+ 
+   /// Fetches [url]. [automated] (checks) honours robots.txt; a preview the user asked for
+-  /// doesn't. [accept] names what we want (HTML; images for the cards).
+-  Future<FetchResult> fetch(String url, {bool automated = true, int maxBytes = maxPageBytes, String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', bool useCache = true}) async {
++  /// doesn't. [accept] names what we want (HTML; images for the cards). [allow] decides for
++  /// every address before it is requested, redirect targets included (a watch's vendor list in
++  /// "only" mode, link-only shops): false ends the fetch with `redirect_refused`.
++  Future<FetchResult> fetch(
++    String url, {
++    bool automated = true,
++    int maxBytes = maxPageBytes,
++    String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
++    bool useCache = true,
++    bool Function(Uri uri)? allow,
++  }) async {
+     var uri = checkUrl(url);
++    if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+     final original = uri.toString();
+     if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+     final cached = useCache ? cache.page(original) : null;
+@@ -223,6 +233,7 @@ final class Fetcher {
+         if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
+         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
+         uri = checkUrl('$next');
++        if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+         if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+         continue;
+       }
+diff --git a/packages/maprisma_price_watch_core/lib/src/models.dart b/packages/maprisma_price_watch_core/lib/src/models.dart
+index 3d2f01f..a2bf252 100644
+--- a/packages/maprisma_price_watch_core/lib/src/models.dart
++++ b/packages/maprisma_price_watch_core/lib/src/models.dart
+@@ -390,10 +390,19 @@ final class Offer {
+     this.status = 'pending',
+     this.error = '',
+     this.linkOnly = false,
++    this.ships,
++    this.finalUrl = '',
+   });
+ 
+   final int id, watchId;
+-  final String url, domain, shopName, title, image;
++
++  /// [url] is the product page as given (the offer's key); [finalUrl] where it led after
++  /// redirects, and [domain] that page's shop.
++  final String url, domain, shopName, title, image, finalUrl;
++
++  /// Whether the shop delivers to the area: true (an option reaches it), false (it says it
++  /// doesn't, or ships only to other countries), null (the page doesn't say).
++  final bool? ships;
+   final int? priceMinor;
+   final String? currency;
+ 
+@@ -416,7 +425,8 @@ final class Offer {
+   final String? comparedCurrency, fxDate;
+   final DateTime? lastCheckedAt;
+ 
+-  /// pending · ok · no_price · blocked (robots.txt) · error · link_only
++  /// pending · ok · no_price · mismatch (the page shows another product) · blocked (robots.txt,
++  /// or a redirect to a shop the watch may not read) · error · link_only
+   final String status;
+   final String error;
+   final bool linkOnly;
+@@ -449,6 +459,8 @@ final class Offer {
+     'status': status,
+     'error': error,
+     'link_only': linkOnly,
++    'ships': ships,
++    'final_url': finalUrl,
+   };
+ }
+ 
+diff --git a/packages/maprisma_price_watch_core/lib/src/money.dart b/packages/maprisma_price_watch_core/lib/src/money.dart
+index 3e2f0c3..9683c16 100644
+--- a/packages/maprisma_price_watch_core/lib/src/money.dart
++++ b/packages/maprisma_price_watch_core/lib/src/money.dart
+@@ -40,8 +40,8 @@ int _pow10(int n) {
+ /// Schema.org says prices use "." as the decimal mark, so in [strict] mode (JSON-LD, microdata
+ /// content) a single "." is always decimal. Otherwise, and for text with both marks, the last of
+ /// "." and "," is the decimal mark and a lone "," followed by exactly three digits groups
+-/// thousands. Extra fraction digits are rounded half up. Null when it is no price (negative,
+-/// empty, over a trillion).
++/// thousands. Extra fraction digits are rounded half up. Null when it is no complete amount
++/// (negative, empty, a range, an exponent, other words) or over a trillion.
+ int? parseAmount(Object? value, int exponent, {bool strict = true}) {
+   String text;
+   if (value is num) {
+@@ -59,11 +59,11 @@ int? parseAmount(Object? value, int exponent, {bool strict = true}) {
+     text = text.replaceAll(noCents, '');
+     strict = false; // "1.299,-": the dot groups thousands
+   }
+-  final m = RegExp(r'[0-9][0-9.,]*').firstMatch(text);
++  // the whole text must be one amount, at most with a currency sign or code before or after it:
++  // no ranges ("99-129"), exponents ("1e3"), signs or other words
++  final m = RegExp(r'^(?:[A-Z]{3}|€|\$|£|¥|円|zł)?([0-9]+(?:[.,][0-9]+)*)[.,]?(?:[A-Z]{3}|€|\$|£|¥|円|zł)?$').firstMatch(text);
+   if (m == null) return null;
+-  if (m.start > 0 && text.substring(0, m.start).contains('-')) return null;
+-  var digits = m[0]!;
+-  digits = digits.replaceAll(RegExp(r'[.,]+$'), '');
++  final digits = m[1]!;
+   final dots = '.'.allMatches(digits).length, commas = ','.allMatches(digits).length;
+   String whole, fraction;
+   if (dots > 0 && commas > 0) {
+diff --git a/packages/maprisma_price_watch_core/lib/src/permissions.dart b/packages/maprisma_price_watch_core/lib/src/permissions.dart
+new file mode 100644
+index 0000000..cdfa29a
+--- /dev/null
++++ b/packages/maprisma_price_watch_core/lib/src/permissions.dart
+@@ -0,0 +1,75 @@
++/// Private state on disk: the state folder 0700 and the database 0600, owned by this user, never
++/// through a symbolic link. Checked and enforced on every open, not only when they are made
++/// (a restored backup may come back 0644).
++library;
++
++import 'dart:convert';
++import 'dart:ffi';
++
++import 'private_files.dart' show fileIdentity, fileOwnerUid;
++
++final _libc = DynamicLibrary.open('libc.so.6');
++final _chmod = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Uint32), int Function(Pointer<Uint8>, int)>('chmod');
++final _open = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Int32, Int32), int Function(Pointer<Uint8>, int, int)>('open');
++final _close = _libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
++final _mkdir = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Uint32), int Function(Pointer<Uint8>, int)>('mkdir');
++final _malloc = _libc.lookupFunction<Pointer<Void> Function(IntPtr), Pointer<Void> Function(int)>('malloc');
++final _free = _libc.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('free');
++
++const _sIfmt = 0xf000, _sIfdir = 0x4000, _sIfreg = 0x8000;
++const _oWronly = 1, _oCreat = 0x40, _oExcl = 0x80, _oNofollow = 0x20000, _oCloexec = 0x80000;
++
++/// Why a private path can't be used: not_private (someone else's, a link or another kind of file)
++/// or chmod_failed.
++final class PrivacyError implements Exception {
++  PrivacyError(this.code, this.path);
++  final String code, path;
++  @override
++  String toString() => 'PrivacyError($code: $path)';
++}
++
++T _withName<T>(String path, T Function(Pointer<Uint8>) body) {
++  final bytes = utf8.encode(path);
++  final p = _malloc(bytes.length + 1).cast<Uint8>();
++  if (p.address == 0) throw StateError('out of memory');
++  try {
++    p.asTypedList(bytes.length + 1)
++      ..setAll(0, bytes)
++      ..[bytes.length] = 0;
++    return body(p);
++  } finally {
++    _free(p.cast());
++  }
++}
++
++/// [path] as a folder of ours with [mode] (made with it when missing; parents as usual).
++void ensurePrivateDir(String path, {int mode = 448 /* 0700 */}) {
++  var id = fileIdentity(path);
++  if (id == null) {
++    _withName(path, (p) => _mkdir(p, mode));
++    id = fileIdentity(path);
++    if (id == null) throw PrivacyError('not_private', path);
++  }
++  _ensure(path, id, _sIfdir, mode);
++}
++
++/// [path] as a regular file of ours with [mode]; created empty with that mode when missing
++/// (never through a link: O_NOFOLLOW | O_EXCL).
++void ensurePrivateFile(String path, {int mode = 384 /* 0600 */}) {
++  var id = fileIdentity(path);
++  if (id == null) {
++    final fd = _withName(path, (p) => _open(p, _oWronly | _oCreat | _oExcl | _oNofollow | _oCloexec, mode));
++    if (fd >= 0) _close(fd);
++    id = fileIdentity(path);
++    if (id == null) throw PrivacyError('not_private', path);
++  }
++  _ensure(path, id, _sIfreg, mode);
++}
++
++void _ensure(String path, ({int uid, int links, int mode, int inode, int size}) id, int type, int mode) {
++  if (id.uid != fileOwnerUid || (id.mode & _sIfmt) != type) throw PrivacyError('not_private', path);
++  if ((id.mode & 0xfff) == mode) return;
++  if (_withName(path, (p) => _chmod(p, mode)) != 0) throw PrivacyError('chmod_failed', path);
++  final again = fileIdentity(path);
++  if (again == null || (again.mode & 0xfff) != mode || again.inode != id.inode) throw PrivacyError('chmod_failed', path);
++}
+diff --git a/packages/maprisma_price_watch_core/lib/src/robots.dart b/packages/maprisma_price_watch_core/lib/src/robots.dart
+index f928553..2e666d9 100644
+--- a/packages/maprisma_price_watch_core/lib/src/robots.dart
++++ b/packages/maprisma_price_watch_core/lib/src/robots.dart
+@@ -1,7 +1,18 @@
+ /// robots.txt (RFC 9309): the group for our product token (else `*`), longest matching rule
+-/// wins, Allow wins a tie, `*` and `$` in paths.
++/// wins, Allow wins a tie, `*` and `$` in paths. Rules and paths are compared percent-encoding
++/// normalised (RFC 9309 2.2.2: unreserved characters decoded, other escapes in upper case,
++/// non-ASCII UTF-8 encoded), with a linear wildcard matcher (no regular expressions a server
++/// could make backtrack) and bounded rules.
+ library;
+ 
++import 'dart:convert';
++
++/// At most this many rules are kept, each at most this long; longer ones are ignored.
++const maxRobotsRules = 2000, maxRobotsPattern = 1024;
++
++/// Paths are compared up to this length.
++const maxRobotsPath = 4096;
++
+ /// The product token our User-Agent starts with.
+ const robotsAgent = 'maprismapricewatch';
+ 
+@@ -23,6 +34,7 @@ final class RobotsRules {
+     List<String>? agents;
+     List<(bool, String)>? rules;
+     var lastWasAgent = false;
++    var ruleCount = 0;
+     for (var line in text.split(RegExp(r'\r\n|\r|\n'))) {
+       final hash = line.indexOf('#');
+       if (hash >= 0) line = line.substring(0, hash);
+@@ -42,7 +54,9 @@ final class RobotsRules {
+         lastWasAgent = false;
+         if (rules == null) continue;
+         if (value.isEmpty) continue; // "Disallow:" = nothing disallowed
+-        rules.add((key == 'allow', value));
++        if (value.length > maxRobotsPattern || ruleCount >= maxRobotsRules) continue;
++        ruleCount++;
++        rules.add((key == 'allow', normalizeRobotsPath(value)));
+       } else {
+         lastWasAgent = false;
+       }
+@@ -67,12 +81,15 @@ final class RobotsRules {
+   bool allows(String path) {
+     if (allowAll) return true;
+     if (disallowAll) return false;
+-    if (path == '/robots.txt') return true;
++    var p = normalizeRobotsPath(path);
++    if (p == '/robots.txt') return true;
++    if (p.length > maxRobotsPath) p = p.substring(0, maxRobotsPath);
+     var best = -1;
+     var allowed = true;
+     for (final (allow, pattern) in _rules) {
+-      if (!_matches(pattern, path)) continue;
+       final length = pattern.length;
++      if (length < best) continue;
++      if (!robotsMatch(pattern, p)) continue;
+       if (length > best || (length == best && allow)) {
+         best = length;
+         allowed = allow;
+@@ -80,16 +97,79 @@ final class RobotsRules {
+     }
+     return allowed;
+   }
++}
++
++bool _unreserved(int c) =>
++    (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39) || c == 0x2d || c == 0x2e || c == 0x5f || c == 0x7e;
++
++int _hex(int c) => switch (c) {
++  >= 0x30 && <= 0x39 => c - 0x30,
++  >= 0x41 && <= 0x46 => c - 0x37,
++  >= 0x61 && <= 0x66 => c - 0x57,
++  _ => -1,
++};
++
++/// A robots.txt path or rule in one form: `%xx` of an unreserved character decoded, other
++/// escapes upper case, characters outside ASCII (and spaces) UTF-8 percent-encoded; `*`, `$`,
++/// `/`, `?` and the other reserved characters stay as they are.
++String normalizeRobotsPath(String text) {
++  final bytes = utf8.encode(text);
++  final out = StringBuffer();
++  const digits = '0123456789ABCDEF';
++  void escape(int b) => out
++    ..write('%')
++    ..write(digits[b >> 4])
++    ..write(digits[b & 15]);
++  for (var i = 0; i < bytes.length; i++) {
++    final b = bytes[i];
++    if (b == 0x25 && i + 2 < bytes.length && _hex(bytes[i + 1]) >= 0 && _hex(bytes[i + 2]) >= 0) {
++      final v = _hex(bytes[i + 1]) * 16 + _hex(bytes[i + 2]);
++      if (_unreserved(v)) {
++        out.writeCharCode(v);
++      } else {
++        escape(v);
++      }
++      i += 2;
++    } else if (b >= 0x80 || b <= 0x20 || b == 0x7f) {
++      escape(b);
++    } else {
++      out.writeCharCode(b);
++    }
++  }
++  return out.toString();
++}
+ 
+-  static bool _matches(String pattern, String path) {
+-    final anchored = pattern.endsWith(r'$');
+-    final body = anchored ? pattern.substring(0, pattern.length - 1) : pattern;
+-    final re = RegExp('^${body.split('*').map(RegExp.escape).join('.*')}${anchored ? r'$' : ''}');
+-    if (re.hasMatch(path)) return true;
+-    try {
+-      return re.hasMatch(Uri.decodeFull(path));
+-    } on ArgumentError {
+-      return false;
++/// Whether [pattern] (robots.txt: `*` any run, a final `$` the end) matches the start of
++/// [path]. Greedy two-pointer matching with one backtrack point: O(pattern × path) at worst,
++/// never exponential.
++bool robotsMatch(String pattern, String path) {
++  var p = pattern;
++  final anchored = p.endsWith(r'$');
++  if (anchored) p = p.substring(0, p.length - 1);
++  var pi = 0, si = 0, star = -1, mark = 0;
++  while (true) {
++    if (pi == p.length) {
++      // the whole pattern used: without $ a prefix match is enough
++      if (!anchored || si == path.length) return true;
++      if (star < 0) return false;
++      pi = star + 1;
++      si = ++mark;
++      if (si > path.length) return false;
++      continue;
++    }
++    if (pi < p.length && p.codeUnitAt(pi) == 0x2a) {
++      star = pi++;
++      mark = si;
++      continue;
++    }
++    if (si < path.length && p.codeUnitAt(pi) == path.codeUnitAt(si)) {
++      pi++;
++      si++;
++      continue;
+     }
++    if (star < 0) return false;
++    pi = star + 1;
++    si = ++mark;
++    if (si > path.length) return false;
+   }
+ }
+diff --git a/packages/maprisma_price_watch_core/lib/src/service.dart b/packages/maprisma_price_watch_core/lib/src/service.dart
+index b85107f..7c09a9a 100644
+--- a/packages/maprisma_price_watch_core/lib/src/service.dart
++++ b/packages/maprisma_price_watch_core/lib/src/service.dart
+@@ -118,6 +118,8 @@ final class Eligibility {
+ Eligibility eligibility(Offer o, Watch w) {
+   final violations = <String>[], unknowns = <String>[];
+   if (o.status != 'ok' || o.comparedMinor == null) return Eligibility(['no_price'], unknowns, false);
++  // the shop says it doesn't deliver to the area: never counted, whatever the unknown handling
++  if (o.ships == false) return Eligibility(['no_delivery'], unknowns, false);
+   if (o.availability == 'out_of_stock' || o.availability == 'discontinued') violations.add('out_of_stock');
+   if (o.shippingMinor == null) unknowns.add('shipping');
+   if (w.maxDeliveryDays != null) {
+@@ -237,121 +239,207 @@ final class PriceWatchCore {
+     }
+   }
+ 
++  String _shopName(String host, VendorList? list, List<VendorList> all) =>
++      list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
++
++  /// Whether a check of a watch with [list] may read [uri] (also every redirect target): never
++  /// a link-only shop, and with a list in "only" mode only its shops.
++  bool _mayRead(Uri uri, VendorList? list, List<VendorList> all) {
++    final host = uri.host.toLowerCase();
++    if (linkOnlyHost(host, list, all)) return false;
++    if (list != null && list.mode == 'only' && list.vendorFor(host) == null) return false;
++    return true;
++  }
++
+   Future<CheckReport> _check(Watch w, String trigger) async {
+     final area = store.area(w.areaId)!;
+     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+     final allLists = store.vendorLists();
+     final runId = store.startRun(w.id, trigger: trigger, at: _clock());
+-    final fx = await rates();
+-    final urls = plannedUrls(w);
++    var finished = false;
+     var samples = 0, failed = 0;
+-    final offers = <Offer>[];
+-    for (final url in urls) {
+-      final uri = Uri.parse(url);
+-      final host = uri.host.toLowerCase();
+-      final shopName = list?.vendorFor(host)?.name ?? allLists.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
+-      final at = _clock();
+-      if (linkOnlyHost(host, list, allLists)) {
+-        final o = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
+-        store.upsertOffer(o);
+-        offers.add(o);
+-        continue;
+-      }
+-      Offer offer;
+-      try {
+-        final page = await fetcher.fetch(url, automated: true);
+-        final x = extractProducts(page.text, base: page.url);
+-        offer = _offerFrom(w, area, x, url: url, host: host, shopName: x.siteName.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? x.siteName : shopName, fx: fx, at: at);
+-      } on FetchError catch (e) {
+-        failed++;
+-        offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: e.code == 'robots_disallowed' ? 'blocked' : 'error', error: e.code, lastCheckedAt: at);
++    // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
++    void finish(String status, String note) {
++      if (finished) return;
++      finished = true;
++      store.finishRun(runId, status, note: note, at: _clock());
++    }
++
++    try {
++      final fx = await rates();
++      final urls = plannedUrls(w);
++      for (final url in urls) {
++        final uri = Uri.parse(url);
++        final host = uri.host.toLowerCase();
++        final shopName = _shopName(host, list, allLists);
++        final at = _clock();
++        Offer offer;
++        if (linkOnlyHost(host, list, allLists)) {
++          offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
++        } else {
++          try {
++            final page = await fetcher.fetch(url, automated: true, allow: (u) => _mayRead(u, list, allLists));
++            // the offer belongs to the shop the page came from, after redirects
++            final finalHost = page.url.host.toLowerCase();
++            var name = _shopName(finalHost, list, allLists);
++            final x = extractProducts(page.text, base: page.url);
++            if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
++            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
++          } on FetchError catch (e) {
++            failed++;
++            offer = Offer(
++              watchId: w.id,
++              url: url,
++              domain: host,
++              shopName: shopName,
++              status: e.code == 'robots_disallowed' || e.code == 'redirect_refused' ? 'blocked' : 'error',
++              error: e.code,
++              lastCheckedAt: at,
++            );
++          }
++        }
++        // the watch may have been deleted while the page loaded: then nothing is written
++        final kept = store.transaction(() {
++          if (store.watch(w.id) == null) return false;
++          final id = store.upsertOffer(offer);
++          if (offer.priceMinor != null && offer.currency != null) {
++            store.addSample(PriceSample(
++              offerId: id,
++              watchId: w.id,
++              runId: runId,
++              at: at,
++              priceMinor: offer.priceMinor!,
++              currency: offer.currency!,
++              shippingMinor: offer.shippingMinor,
++              comparedMinor: offer.comparedMinor,
++              comparedCurrency: offer.comparedCurrency,
++              fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
++              fxDate: offer.currency == area.currency ? null : offer.fxDate,
++              availability: offer.availability,
++              eligible: eligibility(offer, w).counted,
++            ));
++            samples++;
++          }
++          return true;
++        });
++        if (!kept) {
++          finish('deleted', 'the watch was deleted during the check');
++          return CheckReport(watchId: w.id, status: 'deleted', runId: runId);
++        }
+       }
++      final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+       store.transaction(() {
+-        final id = store.upsertOffer(offer);
+-        if (offer.priceMinor != null && offer.currency != null) {
+-          store.addSample(PriceSample(
+-            offerId: id,
+-            watchId: w.id,
+-            runId: runId,
+-            at: at,
+-            priceMinor: offer.priceMinor!,
+-            currency: offer.currency!,
+-            shippingMinor: offer.shippingMinor,
+-            comparedMinor: offer.comparedMinor,
+-            comparedCurrency: offer.comparedCurrency,
+-            fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
+-            fxDate: offer.currency == area.currency ? null : offer.fxDate,
+-            availability: offer.availability,
+-            eligible: eligibility(offer, w).counted,
+-          ));
+-          samples++;
+-        }
++        if (store.watch(w.id) == null) return;
++        store.pruneOffers(w.id, w.seedUrls);
++        store.setLastCheck(w.id, _clock(), status);
+       });
+-      offers.add(offer);
++      finish(status, '$samples samples, $failed failed');
++      return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
++    } catch (e) {
++      finish('failed', 'error: $e');
++      rethrow;
+     }
+-    store.pruneOffers(w.id, w.seedUrls);
+-    final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+-    store.finishRun(runId, status, note: '$samples samples, $failed failed', at: _clock());
+-    store.setLastCheck(w.id, _clock(), status);
+-    return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
+   }
+ 
+-  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+-    final product = x.product(gtin: w.gtin);
+-    if (product == null) return Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'no_price', error: 'no_product', lastCheckedAt: at);
+-    final priced = [
++  /// The watch's product on the page (identity: GTIN, model, variant; else `mismatch`), and of
++  /// its offers the cheapest eligible one by delivered price in the area's currency (item +
++  /// the cheapest shipping option that reaches the area, each option converted first).
++  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
++    Offer bare(String status, String error, {ExtractedProduct? p}) => Offer(
++      watchId: w.id,
++      url: url,
++      finalUrl: finalUrl,
++      domain: host,
++      shopName: shopName,
++      title: p?.name ?? '',
++      image: p?.image ?? '',
++      gtin: p?.gtin ?? '',
++      mpn: p?.mpn ?? '',
++      sku: p?.sku ?? '',
++      brand: p?.brand ?? '',
++      status: status,
++      error: error,
++      lastCheckedAt: at,
++    );
++    if (x.products.isEmpty) return bare('no_price', 'no_product');
++    final product = x.product(gtin: w.gtin, model: w.model, variant: w.variant);
++    if (product == null) return bare('mismatch', 'mismatch', p: x.products.first);
++    final candidates = <Offer>[
+       for (final o in product.offers)
+-        if (o.priceMinor != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition)) o,
++        if (o.priceMinor != null && o.currency != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition))
++          _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at),
+     ];
+-    // the cheapest real offer; an AggregateOffer's lowPrice only when there is nothing else
+-    priced.sort((a, b) {
+-      if (a.aggregate != b.aggregate) return a.aggregate ? 1 : -1;
+-      return a.priceMinor!.compareTo(b.priceMinor!);
++    if (candidates.isEmpty) return bare('no_price', 'no_price', p: product);
++    // counted ones first, then priced ones, each by delivered price; real offers before an
++    // AggregateOffer's lowPrice at the same price
++    int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
++    candidates.sort((a, b) {
++      final r = rank(a).compareTo(rank(b));
++      if (r != 0) return r;
++      final c = (a.comparedMinor ?? 0).compareTo(b.comparedMinor ?? 0);
++      if (c != 0) return c;
++      return (a.aggregate ? 1 : 0).compareTo(b.aggregate ? 1 : 0);
+     });
+-    final best = priced.firstOrNull;
+-    if (best == null) {
+-      return Offer(watchId: w.id, url: url, domain: host, shopName: shopName, title: product.name, image: product.image, gtin: product.gtin, mpn: product.mpn, sku: product.sku, brand: product.brand, status: 'no_price', error: 'no_price', lastCheckedAt: at);
+-    }
+-    // shipping to the area: the cheapest option that reaches one of its countries
+-    final reaching = [for (final s in best.shipping) if (s.reaches(area.countries)) s];
+-    ShippingOption? ship;
+-    for (final s in reaching) {
+-      if (s.rateMinor == null) continue;
+-      if (ship == null || s.rateMinor! < ship.rateMinor!) ship = s;
++    return candidates.first;
++  }
++
++  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
++    final currency = o.currency!;
++    // which options reach the area: one saying "does not ship" there rules the area out; when
++    // every option names other countries only, it can't deliver here either
++    final reaching = [for (final s in o.shipping) if (!s.doesNotShip && s.reaches(area.countries)) s];
++    final refused = o.shipping.any((s) => s.doesNotShip && s.reaches(area.countries));
++    bool? ships;
++    if (refused && reaching.isEmpty) {
++      ships = false;
++    } else if (reaching.isNotEmpty) {
++      ships = true;
++    } else if (o.shipping.isNotEmpty && o.shipping.every((s) => s.countries.isNotEmpty || s.doesNotShip)) {
++      ships = false;
+     }
+-    final delivery = ship ?? reaching.firstOrNull;
++    // the cheapest reaching option, every rate in the offer's currency first
+     int? shipping;
+-    if (ship != null) {
+-      shipping = ship.currency == best.currency ? ship.rateMinor : fx?.convert(ship.rateMinor!, ship.currency!, best.currency!);
++    ShippingOption? chosen;
++    for (final s in reaching) {
++      if (s.rateMinor == null || s.currency == null) continue;
++      final inOffer = s.currency == currency ? s.rateMinor : fx?.convert(s.rateMinor!, s.currency!, currency);
++      if (inOffer == null) continue;
++      if (shipping == null || inOffer < shipping) {
++        shipping = inOffer;
++        chosen = s;
++      }
+     }
+-    final total = best.priceMinor! + (shipping ?? 0);
+-    final compared = fx == null && best.currency != area.currency ? null : (best.currency == area.currency ? total : fx!.convert(total, best.currency!, area.currency));
++    final delivery = chosen ?? reaching.firstOrNull;
++    final total = o.priceMinor! + (shipping ?? 0);
++    final compared = currency == area.currency ? total : fx?.convert(total, currency, area.currency);
+     return Offer(
+       watchId: w.id,
+       url: url,
++      finalUrl: finalUrl,
+       domain: host,
+-      shopName: best.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? best.seller : shopName,
++      shopName: o.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? o.seller : shopName,
+       title: product.name,
+       image: product.image,
+-      priceMinor: best.priceMinor,
+-      currency: best.currency,
+-      shippingMinor: shipping,
++      priceMinor: o.priceMinor,
++      currency: currency,
++      shippingMinor: ships == false ? null : shipping,
+       deliveryMinDays: delivery?.deliveryMin,
+       deliveryMaxDays: delivery?.deliveryMax,
+-      availability: best.availability,
+-      paymentMethods: best.paymentMethods,
+-      seller: best.seller,
++      availability: o.availability,
++      paymentMethods: o.paymentMethods,
++      seller: o.seller,
+       gtin: product.gtin,
+       mpn: product.mpn,
+       sku: product.sku,
+       brand: product.brand,
+-      aggregate: best.aggregate,
++      aggregate: o.aggregate,
+       comparedMinor: compared,
+       comparedCurrency: compared == null ? null : area.currency,
+-      fxDate: best.currency == area.currency ? null : fx?.date,
++      fxDate: currency == area.currency ? null : fx?.date,
+       lastCheckedAt: at,
+       status: compared == null ? 'error' : 'ok',
+       error: compared == null ? 'no_rate' : '',
++      ships: ships,
+     );
+   }
+ 
+diff --git a/packages/maprisma_price_watch_core/lib/src/store.dart b/packages/maprisma_price_watch_core/lib/src/store.dart
+index 8718118..580dbe7 100644
+--- a/packages/maprisma_price_watch_core/lib/src/store.dart
++++ b/packages/maprisma_price_watch_core/lib/src/store.dart
+@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
+ import 'package:sqlite3/sqlite3.dart';
+ 
+ import 'models.dart';
++import 'permissions.dart';
+ 
+ /// Each step brings the schema from version i to i + 1; never edit a released one.
+ const _migrations = <String>[
+@@ -167,6 +168,11 @@ const _migrations = <String>[
+     value TEXT NOT NULL
+   );
+   ''',
++  // 2: whether a shop delivers to the area, and where a product page led (Codex review).
++  '''
++  ALTER TABLE offers ADD COLUMN ships INTEGER;
++  ALTER TABLE offers ADD COLUMN final_url TEXT NOT NULL DEFAULT '';
++  ''',
+ ];
+ 
+ /// The newest schema this build knows.
+@@ -185,16 +191,22 @@ final class PriceStore {
+ 
+   final Database db;
+ 
+-  /// Opens (or creates, 0600 in a 0700 folder) the database at [path] and migrates it.
++  /// Opens (or creates) the database at [path] and migrates it. The folder must be ours and is
++  /// made 0700, the database ours and 0600 (also when they existed with other modes); a link
++  /// or someone else's file is refused (StoreError not_private).
+   static PriceStore open(String path) {
+     final dir = Directory(p.dirname(path));
+-    if (!dir.existsSync()) {
+-      dir.createSync(recursive: true);
+-      Process.runSync('chmod', ['700', dir.path]);
++    if (!dir.existsSync()) dir.createSync(recursive: true);
++    try {
++      ensurePrivateDir(dir.path);
++      ensurePrivateFile(path);
++      for (final side in ['$path-wal', '$path-shm']) {
++        if (FileSystemEntity.typeSync(side, followLinks: false) != FileSystemEntityType.notFound) ensurePrivateFile(side);
++      }
++    } on PrivacyError catch (e) {
++      throw StoreError(e.code == 'chmod_failed' ? 'chmod_failed' : 'not_private', e.path);
+     }
+-    final fresh = !File(path).existsSync();
+     final db = sqlite3.open(path);
+-    if (fresh) Process.runSync('chmod', ['600', path]);
+     return PriceStore._(db).._prepare(wal: true);
+   }
+ 
+@@ -204,21 +216,41 @@ final class PriceStore {
+   void _prepare({required bool wal}) {
+     db.execute('PRAGMA busy_timeout = 5000');
+     db.execute('PRAGMA foreign_keys = ON');
+-    if (wal) db.execute('PRAGMA journal_mode = WAL');
+-    migrate();
++    // Switching to WAL and a lock upgrade between two first openers can answer SQLITE_BUSY at
++    // once (no busy handler for a would-be deadlock): wait a little and try again.
++    _retryBusy(() {
++      if (wal) db.execute('PRAGMA journal_mode = WAL');
++      migrate();
++    });
++  }
++
++  static void _retryBusy(void Function() body) {
++    for (var attempt = 0;; attempt++) {
++      try {
++        return body();
++      } on SqliteException catch (e) {
++        if ((e.extendedResultCode & 0xff) != 5 || attempt >= 100) rethrow;
++        sleep(const Duration(milliseconds: 50));
++      }
++    }
+   }
+ 
+   /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
+   /// database made by a newer build (it would not know its tables).
+   void migrate() {
+-    final current = db.userVersion;
+-    if (current > _migrations.length) throw StoreError('newer_schema', 'database version $current, this build knows ${_migrations.length}');
+-    for (var v = current; v < _migrations.length; v++) {
+-      transaction(() {
++    // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
++    // new database at once must not both see version 0 and both run step 1.
++    while (true) {
++      final done = transaction(() {
++        final v = db.userVersion;
++        if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
++        if (v == _migrations.length) return true;
+         db.execute(_migrations[v]);
+         if (v == 0) _seed();
+         db.userVersion = v + 1;
++        return false;
+       });
++      if (done) return;
+     }
+   }
+ 
+@@ -603,6 +635,8 @@ final class PriceStore {
+     status: r['status'] as String,
+     error: r['error'] as String,
+     linkOnly: r['link_only'] == 1,
++    ships: r['ships'] == null ? null : r['ships'] == 1,
++    finalUrl: r['final_url'] as String,
+   );
+ 
+   /// Writes the offer for (watch, url), new or replacing the last state; returns its id.
+@@ -610,8 +644,8 @@ final class PriceStore {
+     db.execute(
+       '''INSERT INTO offers (watch_id, url, domain, shop_name, title, image, price_minor, currency, shipping_minor,
+            delivery_min_days, delivery_max_days, availability, payment_methods, seller, gtin, mpn, sku, brand, aggregate,
+-           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only)
+-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
++           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only, ships, final_url)
++         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(watch_id, url) DO UPDATE SET domain = excluded.domain, shop_name = excluded.shop_name,
+            title = excluded.title, image = excluded.image, price_minor = excluded.price_minor, currency = excluded.currency,
+            shipping_minor = excluded.shipping_minor, delivery_min_days = excluded.delivery_min_days,
+@@ -620,12 +654,13 @@ final class PriceStore {
+            sku = excluded.sku, brand = excluded.brand, aggregate = excluded.aggregate, compared_minor = excluded.compared_minor,
+            compared_currency = excluded.compared_currency, fx_date = excluded.fx_date,
+            last_checked_at = excluded.last_checked_at, status = excluded.status, error = excluded.error,
+-           link_only = excluded.link_only''',
++           link_only = excluded.link_only, ships = excluded.ships, final_url = excluded.final_url''',
+       [
+         o.watchId, o.url, o.domain, o.shopName, o.title, o.image, o.priceMinor, o.currency, o.shippingMinor,
+         o.deliveryMinDays, o.deliveryMaxDays, o.availability, o.paymentMethods == null ? null : jsonEncode(o.paymentMethods),
+         o.seller, o.gtin, o.mpn, o.sku, o.brand, o.aggregate ? 1 : 0, o.comparedMinor, o.comparedCurrency, o.fxDate,
+         o.lastCheckedAt?.toIso8601String(), o.status, o.error, o.linkOnly ? 1 : 0,
++        o.ships == null ? null : (o.ships! ? 1 : 0), o.finalUrl,
+       ],
+     );
+     return db.select('SELECT id FROM offers WHERE watch_id = ? AND url = ?', [o.watchId, o.url]).first['id'] as int;
+diff --git a/packages/maprisma_price_watch_core/test/review_test.dart b/packages/maprisma_price_watch_core/test/review_test.dart
+new file mode 100644
+index 0000000..d042393
+--- /dev/null
++++ b/packages/maprisma_price_watch_core/test/review_test.dart
+@@ -0,0 +1,272 @@
++// Regression tests for Codex's review of step 1 (docs/research/codex-review-step1.md), one group
++// per finding.
++import 'dart:convert';
++import 'dart:io';
++import 'dart:isolate';
++
++import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
++import 'package:test/test.dart';
++
++import 'support/fake_http.dart';
++
++/// A product page with the given JSON-LD nodes.
++String page(List<Map<String, Object?>> nodes) =>
++    '<html><head><script type="application/ld+json">${jsonEncode({'@context': 'https://schema.org', '@graph': nodes})}</script></head><body></body></html>';
++
++Map<String, Object?> product(String name, {String gtin = '', String mpn = '', required Object offers}) =>
++    {'@type': 'Product', 'name': name, if (gtin.isNotEmpty) 'gtin13': gtin, if (mpn.isNotEmpty) 'mpn': mpn, 'offers': offers};
++
++Map<String, Object?> offer(Object price, String currency, {String availability = 'InStock', List<Map<String, Object?>>? shipping}) => {
++  '@type': 'Offer',
++  'price': price,
++  'priceCurrency': currency,
++  'availability': 'https://schema.org/$availability',
++  'shippingDetails': ?shipping,
++};
++
++Map<String, Object?> ship(Object? rate, String currency, List<String> countries, {bool doesNotShip = false}) => {
++  '@type': 'OfferShippingDetails',
++  if (rate != null) 'shippingRate': {'@type': 'MonetaryAmount', 'value': rate, 'currency': currency},
++  'shippingDestination': {'@type': 'DefinedRegion', 'addressCountry': countries},
++  if (doesNotShip) 'doesNotShip': true,
++};
++
++void main() {
++  late PriceStore store;
++  late Map<String, Object> pages;
++  late FakeTransport t;
++  late PriceWatchCore core;
++  setUp(() {
++    store = PriceStore.memory();
++    pages = {ecbDailyUrl: Canned(200, body: fixture('ecb.xml'))};
++    t = FakeTransport(pages);
++    core = PriceWatchCore(store: store, fetcher: Fetcher(transport: t, resolver: fakeResolver(), gap: Duration.zero), clock: () => DateTime(2026, 11, 15, 10));
++  });
++  tearDown(() => store.close());
++
++  Future<Offer> checkOne(String body, {String gtin = '', String model = '', String variant = '', int area = 1, String unknown = 'flag'}) async {
++    pages['https://shop.example/p'] = Canned(200, body: body);
++    final w = store.addWatch(Watch(title: 'x', areaId: area, gtin: gtin, model: model, variant: variant, unknownHandling: unknown, seedUrls: ['https://shop.example/p']));
++    final r = await core.check(w.id);
++    return r.offers.single;
++  }
++
++  group('1 identity', () {
++    final discontinued = page([
++      product('Recommended: capo', gtin: '4000000000001', offers: offer('19.00', 'EUR')),
++      product('Yamaha CG182C', mpn: 'CG182C', offers: offer('949.00', 'EUR')),
++    ]);
++
++    test('a GTIN not on the page is a mismatch, not the first priced product', () async {
++      final o = await checkOne(page([product('Recommended: capo', gtin: '4000000000001', offers: offer('19.00', 'EUR'))]), gtin: '4957812345678');
++      expect(o.status, 'mismatch');
++      expect(o.priceMinor, isNull);
++    });
++
++    test('the model finds the right product; a wrong model or variant is a mismatch', () async {
++      expect((await checkOne(discontinued, model: 'CG-182C')).priceMinor, 94900);
++      expect((await checkOne(discontinued, model: 'C40')).status, 'mismatch');
++      expect((await checkOne(discontinued, model: 'CG182C', variant: 'black')).status, 'mismatch');
++      expect((await checkOne(discontinued, gtin: '4957812345678', model: 'CG182C')).priceMinor, 94900, reason: 'no GTIN on the page: the model decides');
++    });
++
++    test('without any identity: the page\'s first (main) product', () {
++      expect(extractProducts(discontinued).product()!.name, 'Recommended: capo');
++      expect(extractProducts(discontinued).product(gtin: '4000000000001')!.name, 'Recommended: capo');
++      expect(extractProducts(discontinued).product(gtin: '123')?.name, isNull);
++    });
++  });
++
++  group('2 delivered price and eligibility before choosing', () {
++    test('an out-of-stock cheaper offer does not hide an eligible one', () async {
++      final o = await checkOne(page([product('G', offers: [offer('80.00', 'EUR', availability: 'OutOfStock'), offer('90.00', 'EUR')])]));
++      expect(o.priceMinor, 9000);
++    });
++
++    test('item + shipping decides, not the item price', () async {
++      final o = await checkOne(page([
++        product('G', offers: [
++          offer('80.00', 'EUR', shipping: [ship('30.00', 'EUR', ['DE'])]),
++          offer('90.00', 'EUR', shipping: [ship('0', 'EUR', ['DE'])]),
++        ]),
++      ]));
++      expect((o.priceMinor, o.shippingMinor, o.comparedMinor), (9000, 0, 9000));
++    });
++
++    test('offers in different currencies are compared in the area\'s', () async {
++      // ¥9000 ≈ €55.38 at 162.50; €60.00 — raw minor units would pick the euro offer
++      final o = await checkOne(page([product('G', offers: [offer('9000', 'JPY'), offer('60.00', 'EUR')])]), area: 2);
++      expect(o.currency, 'JPY');
++      expect(o.comparedMinor, 5538);
++    });
++  });
++
++  group('3 cannot deliver here', () {
++    test('doesNotShip to the area is excluded, not "shipping unknown"', () async {
++      final o = await checkOne(page([product('G', offers: offer('50.00', 'EUR', shipping: [ship(null, 'EUR', ['DE'], doesNotShip: true)]))]));
++      expect(o.ships, isFalse);
++      expect(eligibility(o, Watch(title: 'x', areaId: 1)).counted, isFalse);
++      expect(store.samples(o.watchId).single.eligible, isFalse);
++      expect(store.bestPrice(o.watchId), isNull);
++    });
++
++    test('shipping only to other countries is excluded too; no shipping data stays unknown', () async {
++      final other = await checkOne(page([product('G', offers: offer('50.00', 'EUR', shipping: [ship('5.00', 'EUR', ['AT', 'CH'])]))]));
++      expect(other.ships, isFalse);
++      expect(eligibility(other, Watch(title: 'x', areaId: 1)).violations, ['no_delivery']);
++      final unknown = await checkOne(page([product('G', offers: offer('50.00', 'EUR'))]));
++      expect(unknown.ships, isNull);
++      expect(eligibility(unknown, Watch(title: 'x', areaId: 1)).counted, isTrue);
++    });
++  });
++
++  group('4 robots.txt matching stays linear', () {
++    test('a pathological pattern against a long path finishes at once', () {
++      final rules = RobotsRules.parse('User-agent: *\nDisallow: /${'*a' * 40}b\n');
++      final sw = Stopwatch()..start();
++      expect(rules.allows('/${'a' * 4000}'), isTrue);
++      expect(sw.elapsedMilliseconds, lessThan(1000));
++      expect(robotsMatch('/*a*b\$', '/xaxb'), isTrue);
++      expect(robotsMatch('/*a*b\$', '/xaxbc'), isFalse);
++      expect(robotsMatch('/p*q', '/p-q-and-more'), isTrue);
++    });
++
++    test('rule count and length are bounded', () {
++      final many = StringBuffer('User-agent: *\n');
++      for (var i = 0; i < maxRobotsRules + 50; i++) {
++        many.writeln('Disallow: /r$i/');
++      }
++      many.writeln('Disallow: /${'x' * (maxRobotsPattern + 1)}');
++      final r = RobotsRules.parse(many.toString());
++      expect(r.allows('/r10/'), isFalse);
++      expect(r.allows('/r${maxRobotsRules + 10}/'), isTrue, reason: 'rules beyond the cap are dropped');
++      expect(r.allows('/${'x' * (maxRobotsPattern + 1)}'), isTrue);
++    });
++  });
++
++  group('5 percent-encoding', () {
++    test('rule and path are normalised alike; reserved escapes stay distinct', () {
++      expect(RobotsRules.parse('User-agent: *\nDisallow: /%70rivate').allows('/private/x'), isFalse);
++      expect(RobotsRules.parse('User-agent: *\nDisallow: /private').allows('/%70rivate'), isFalse);
++      expect(RobotsRules.parse('User-agent: *\nDisallow: /%e2%82%ac').allows('/%E2%82%AC/x'), isFalse);
++      expect(RobotsRules.parse('User-agent: *\nDisallow: /€').allows('/%E2%82%AC'), isFalse);
++      expect(RobotsRules.parse('User-agent: *\nDisallow: /a%2Fb').allows('/a/b'), isTrue);
++      expect(normalizeRobotsPath('/%7euser/%2f'), '/~user/%2F');
++    });
++  });
++
++  group('6 complete amounts only', () {
++    test('ranges, exponents and trailing words are no price; German forms still work', () {
++      expect(parseAmount('1e3', 2), isNull);
++      expect(parseAmount('99-129', 2), isNull);
++      expect(parseAmount('99 - 129', 2), isNull);
++      expect(parseAmount('19.99abc', 2), isNull);
++      expect(parseAmount('ab 19,99', 2), isNull);
++      expect(parseAmount('1.299,00 €', 2), 129900);
++      expect(parseAmount('EUR 1.299,00', 2), 129900);
++      expect(parseAmount('1.299,-', 2), 129900);
++      expect(parseAmount('12,99€', 2), 1299);
++      expect(parseAmount(1e3, 2), 100000, reason: 'a JSON number is fine');
++    });
++  });
++
++  group('7 shipping options in one currency', () {
++    test('¥500 is cheaper than €4.00 and wins', () async {
++      final o = await checkOne(page([
++        product('G', offers: offer('50.00', 'EUR', shipping: [ship('500', 'JPY', ['DE']), ship('4.00', 'EUR', ['DE'])])),
++      ]));
++      expect(o.shippingMinor, 308, reason: '¥500 / 162.50 = €3.08');
++      expect(o.comparedMinor, 5308);
++    });
++  });
++
++  group('8 redirects and the vendor policy', () {
++    test('"only" and link-only are checked on every redirect target; the offer is the final shop\'s', () async {
++      final l = store.addVendorList('Only these', mode: 'only');
++      store.addVendor(l.id, Vendor(name: 'Shop', domains: ['shop.example']));
++      store.addVendor(l.id, Vendor(name: 'Partner', domains: ['partner.example']));
++      pages['https://shop.example/out'] = Canned(302, headers: {'location': 'https://elsewhere.example/p'});
++      pages['https://shop.example/amz'] = Canned(302, headers: {'location': 'https://www.amazon.de/dp/B0'});
++      pages['https://shop.example/moved'] = Canned(301, headers: {'location': 'https://partner.example/p'});
++      pages['https://partner.example/p'] = Canned(200, body: page([product('G', offers: offer('42.00', 'EUR'))]));
++      pages['https://elsewhere.example/p'] = Canned(200, body: page([product('G', offers: offer('1.00', 'EUR'))]));
++      final w = store.addWatch(Watch(title: 'x', areaId: 1, vendorListId: l.id, seedUrls: ['https://shop.example/out', 'https://shop.example/amz', 'https://shop.example/moved']));
++      final r = await core.check(w.id);
++      final by = {for (final o in r.offers) o.url: o};
++      expect(by['https://shop.example/out']!.status, 'blocked');
++      expect(by['https://shop.example/out']!.error, 'redirect_refused');
++      expect(by['https://shop.example/amz']!.status, 'blocked');
++      final moved = by['https://shop.example/moved']!;
++      expect((moved.domain, moved.shopName, moved.finalUrl, moved.priceMinor), ('partner.example', 'Partner', 'https://partner.example/p', 4200));
++      expect(t.urls.where((u) => u.contains('elsewhere') || u.contains('amazon')), isEmpty);
++    });
++  });
++
++  group('9 migration under the write lock', () {
++    test('several connections opening a new database at once all succeed', () async {
++      final dir = Directory.systemTemp.createTempSync('pw-race');
++      addTearDown(() => dir.deleteSync(recursive: true));
++      for (var round = 0; round < 4; round++) {
++        final path = '${dir.path}/r$round/watch.db';
++        final results = await Future.wait([
++          for (var i = 0; i < 6; i++)
++            Isolate.run(() {
++              try {
++                final s = PriceStore.open(path);
++                final v = s.db.userVersion;
++                s.close();
++                return 'ok $v';
++              } on Object catch (e) {
++                return 'failed: $e';
++              }
++            }),
++        ]);
++        expect(results.toSet(), {'ok $schemaVersion'});
++      }
++    });
++  });
++
++  group('10 a watch deleted during its check', () {
++    test('nothing is written, the run is finished, no exception', () async {
++      final w = store.addWatch(Watch(title: 'x', areaId: 1, seedUrls: ['https://shop.example/gone']));
++      pages['https://shop.example/gone'] = (Map<String, String> _) {
++        store.removeWatch(w.id);
++        return Canned(200, body: page([product('G', offers: offer('10.00', 'EUR'))]));
++      };
++      final r = await core.check(w.id);
++      expect(r.status, 'deleted');
++      expect(store.db.select('SELECT COUNT(*) AS n FROM offers').first['n'], 0);
++      expect(store.db.select("SELECT COUNT(*) AS n FROM runs WHERE status = 'running'").first['n'], 0);
++    });
++
++    test('an unexpected error still closes the run row', () async {
++      final w = store.addWatch(Watch(title: 'x', areaId: 1, seedUrls: ['https://shop.example/boom']));
++      pages['https://shop.example/boom'] = (Map<String, String> _) => throw StateError('boom');
++      await expectLater(core.check(w.id), throwsStateError);
++      expect(store.runs(watchId: w.id).single['status'], 'failed');
++    });
++  });
++
++  group('12 private state on every open', () {
++    test('an existing 0755 folder and 0644 database become 0700 and 0600', () {
++      final dir = Directory.systemTemp.createTempSync('pw-perm');
++      addTearDown(() => dir.deleteSync(recursive: true));
++      final state = '${dir.path}/state';
++      PriceStore.open('$state/watch.db').close();
++      Process.runSync('chmod', ['755', state]);
++      Process.runSync('chmod', ['644', '$state/watch.db']);
++      PriceStore.open('$state/watch.db').close();
++      expect(FileStat.statSync(state).modeString(), 'rwx------');
++      expect(FileStat.statSync('$state/watch.db').modeString(), 'rw-------');
++    });
++
++    test('a database that is a link is refused', () {
++      final dir = Directory.systemTemp.createTempSync('pw-link');
++      addTearDown(() => dir.deleteSync(recursive: true));
++      File('${dir.path}/elsewhere.db').writeAsStringSync('');
++      Directory('${dir.path}/state').createSync();
++      Link('${dir.path}/state/watch.db').createSync('${dir.path}/elsewhere.db');
++      expect(() => PriceStore.open('${dir.path}/state/watch.db'), throwsA(isA<StoreError>().having((e) => e.code, 'code', 'not_private')));
++    });
++  });
++}
+
+exec
+/usr/bin/bash -lc 'cat docs/research/codex-review-step1.md' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+Reviewed `fb8c564..c2e1070` read-only. No files changed. Findings below are static; Dart was unavailable for runtime tests. Core paths are relative to `packages/maprisma_price_watch_core/lib/src/`.
+
+1. **High — Wrong product silently substituted.** `extractor.dart:118`, `service.dart:300`: when a watch’s GTIN is absent, selection falls back to the first priced product. A discontinued guitar page containing a cheaper recommendation records that recommendation as the watched guitar. Model and variant constraints are also unused. **Fix:** require an identity match when specified; return an explicit mismatch/unknown state otherwise.
+
+2. **High — Offer selection precedes eligibility and total-price calculation.** `service.dart:307`: the cheapest item price wins before shipping, availability, delivery and payment checks. An unavailable €80 offer hides an eligible €90 offer; €80 plus €30 shipping beats €90 delivered. Raw minor units also compare different currencies incorrectly. **Fix:** construct and normalize every candidate’s delivered price, evaluate eligibility, then select the cheapest eligible candidate.
+
+3. **High — Explicitly unavailable shipping becomes merely unknown.** `extractor.dart:322`, `service.dart:316–327`: `doesNotShip:true` loses its prohibition; shipping exclusively to other countries likewise produces null shipping. With default `flag` handling, an offer explicitly unavailable to Germany still counts at item price. **Fix:** retain destination exclusions and distinguish “cannot deliver” from “shipping unspecified”; exclude the former.
+
+4. **High — Robots patterns permit computational denial of service.** `robots.dart:87`: server-controlled patterns become backtracking regexes. A pattern containing many `*a` segments followed by a failing suffix can consume excessive CPU against a long product path. Parsing runs synchronously, so network timeouts cannot interrupt it. **Fix:** use a bounded, non-backtracking wildcard matcher and cap rule complexity.
+
+5. **Medium — Robots percent-encoding bypass.** `robots.dart:88–90`: only the request path is decoded; the rule is never normalized. `Disallow: /%70rivate` fails to block `/private`, although these unreserved encodings are equivalent. **Fix:** normalize both rule and request according to RFC 9309, preserving encoded reserved separators.
+
+6. **Medium — Price parser accepts partial invalid amounts.** `money.dart:62`: the first numeric substring is accepted without validating the remainder. A schema price `"1e3"` becomes 1, and `"99-129"` becomes 99. **Fix:** require a complete supported monetary representation; reject ranges, unsupported exponents and trailing numeric content.
+
+7. **Medium — Shipping options compared in incompatible minor units.** `service.dart:320`: shipping selection happens before currency conversion. For example, 500 JPY loses to 400 EUR cents despite being cheaper at ordinary rates. **Fix:** convert each applicable shipping option into one currency before comparison, with explicit unavailable-rate handling.
+
+8. **Medium — Vendor “only” policy bypassed by redirects.** `service.dart:215`, `service.dart:262`: filtering checks only the seed hostname. An allowed vendor redirecting to an unlisted shop is fetched and its price recorded under the original domain. Redirects can similarly reach a link-only shop. **Fix:** enforce vendor/link-only policy on every destination and retain final-source identity.
+
+9. **Medium — Concurrent first-open migration race.** `store.dart:214–218`: schema version is read before acquiring the migration transaction. Window and CLI can both observe version zero; after one migrates, the other executes the same `CREATE TABLE` statements and fails. **Fix:** acquire `BEGIN IMMEDIATE` before reading and deciding the schema version.
+
+10. **Medium — Deleting a watch during a check aborts persistence.** `service.dart:245–270`: network awaits allow the UI or CLI to delete the watch while its snapshot remains active. The subsequent offer insert violates its foreign key; only fetch errors are caught. **Fix:** revalidate watch/run existence transactionally before persisting, handle cancellation, and finalize surviving runs on exceptional exits.
+
+11. **Medium — Invalid target input silently saves an older value.** `flutter_app/lib/watch_dialog.dart:505–513`: invalid edits update only the local error flag; Save still persists the previous valid rule. The controller also lacks synchronization when parameter sets change, allowing displayed and saved targets to diverge. **Fix:** propagate validation to the dialog, disable Save while invalid, and synchronize externally changed values.
+
+12. **Medium — Database permissions are not enforced on existing files.** `store.dart:191–197`: existing directories/databases retain permissive modes; chmod failures are ignored. A restored 0644 database in a traversable directory exposes watch URLs and cached pages. **Fix:** validate ownership and enforce private modes on every open, checking errors; create new files privately from the outset.
+
+I found no concrete DNS-rebinding or TLS-hostname bypass: connections use the checked address and explicitly secure it for the URL hostname. Dart’s [transport implementation](https://github.com/dart-lang/sdk/blob/main/sdk/lib/_http/http_impl.dart) supports this factory arrangement.
+exec
+/usr/bin/bash -lc 'git status --short; git diff 18c665e''^ 18c665e -- packages/maprisma_price_watch_core/lib/src/service.dart packages/maprisma_price_watch_core/lib/src/extractor.dart packages/maprisma_price_watch_core/lib/src/robots.dart' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+?? docs/research/codex-review-step1-round2.log
+?? docs/research/codex-review-step1.log
+diff --git a/packages/maprisma_price_watch_core/lib/src/extractor.dart b/packages/maprisma_price_watch_core/lib/src/extractor.dart
+index f6bfb1e..4c13b2b 100644
+--- a/packages/maprisma_price_watch_core/lib/src/extractor.dart
++++ b/packages/maprisma_price_watch_core/lib/src/extractor.dart
+@@ -13,7 +13,10 @@ import 'money.dart';
+ 
+ /// Shipping to some countries, as an OfferShippingDetails says it.
+ final class ShippingOption {
+-  ShippingOption({this.rateMinor, this.currency, this.countries = const [], this.handlingMin, this.handlingMax, this.transitMin, this.transitMax});
++  ShippingOption({this.rateMinor, this.currency, this.countries = const [], this.handlingMin, this.handlingMax, this.transitMin, this.transitMax, this.doesNotShip = false});
++
++  /// `doesNotShip: true`: the shop says it does not deliver to [countries].
++  final bool doesNotShip;
+ 
+   /// The rate in [currency]'s minor units (0: free; null: not said).
+   final int? rateMinor;
+@@ -33,6 +36,7 @@ final class ShippingOption {
+   bool reaches(List<String> destination) => countries.isEmpty || destination.any(countries.contains);
+ 
+   Map<String, Object?> toJson() => {
++    if (doesNotShip) 'does_not_ship': true,
+     'rate_minor': rateMinor,
+     'currency': currency,
+     'countries': countries,
+@@ -107,15 +111,38 @@ final class Extraction {
+ 
+   bool get found => products.any((p) => p.offers.any((o) => o.priceMinor != null));
+ 
+-  /// The product that matches [gtin] (or the first with a price, or the first).
+-  ExtractedProduct? product({String gtin = ''}) {
++  /// The product a watch with this identity means, or null: with a [gtin] only the product
++  /// with that GTIN; else with a [model] one whose MPN, SKU or name names it; with a [variant]
++  /// only one whose name or SKU names it too. Without any identity the page's first product
++  /// (its main one). Never another product with a price instead: that is a mismatch.
++  ExtractedProduct? product({String gtin = '', String model = '', String variant = ''}) {
+     if (products.isEmpty) return null;
+     if (gtin.isNotEmpty) {
+       for (final p in products) {
+         if (_sameGtin(p.gtin, gtin)) return p;
+       }
++      // a product without a GTIN may still be it when the model says so
++      if (model.isEmpty) return null;
++      return _byModel(products.where((p) => p.gtin.isEmpty), model, variant);
++    }
++    if (model.isNotEmpty) return _byModel(products, model, variant);
++    if (variant.isNotEmpty) return products.where((p) => _names(p, variant)).firstOrNull;
++    return products.first;
++  }
++
++  static String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s_./-]+'), '');
++  static bool _names(ExtractedProduct p, String word) {
++    final w = _plain(word);
++    return w.isNotEmpty && [p.name, p.sku, p.mpn].any((x) => _plain(x).contains(w));
++  }
++
++  static ExtractedProduct? _byModel(Iterable<ExtractedProduct> list, String model, String variant) {
++    final m = _plain(model);
++    for (final p in list) {
++      final named = _plain(p.mpn) == m || _plain(p.sku) == m || _plain(p.name).contains(m);
++      if (named && (variant.isEmpty || _names(p, variant))) return p;
+     }
+-    return products.firstWhere((p) => p.offers.any((o) => o.priceMinor != null), orElse: () => products.first);
++    return null;
+   }
+ 
+   Map<String, Object?> toJson() => {'source': source, 'site_name': siteName, 'products': [for (final p in products) p.toJson()]};
+@@ -319,7 +346,8 @@ ShippingOption _ldShipping(Map s, Object? Function(Object?) deref, String? offer
+     currency = offerCurrency;
+     rateMinor = parseAmount(rate, currencyExponent(offerCurrency));
+   }
+-  if (s['doesNotShip'] == true || s['doesNotShip'] == 'true') {
++  final noShipping = s['doesNotShip'] == true || '${s['doesNotShip']}'.toLowerCase() == 'true';
++  if (noShipping) {
+     rateMinor = null;
+     currency = null;
+   }
+@@ -351,7 +379,7 @@ ShippingOption _ldShipping(Map s, Object? Function(Object?) deref, String? offer
+ 
+   final (hMin, hMax) = time is Map ? days(time['handlingTime']) : (null, null);
+   final (tMin, tMax) = time is Map ? days(time['transitTime']) : (null, null);
+-  return ShippingOption(rateMinor: rateMinor, currency: rateMinor == null ? null : currency, countries: countries, handlingMin: hMin, handlingMax: hMax, transitMin: tMin, transitMax: tMax);
++  return ShippingOption(rateMinor: rateMinor, currency: rateMinor == null ? null : currency, countries: countries, handlingMin: hMin, handlingMax: hMax, transitMin: tMin, transitMax: tMax, doesNotShip: noShipping);
+ }
+ 
+ String? _availability(String v) {
+diff --git a/packages/maprisma_price_watch_core/lib/src/robots.dart b/packages/maprisma_price_watch_core/lib/src/robots.dart
+index f928553..2e666d9 100644
+--- a/packages/maprisma_price_watch_core/lib/src/robots.dart
++++ b/packages/maprisma_price_watch_core/lib/src/robots.dart
+@@ -1,7 +1,18 @@
+ /// robots.txt (RFC 9309): the group for our product token (else `*`), longest matching rule
+-/// wins, Allow wins a tie, `*` and `$` in paths.
++/// wins, Allow wins a tie, `*` and `$` in paths. Rules and paths are compared percent-encoding
++/// normalised (RFC 9309 2.2.2: unreserved characters decoded, other escapes in upper case,
++/// non-ASCII UTF-8 encoded), with a linear wildcard matcher (no regular expressions a server
++/// could make backtrack) and bounded rules.
+ library;
+ 
++import 'dart:convert';
++
++/// At most this many rules are kept, each at most this long; longer ones are ignored.
++const maxRobotsRules = 2000, maxRobotsPattern = 1024;
++
++/// Paths are compared up to this length.
++const maxRobotsPath = 4096;
++
+ /// The product token our User-Agent starts with.
+ const robotsAgent = 'maprismapricewatch';
+ 
+@@ -23,6 +34,7 @@ final class RobotsRules {
+     List<String>? agents;
+     List<(bool, String)>? rules;
+     var lastWasAgent = false;
++    var ruleCount = 0;
+     for (var line in text.split(RegExp(r'\r\n|\r|\n'))) {
+       final hash = line.indexOf('#');
+       if (hash >= 0) line = line.substring(0, hash);
+@@ -42,7 +54,9 @@ final class RobotsRules {
+         lastWasAgent = false;
+         if (rules == null) continue;
+         if (value.isEmpty) continue; // "Disallow:" = nothing disallowed
+-        rules.add((key == 'allow', value));
++        if (value.length > maxRobotsPattern || ruleCount >= maxRobotsRules) continue;
++        ruleCount++;
++        rules.add((key == 'allow', normalizeRobotsPath(value)));
+       } else {
+         lastWasAgent = false;
+       }
+@@ -67,12 +81,15 @@ final class RobotsRules {
+   bool allows(String path) {
+     if (allowAll) return true;
+     if (disallowAll) return false;
+-    if (path == '/robots.txt') return true;
++    var p = normalizeRobotsPath(path);
++    if (p == '/robots.txt') return true;
++    if (p.length > maxRobotsPath) p = p.substring(0, maxRobotsPath);
+     var best = -1;
+     var allowed = true;
+     for (final (allow, pattern) in _rules) {
+-      if (!_matches(pattern, path)) continue;
+       final length = pattern.length;
++      if (length < best) continue;
++      if (!robotsMatch(pattern, p)) continue;
+       if (length > best || (length == best && allow)) {
+         best = length;
+         allowed = allow;
+@@ -80,16 +97,79 @@ final class RobotsRules {
+     }
+     return allowed;
+   }
++}
++
++bool _unreserved(int c) =>
++    (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39) || c == 0x2d || c == 0x2e || c == 0x5f || c == 0x7e;
++
++int _hex(int c) => switch (c) {
++  >= 0x30 && <= 0x39 => c - 0x30,
++  >= 0x41 && <= 0x46 => c - 0x37,
++  >= 0x61 && <= 0x66 => c - 0x57,
++  _ => -1,
++};
++
++/// A robots.txt path or rule in one form: `%xx` of an unreserved character decoded, other
++/// escapes upper case, characters outside ASCII (and spaces) UTF-8 percent-encoded; `*`, `$`,
++/// `/`, `?` and the other reserved characters stay as they are.
++String normalizeRobotsPath(String text) {
++  final bytes = utf8.encode(text);
++  final out = StringBuffer();
++  const digits = '0123456789ABCDEF';
++  void escape(int b) => out
++    ..write('%')
++    ..write(digits[b >> 4])
++    ..write(digits[b & 15]);
++  for (var i = 0; i < bytes.length; i++) {
++    final b = bytes[i];
++    if (b == 0x25 && i + 2 < bytes.length && _hex(bytes[i + 1]) >= 0 && _hex(bytes[i + 2]) >= 0) {
++      final v = _hex(bytes[i + 1]) * 16 + _hex(bytes[i + 2]);
++      if (_unreserved(v)) {
++        out.writeCharCode(v);
++      } else {
++        escape(v);
++      }
++      i += 2;
++    } else if (b >= 0x80 || b <= 0x20 || b == 0x7f) {
++      escape(b);
++    } else {
++      out.writeCharCode(b);
++    }
++  }
++  return out.toString();
++}
+ 
+-  static bool _matches(String pattern, String path) {
+-    final anchored = pattern.endsWith(r'$');
+-    final body = anchored ? pattern.substring(0, pattern.length - 1) : pattern;
+-    final re = RegExp('^${body.split('*').map(RegExp.escape).join('.*')}${anchored ? r'$' : ''}');
+-    if (re.hasMatch(path)) return true;
+-    try {
+-      return re.hasMatch(Uri.decodeFull(path));
+-    } on ArgumentError {
+-      return false;
++/// Whether [pattern] (robots.txt: `*` any run, a final `$` the end) matches the start of
++/// [path]. Greedy two-pointer matching with one backtrack point: O(pattern × path) at worst,
++/// never exponential.
++bool robotsMatch(String pattern, String path) {
++  var p = pattern;
++  final anchored = p.endsWith(r'$');
++  if (anchored) p = p.substring(0, p.length - 1);
++  var pi = 0, si = 0, star = -1, mark = 0;
++  while (true) {
++    if (pi == p.length) {
++      // the whole pattern used: without $ a prefix match is enough
++      if (!anchored || si == path.length) return true;
++      if (star < 0) return false;
++      pi = star + 1;
++      si = ++mark;
++      if (si > path.length) return false;
++      continue;
++    }
++    if (pi < p.length && p.codeUnitAt(pi) == 0x2a) {
++      star = pi++;
++      mark = si;
++      continue;
++    }
++    if (si < path.length && p.codeUnitAt(pi) == path.codeUnitAt(si)) {
++      pi++;
++      si++;
++      continue;
+     }
++    if (star < 0) return false;
++    pi = star + 1;
++    si = ++mark;
++    if (si > path.length) return false;
+   }
+ }
+diff --git a/packages/maprisma_price_watch_core/lib/src/service.dart b/packages/maprisma_price_watch_core/lib/src/service.dart
+index b85107f..7c09a9a 100644
+--- a/packages/maprisma_price_watch_core/lib/src/service.dart
++++ b/packages/maprisma_price_watch_core/lib/src/service.dart
+@@ -118,6 +118,8 @@ final class Eligibility {
+ Eligibility eligibility(Offer o, Watch w) {
+   final violations = <String>[], unknowns = <String>[];
+   if (o.status != 'ok' || o.comparedMinor == null) return Eligibility(['no_price'], unknowns, false);
++  // the shop says it doesn't deliver to the area: never counted, whatever the unknown handling
++  if (o.ships == false) return Eligibility(['no_delivery'], unknowns, false);
+   if (o.availability == 'out_of_stock' || o.availability == 'discontinued') violations.add('out_of_stock');
+   if (o.shippingMinor == null) unknowns.add('shipping');
+   if (w.maxDeliveryDays != null) {
+@@ -237,121 +239,207 @@ final class PriceWatchCore {
+     }
+   }
+ 
++  String _shopName(String host, VendorList? list, List<VendorList> all) =>
++      list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
++
++  /// Whether a check of a watch with [list] may read [uri] (also every redirect target): never
++  /// a link-only shop, and with a list in "only" mode only its shops.
++  bool _mayRead(Uri uri, VendorList? list, List<VendorList> all) {
++    final host = uri.host.toLowerCase();
++    if (linkOnlyHost(host, list, all)) return false;
++    if (list != null && list.mode == 'only' && list.vendorFor(host) == null) return false;
++    return true;
++  }
++
+   Future<CheckReport> _check(Watch w, String trigger) async {
+     final area = store.area(w.areaId)!;
+     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+     final allLists = store.vendorLists();
+     final runId = store.startRun(w.id, trigger: trigger, at: _clock());
+-    final fx = await rates();
+-    final urls = plannedUrls(w);
++    var finished = false;
+     var samples = 0, failed = 0;
+-    final offers = <Offer>[];
+-    for (final url in urls) {
+-      final uri = Uri.parse(url);
+-      final host = uri.host.toLowerCase();
+-      final shopName = list?.vendorFor(host)?.name ?? allLists.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
+-      final at = _clock();
+-      if (linkOnlyHost(host, list, allLists)) {
+-        final o = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
+-        store.upsertOffer(o);
+-        offers.add(o);
+-        continue;
+-      }
+-      Offer offer;
+-      try {
+-        final page = await fetcher.fetch(url, automated: true);
+-        final x = extractProducts(page.text, base: page.url);
+-        offer = _offerFrom(w, area, x, url: url, host: host, shopName: x.siteName.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? x.siteName : shopName, fx: fx, at: at);
+-      } on FetchError catch (e) {
+-        failed++;
+-        offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: e.code == 'robots_disallowed' ? 'blocked' : 'error', error: e.code, lastCheckedAt: at);
++    // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
++    void finish(String status, String note) {
++      if (finished) return;
++      finished = true;
++      store.finishRun(runId, status, note: note, at: _clock());
++    }
++
++    try {
++      final fx = await rates();
++      final urls = plannedUrls(w);
++      for (final url in urls) {
++        final uri = Uri.parse(url);
++        final host = uri.host.toLowerCase();
++        final shopName = _shopName(host, list, allLists);
++        final at = _clock();
++        Offer offer;
++        if (linkOnlyHost(host, list, allLists)) {
++          offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
++        } else {
++          try {
++            final page = await fetcher.fetch(url, automated: true, allow: (u) => _mayRead(u, list, allLists));
++            // the offer belongs to the shop the page came from, after redirects
++            final finalHost = page.url.host.toLowerCase();
++            var name = _shopName(finalHost, list, allLists);
++            final x = extractProducts(page.text, base: page.url);
++            if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
++            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
++          } on FetchError catch (e) {
++            failed++;
++            offer = Offer(
++              watchId: w.id,
++              url: url,
++              domain: host,
++              shopName: shopName,
++              status: e.code == 'robots_disallowed' || e.code == 'redirect_refused' ? 'blocked' : 'error',
++              error: e.code,
++              lastCheckedAt: at,
++            );
++          }
++        }
++        // the watch may have been deleted while the page loaded: then nothing is written
++        final kept = store.transaction(() {
++          if (store.watch(w.id) == null) return false;
++          final id = store.upsertOffer(offer);
++          if (offer.priceMinor != null && offer.currency != null) {
++            store.addSample(PriceSample(
++              offerId: id,
++              watchId: w.id,
++              runId: runId,
++              at: at,
++              priceMinor: offer.priceMinor!,
++              currency: offer.currency!,
++              shippingMinor: offer.shippingMinor,
++              comparedMinor: offer.comparedMinor,
++              comparedCurrency: offer.comparedCurrency,
++              fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
++              fxDate: offer.currency == area.currency ? null : offer.fxDate,
++              availability: offer.availability,
++              eligible: eligibility(offer, w).counted,
++            ));
++            samples++;
++          }
++          return true;
++        });
++        if (!kept) {
++          finish('deleted', 'the watch was deleted during the check');
++          return CheckReport(watchId: w.id, status: 'deleted', runId: runId);
++        }
+       }
++      final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+       store.transaction(() {
+-        final id = store.upsertOffer(offer);
+-        if (offer.priceMinor != null && offer.currency != null) {
+-          store.addSample(PriceSample(
+-            offerId: id,
+-            watchId: w.id,
+-            runId: runId,
+-            at: at,
+-            priceMinor: offer.priceMinor!,
+-            currency: offer.currency!,
+-            shippingMinor: offer.shippingMinor,
+-            comparedMinor: offer.comparedMinor,
+-            comparedCurrency: offer.comparedCurrency,
+-            fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
+-            fxDate: offer.currency == area.currency ? null : offer.fxDate,
+-            availability: offer.availability,
+-            eligible: eligibility(offer, w).counted,
+-          ));
+-          samples++;
+-        }
++        if (store.watch(w.id) == null) return;
++        store.pruneOffers(w.id, w.seedUrls);
++        store.setLastCheck(w.id, _clock(), status);
+       });
+-      offers.add(offer);
++      finish(status, '$samples samples, $failed failed');
++      return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
++    } catch (e) {
++      finish('failed', 'error: $e');
++      rethrow;
+     }
+-    store.pruneOffers(w.id, w.seedUrls);
+-    final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+-    store.finishRun(runId, status, note: '$samples samples, $failed failed', at: _clock());
+-    store.setLastCheck(w.id, _clock(), status);
+-    return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
+   }
+ 
+-  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+-    final product = x.product(gtin: w.gtin);
+-    if (product == null) return Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'no_price', error: 'no_product', lastCheckedAt: at);
+-    final priced = [
++  /// The watch's product on the page (identity: GTIN, model, variant; else `mismatch`), and of
++  /// its offers the cheapest eligible one by delivered price in the area's currency (item +
++  /// the cheapest shipping option that reaches the area, each option converted first).
++  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
++    Offer bare(String status, String error, {ExtractedProduct? p}) => Offer(
++      watchId: w.id,
++      url: url,
++      finalUrl: finalUrl,
++      domain: host,
++      shopName: shopName,
++      title: p?.name ?? '',
++      image: p?.image ?? '',
++      gtin: p?.gtin ?? '',
++      mpn: p?.mpn ?? '',
++      sku: p?.sku ?? '',
++      brand: p?.brand ?? '',
++      status: status,
++      error: error,
++      lastCheckedAt: at,
++    );
++    if (x.products.isEmpty) return bare('no_price', 'no_product');
++    final product = x.product(gtin: w.gtin, model: w.model, variant: w.variant);
++    if (product == null) return bare('mismatch', 'mismatch', p: x.products.first);
++    final candidates = <Offer>[
+       for (final o in product.offers)
+-        if (o.priceMinor != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition)) o,
++        if (o.priceMinor != null && o.currency != null && (w.condition == 'any' || o.condition == null || o.condition == w.condition))
++          _candidate(w, area, product, o, url: url, finalUrl: finalUrl, host: host, shopName: shopName, fx: fx, at: at),
+     ];
+-    // the cheapest real offer; an AggregateOffer's lowPrice only when there is nothing else
+-    priced.sort((a, b) {
+-      if (a.aggregate != b.aggregate) return a.aggregate ? 1 : -1;
+-      return a.priceMinor!.compareTo(b.priceMinor!);
++    if (candidates.isEmpty) return bare('no_price', 'no_price', p: product);
++    // counted ones first, then priced ones, each by delivered price; real offers before an
++    // AggregateOffer's lowPrice at the same price
++    int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
++    candidates.sort((a, b) {
++      final r = rank(a).compareTo(rank(b));
++      if (r != 0) return r;
++      final c = (a.comparedMinor ?? 0).compareTo(b.comparedMinor ?? 0);
++      if (c != 0) return c;
++      return (a.aggregate ? 1 : 0).compareTo(b.aggregate ? 1 : 0);
+     });
+-    final best = priced.firstOrNull;
+-    if (best == null) {
+-      return Offer(watchId: w.id, url: url, domain: host, shopName: shopName, title: product.name, image: product.image, gtin: product.gtin, mpn: product.mpn, sku: product.sku, brand: product.brand, status: 'no_price', error: 'no_price', lastCheckedAt: at);
+-    }
+-    // shipping to the area: the cheapest option that reaches one of its countries
+-    final reaching = [for (final s in best.shipping) if (s.reaches(area.countries)) s];
+-    ShippingOption? ship;
+-    for (final s in reaching) {
+-      if (s.rateMinor == null) continue;
+-      if (ship == null || s.rateMinor! < ship.rateMinor!) ship = s;
++    return candidates.first;
++  }
++
++  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
++    final currency = o.currency!;
++    // which options reach the area: one saying "does not ship" there rules the area out; when
++    // every option names other countries only, it can't deliver here either
++    final reaching = [for (final s in o.shipping) if (!s.doesNotShip && s.reaches(area.countries)) s];
++    final refused = o.shipping.any((s) => s.doesNotShip && s.reaches(area.countries));
++    bool? ships;
++    if (refused && reaching.isEmpty) {
++      ships = false;
++    } else if (reaching.isNotEmpty) {
++      ships = true;
++    } else if (o.shipping.isNotEmpty && o.shipping.every((s) => s.countries.isNotEmpty || s.doesNotShip)) {
++      ships = false;
+     }
+-    final delivery = ship ?? reaching.firstOrNull;
++    // the cheapest reaching option, every rate in the offer's currency first
+     int? shipping;
+-    if (ship != null) {
+-      shipping = ship.currency == best.currency ? ship.rateMinor : fx?.convert(ship.rateMinor!, ship.currency!, best.currency!);
++    ShippingOption? chosen;
++    for (final s in reaching) {
++      if (s.rateMinor == null || s.currency == null) continue;
++      final inOffer = s.currency == currency ? s.rateMinor : fx?.convert(s.rateMinor!, s.currency!, currency);
++      if (inOffer == null) continue;
++      if (shipping == null || inOffer < shipping) {
++        shipping = inOffer;
++        chosen = s;
++      }
+     }
+-    final total = best.priceMinor! + (shipping ?? 0);
+-    final compared = fx == null && best.currency != area.currency ? null : (best.currency == area.currency ? total : fx!.convert(total, best.currency!, area.currency));
++    final delivery = chosen ?? reaching.firstOrNull;
++    final total = o.priceMinor! + (shipping ?? 0);
++    final compared = currency == area.currency ? total : fx?.convert(total, currency, area.currency);
+     return Offer(
+       watchId: w.id,
+       url: url,
++      finalUrl: finalUrl,
+       domain: host,
+-      shopName: best.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? best.seller : shopName,
++      shopName: o.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? o.seller : shopName,
+       title: product.name,
+       image: product.image,
+-      priceMinor: best.priceMinor,
+-      currency: best.currency,
+-      shippingMinor: shipping,
++      priceMinor: o.priceMinor,
++      currency: currency,
++      shippingMinor: ships == false ? null : shipping,
+       deliveryMinDays: delivery?.deliveryMin,
+       deliveryMaxDays: delivery?.deliveryMax,
+-      availability: best.availability,
+-      paymentMethods: best.paymentMethods,
+-      seller: best.seller,
++      availability: o.availability,
++      paymentMethods: o.paymentMethods,
++      seller: o.seller,
+       gtin: product.gtin,
+       mpn: product.mpn,
+       sku: product.sku,
+       brand: product.brand,
+-      aggregate: best.aggregate,
++      aggregate: o.aggregate,
+       comparedMinor: compared,
+       comparedCurrency: compared == null ? null : area.currency,
+-      fxDate: best.currency == area.currency ? null : fx?.date,
++      fxDate: currency == area.currency ? null : fx?.date,
+       lastCheckedAt: at,
+       status: compared == null ? 'error' : 'ok',
+       error: compared == null ? 'no_rate' : '',
++      ships: ships,
+     );
+   }
+ 
+
+exec
+/usr/bin/bash -lc 'git diff 18c665e''^ 18c665e -- packages/maprisma_price_watch_core/lib/src/store.dart packages/maprisma_price_watch_core/lib/src/permissions.dart packages/maprisma_price_watch_core/lib/src/money.dart packages/maprisma_price_watch_core/lib/src/fetcher.dart flutter_app/lib/watch_dialog.dart' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+diff --git a/flutter_app/lib/watch_dialog.dart b/flutter_app/lib/watch_dialog.dart
+index 8157dbf..c0f0681 100644
+--- a/flutter_app/lib/watch_dialog.dart
++++ b/flutter_app/lib/watch_dialog.dart
+@@ -74,6 +74,9 @@ class _WatchDialogState extends State<WatchDialog> {
+   late final modelName = TextEditingController(text: widget.watch?.model ?? '');
+   late final variant = TextEditingController(text: widget.watch?.variant ?? '');
+   int? startFrom;
++
++  /// The drop value field holds something that is no number: Save waits.
++  bool dropValid = true;
+   List<Preview>? previews;
+   bool previewing = false;
+   String? error;
+@@ -168,7 +171,7 @@ class _WatchDialogState extends State<WatchDialog> {
+         TextButton(key: const ValueKey('dialog-cancel'), onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+         if (!isNew)
+           TextButton(key: const ValueKey('watch-delete'), style: TextButton.styleFrom(foregroundColor: scheme.error), onPressed: _remove, child: Text(tr('Delete…'))),
+-        FilledButton(key: const ValueKey('watch-save'), onPressed: _save, child: Text(tr('Save'))),
++        FilledButton(key: const ValueKey('watch-save'), onPressed: dropValid || draft.dropRule.kind == 'any' ? _save : null, child: Text(tr('Save'))),
+       ],
+       children: [
+         SettingsSection(
+@@ -189,6 +192,7 @@ class _WatchDialogState extends State<WatchDialog> {
+                 setState(() {
+                   startFrom = id;
+                   draft = set.applyTo(draft);
++                  dropValid = true;
+                 });
+               },
+             ),
+@@ -234,7 +238,16 @@ class _WatchDialogState extends State<WatchDialog> {
+             ),
+           ],
+         ),
+-        ParamsForm(model: model, value: draft, onChanged: (w) => setState(() => draft = w), dates: true),
++        ParamsForm(
++          model: model,
++          value: draft,
++          dates: true,
++          onValid: (ok) => setState(() => dropValid = ok),
++          onChanged: (w) => setState(() {
++            if (w.dropRule != draft.dropRule) dropValid = true;
++            draft = w;
++          }),
++        ),
+       ],
+     );
+   }
+@@ -293,7 +306,10 @@ class PreviewRow extends StatelessWidget {
+ /// The parameters a watch and a parameter set share. [dates]: the period may also be
+ /// from–to dates (a watch); a set only has a number of days.
+ class ParamsForm extends StatelessWidget {
+-  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false});
++  const ParamsForm({super.key, required this.model, required this.value, required this.onChanged, this.dates = false, this.onValid});
++
++  /// The drop value field's validity (see [DropValueRow.onValid]).
++  final ValueChanged<bool>? onValid;
+   final PriceModel model;
+   final Watch value;
+   final ValueChanged<Watch> onChanged;
+@@ -457,6 +473,7 @@ class ParamsForm extends StatelessWidget {
+                 rule: w.dropRule,
+                 currency: currency,
+                 onChanged: (r) => onChanged(w.copyWith(dropRule: r)),
++                onValid: onValid,
+               ),
+             SettingsToggle(
+               key: const ValueKey('param-notify'),
+@@ -482,20 +499,41 @@ class ParamsForm extends StatelessWidget {
+ 
+ /// The target price or the percent of a drop rule.
+ class DropValueRow extends StatefulWidget {
+-  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged});
++  const DropValueRow({super.key, required this.rule, required this.currency, required this.onChanged, this.onValid});
+   final DropRule rule;
+   final String currency;
+   final ValueChanged<DropRule> onChanged;
++
++  /// Whether the field holds a usable value (the dialog disables Save while it doesn't).
++  final ValueChanged<bool>? onValid;
+   @override
+   State<DropValueRow> createState() => _DropValueRowState();
+ }
+ 
+ class _DropValueRowState extends State<DropValueRow> {
+-  late final c = TextEditingController(
+-    text: widget.rule.kind == 'below' ? formatMoney(widget.rule.value!, widget.currency, language: 'en').replaceAll(RegExp(r'[^0-9.]'), '') : '${widget.rule.value}',
+-  );
++  static String _text(DropRule r, String currency) =>
++      r.kind == 'below' ? formatMoney(r.value!, currency, language: 'en').replaceAll(RegExp(r'[^0-9.]'), '') : '${r.value}';
++
++  late final c = TextEditingController(text: _text(widget.rule, widget.currency));
+   bool bad = false;
+ 
++  /// The rule this field last sent: a different one coming in was set from outside (a
++  /// parameter set): the field shows it.
++  late DropRule _sent = widget.rule;
++
++  @override
++  void didUpdateWidget(DropValueRow old) {
++    super.didUpdateWidget(old);
++    if (widget.rule != _sent) {
++      _sent = widget.rule;
++      c.text = _text(widget.rule, widget.currency);
++      if (bad) {
++        bad = false;
++        WidgetsBinding.instance.addPostFrameCallback((_) => widget.onValid?.call(true));
++      }
++    }
++  }
++
+   @override
+   void dispose() {
+     c.dispose();
+@@ -503,14 +541,19 @@ class _DropValueRowState extends State<DropValueRow> {
+   }
+ 
+   void _changed(String v) {
++    DropRule? rule;
+     if (widget.rule.kind == 'below') {
+       final minor = parseAmount(v, currencyExponent(widget.currency), strict: false);
+-      setState(() => bad = minor == null || minor <= 0);
+-      if (!bad) widget.onChanged(DropRule.below(minor!));
++      if (minor != null && minor > 0) rule = DropRule.below(minor);
+     } else {
+       final n = int.tryParse(v.trim());
+-      setState(() => bad = n == null || n < 1 || n > 90);
+-      if (!bad) widget.onChanged(DropRule.percent(n!));
++      if (n != null && n >= 1 && n <= 90) rule = DropRule.percent(n);
++    }
++    setState(() => bad = rule == null);
++    widget.onValid?.call(rule != null);
++    if (rule != null) {
++      _sent = rule;
++      widget.onChanged(rule);
+     }
+   }
+ 
+@@ -553,6 +596,7 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
+   late Watch draft = base.applyTo(Watch(title: base.name, areaId: base.areaId));
+   late final name = TextEditingController(text: widget.set?.name ?? '');
+   late bool isDefault = widget.set?.isDefault ?? false;
++  bool dropValid = true;
+   String? error;
+ 
+   @override
+@@ -580,7 +624,7 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
+     leading: error == null ? null : Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+     actions: [
+       TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+-      FilledButton(key: const ValueKey('set-save'), onPressed: _save, child: Text(tr('Save'))),
++      FilledButton(key: const ValueKey('set-save'), onPressed: dropValid || draft.dropRule.kind == 'any' ? _save : null, child: Text(tr('Save'))),
+     ],
+     children: [
+       SettingsSection(
+@@ -601,7 +645,15 @@ class _ParamSetDialogState extends State<ParamSetDialog> {
+           ),
+         ],
+       ),
+-      ParamsForm(model: widget.model, value: draft, onChanged: (w) => setState(() => draft = w)),
++      ParamsForm(
++        model: widget.model,
++        value: draft,
++        onValid: (ok) => setState(() => dropValid = ok),
++        onChanged: (w) => setState(() {
++          if (w.dropRule != draft.dropRule) dropValid = true;
++          draft = w;
++        }),
++      ),
+     ],
+   );
+ }
+diff --git a/packages/maprisma_price_watch_core/lib/src/fetcher.dart b/packages/maprisma_price_watch_core/lib/src/fetcher.dart
+index 64bdd82..8ad236a 100644
+--- a/packages/maprisma_price_watch_core/lib/src/fetcher.dart
++++ b/packages/maprisma_price_watch_core/lib/src/fetcher.dart
+@@ -20,7 +20,7 @@ const robotsTtl = Duration(hours: 24);
+ 
+ /// Why a fetch failed; [code] is stable (the CLI prints it, the window translates it):
+ /// bad_url, not_https, bad_port, private_address, dns_failed, too_many_redirects,
+-/// redirect_not_https, http_status, robots_disallowed, timeout, network, too_large.
++/// redirect_not_https, redirect_refused, http_status, robots_disallowed, timeout, network, too_large.
+ final class FetchError implements Exception {
+   FetchError(this.code, [this.message = '', this.status]);
+   final String code, message;
+@@ -200,9 +200,19 @@ final class Fetcher {
+   final _hostDone = <String, DateTime>{};
+ 
+   /// Fetches [url]. [automated] (checks) honours robots.txt; a preview the user asked for
+-  /// doesn't. [accept] names what we want (HTML; images for the cards).
+-  Future<FetchResult> fetch(String url, {bool automated = true, int maxBytes = maxPageBytes, String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5', bool useCache = true}) async {
++  /// doesn't. [accept] names what we want (HTML; images for the cards). [allow] decides for
++  /// every address before it is requested, redirect targets included (a watch's vendor list in
++  /// "only" mode, link-only shops): false ends the fetch with `redirect_refused`.
++  Future<FetchResult> fetch(
++    String url, {
++    bool automated = true,
++    int maxBytes = maxPageBytes,
++    String accept = 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
++    bool useCache = true,
++    bool Function(Uri uri)? allow,
++  }) async {
+     var uri = checkUrl(url);
++    if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+     final original = uri.toString();
+     if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+     final cached = useCache ? cache.page(original) : null;
+@@ -223,6 +233,7 @@ final class Fetcher {
+         if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
+         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
+         uri = checkUrl('$next');
++        if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+         if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+         continue;
+       }
+diff --git a/packages/maprisma_price_watch_core/lib/src/money.dart b/packages/maprisma_price_watch_core/lib/src/money.dart
+index 3e2f0c3..9683c16 100644
+--- a/packages/maprisma_price_watch_core/lib/src/money.dart
++++ b/packages/maprisma_price_watch_core/lib/src/money.dart
+@@ -40,8 +40,8 @@ int _pow10(int n) {
+ /// Schema.org says prices use "." as the decimal mark, so in [strict] mode (JSON-LD, microdata
+ /// content) a single "." is always decimal. Otherwise, and for text with both marks, the last of
+ /// "." and "," is the decimal mark and a lone "," followed by exactly three digits groups
+-/// thousands. Extra fraction digits are rounded half up. Null when it is no price (negative,
+-/// empty, over a trillion).
++/// thousands. Extra fraction digits are rounded half up. Null when it is no complete amount
++/// (negative, empty, a range, an exponent, other words) or over a trillion.
+ int? parseAmount(Object? value, int exponent, {bool strict = true}) {
+   String text;
+   if (value is num) {
+@@ -59,11 +59,11 @@ int? parseAmount(Object? value, int exponent, {bool strict = true}) {
+     text = text.replaceAll(noCents, '');
+     strict = false; // "1.299,-": the dot groups thousands
+   }
+-  final m = RegExp(r'[0-9][0-9.,]*').firstMatch(text);
++  // the whole text must be one amount, at most with a currency sign or code before or after it:
++  // no ranges ("99-129"), exponents ("1e3"), signs or other words
++  final m = RegExp(r'^(?:[A-Z]{3}|€|\$|£|¥|円|zł)?([0-9]+(?:[.,][0-9]+)*)[.,]?(?:[A-Z]{3}|€|\$|£|¥|円|zł)?$').firstMatch(text);
+   if (m == null) return null;
+-  if (m.start > 0 && text.substring(0, m.start).contains('-')) return null;
+-  var digits = m[0]!;
+-  digits = digits.replaceAll(RegExp(r'[.,]+$'), '');
++  final digits = m[1]!;
+   final dots = '.'.allMatches(digits).length, commas = ','.allMatches(digits).length;
+   String whole, fraction;
+   if (dots > 0 && commas > 0) {
+diff --git a/packages/maprisma_price_watch_core/lib/src/permissions.dart b/packages/maprisma_price_watch_core/lib/src/permissions.dart
+new file mode 100644
+index 0000000..cdfa29a
+--- /dev/null
++++ b/packages/maprisma_price_watch_core/lib/src/permissions.dart
+@@ -0,0 +1,75 @@
++/// Private state on disk: the state folder 0700 and the database 0600, owned by this user, never
++/// through a symbolic link. Checked and enforced on every open, not only when they are made
++/// (a restored backup may come back 0644).
++library;
++
++import 'dart:convert';
++import 'dart:ffi';
++
++import 'private_files.dart' show fileIdentity, fileOwnerUid;
++
++final _libc = DynamicLibrary.open('libc.so.6');
++final _chmod = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Uint32), int Function(Pointer<Uint8>, int)>('chmod');
++final _open = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Int32, Int32), int Function(Pointer<Uint8>, int, int)>('open');
++final _close = _libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
++final _mkdir = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Uint32), int Function(Pointer<Uint8>, int)>('mkdir');
++final _malloc = _libc.lookupFunction<Pointer<Void> Function(IntPtr), Pointer<Void> Function(int)>('malloc');
++final _free = _libc.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('free');
++
++const _sIfmt = 0xf000, _sIfdir = 0x4000, _sIfreg = 0x8000;
++const _oWronly = 1, _oCreat = 0x40, _oExcl = 0x80, _oNofollow = 0x20000, _oCloexec = 0x80000;
++
++/// Why a private path can't be used: not_private (someone else's, a link or another kind of file)
++/// or chmod_failed.
++final class PrivacyError implements Exception {
++  PrivacyError(this.code, this.path);
++  final String code, path;
++  @override
++  String toString() => 'PrivacyError($code: $path)';
++}
++
++T _withName<T>(String path, T Function(Pointer<Uint8>) body) {
++  final bytes = utf8.encode(path);
++  final p = _malloc(bytes.length + 1).cast<Uint8>();
++  if (p.address == 0) throw StateError('out of memory');
++  try {
++    p.asTypedList(bytes.length + 1)
++      ..setAll(0, bytes)
++      ..[bytes.length] = 0;
++    return body(p);
++  } finally {
++    _free(p.cast());
++  }
++}
++
++/// [path] as a folder of ours with [mode] (made with it when missing; parents as usual).
++void ensurePrivateDir(String path, {int mode = 448 /* 0700 */}) {
++  var id = fileIdentity(path);
++  if (id == null) {
++    _withName(path, (p) => _mkdir(p, mode));
++    id = fileIdentity(path);
++    if (id == null) throw PrivacyError('not_private', path);
++  }
++  _ensure(path, id, _sIfdir, mode);
++}
++
++/// [path] as a regular file of ours with [mode]; created empty with that mode when missing
++/// (never through a link: O_NOFOLLOW | O_EXCL).
++void ensurePrivateFile(String path, {int mode = 384 /* 0600 */}) {
++  var id = fileIdentity(path);
++  if (id == null) {
++    final fd = _withName(path, (p) => _open(p, _oWronly | _oCreat | _oExcl | _oNofollow | _oCloexec, mode));
++    if (fd >= 0) _close(fd);
++    id = fileIdentity(path);
++    if (id == null) throw PrivacyError('not_private', path);
++  }
++  _ensure(path, id, _sIfreg, mode);
++}
++
++void _ensure(String path, ({int uid, int links, int mode, int inode, int size}) id, int type, int mode) {
++  if (id.uid != fileOwnerUid || (id.mode & _sIfmt) != type) throw PrivacyError('not_private', path);
++  if ((id.mode & 0xfff) == mode) return;
++  if (_withName(path, (p) => _chmod(p, mode)) != 0) throw PrivacyError('chmod_failed', path);
++  final again = fileIdentity(path);
++  if (again == null || (again.mode & 0xfff) != mode || again.inode != id.inode) throw PrivacyError('chmod_failed', path);
++}
+diff --git a/packages/maprisma_price_watch_core/lib/src/store.dart b/packages/maprisma_price_watch_core/lib/src/store.dart
+index 8718118..580dbe7 100644
+--- a/packages/maprisma_price_watch_core/lib/src/store.dart
++++ b/packages/maprisma_price_watch_core/lib/src/store.dart
+@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
+ import 'package:sqlite3/sqlite3.dart';
+ 
+ import 'models.dart';
++import 'permissions.dart';
+ 
+ /// Each step brings the schema from version i to i + 1; never edit a released one.
+ const _migrations = <String>[
+@@ -167,6 +168,11 @@ const _migrations = <String>[
+     value TEXT NOT NULL
+   );
+   ''',
++  // 2: whether a shop delivers to the area, and where a product page led (Codex review).
++  '''
++  ALTER TABLE offers ADD COLUMN ships INTEGER;
++  ALTER TABLE offers ADD COLUMN final_url TEXT NOT NULL DEFAULT '';
++  ''',
+ ];
+ 
+ /// The newest schema this build knows.
+@@ -185,16 +191,22 @@ final class PriceStore {
+ 
+   final Database db;
+ 
+-  /// Opens (or creates, 0600 in a 0700 folder) the database at [path] and migrates it.
++  /// Opens (or creates) the database at [path] and migrates it. The folder must be ours and is
++  /// made 0700, the database ours and 0600 (also when they existed with other modes); a link
++  /// or someone else's file is refused (StoreError not_private).
+   static PriceStore open(String path) {
+     final dir = Directory(p.dirname(path));
+-    if (!dir.existsSync()) {
+-      dir.createSync(recursive: true);
+-      Process.runSync('chmod', ['700', dir.path]);
++    if (!dir.existsSync()) dir.createSync(recursive: true);
++    try {
++      ensurePrivateDir(dir.path);
++      ensurePrivateFile(path);
++      for (final side in ['$path-wal', '$path-shm']) {
++        if (FileSystemEntity.typeSync(side, followLinks: false) != FileSystemEntityType.notFound) ensurePrivateFile(side);
++      }
++    } on PrivacyError catch (e) {
++      throw StoreError(e.code == 'chmod_failed' ? 'chmod_failed' : 'not_private', e.path);
+     }
+-    final fresh = !File(path).existsSync();
+     final db = sqlite3.open(path);
+-    if (fresh) Process.runSync('chmod', ['600', path]);
+     return PriceStore._(db).._prepare(wal: true);
+   }
+ 
+@@ -204,21 +216,41 @@ final class PriceStore {
+   void _prepare({required bool wal}) {
+     db.execute('PRAGMA busy_timeout = 5000');
+     db.execute('PRAGMA foreign_keys = ON');
+-    if (wal) db.execute('PRAGMA journal_mode = WAL');
+-    migrate();
++    // Switching to WAL and a lock upgrade between two first openers can answer SQLITE_BUSY at
++    // once (no busy handler for a would-be deadlock): wait a little and try again.
++    _retryBusy(() {
++      if (wal) db.execute('PRAGMA journal_mode = WAL');
++      migrate();
++    });
++  }
++
++  static void _retryBusy(void Function() body) {
++    for (var attempt = 0;; attempt++) {
++      try {
++        return body();
++      } on SqliteException catch (e) {
++        if ((e.extendedResultCode & 0xff) != 5 || attempt >= 100) rethrow;
++        sleep(const Duration(milliseconds: 50));
++      }
++    }
+   }
+ 
+   /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
+   /// database made by a newer build (it would not know its tables).
+   void migrate() {
+-    final current = db.userVersion;
+-    if (current > _migrations.length) throw StoreError('newer_schema', 'database version $current, this build knows ${_migrations.length}');
+-    for (var v = current; v < _migrations.length; v++) {
+-      transaction(() {
++    // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
++    // new database at once must not both see version 0 and both run step 1.
++    while (true) {
++      final done = transaction(() {
++        final v = db.userVersion;
++        if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
++        if (v == _migrations.length) return true;
+         db.execute(_migrations[v]);
+         if (v == 0) _seed();
+         db.userVersion = v + 1;
++        return false;
+       });
++      if (done) return;
+     }
+   }
+ 
+@@ -603,6 +635,8 @@ final class PriceStore {
+     status: r['status'] as String,
+     error: r['error'] as String,
+     linkOnly: r['link_only'] == 1,
++    ships: r['ships'] == null ? null : r['ships'] == 1,
++    finalUrl: r['final_url'] as String,
+   );
+ 
+   /// Writes the offer for (watch, url), new or replacing the last state; returns its id.
+@@ -610,8 +644,8 @@ final class PriceStore {
+     db.execute(
+       '''INSERT INTO offers (watch_id, url, domain, shop_name, title, image, price_minor, currency, shipping_minor,
+            delivery_min_days, delivery_max_days, availability, payment_methods, seller, gtin, mpn, sku, brand, aggregate,
+-           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only)
+-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
++           compared_minor, compared_currency, fx_date, last_checked_at, status, error, link_only, ships, final_url)
++         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(watch_id, url) DO UPDATE SET domain = excluded.domain, shop_name = excluded.shop_name,
+            title = excluded.title, image = excluded.image, price_minor = excluded.price_minor, currency = excluded.currency,
+            shipping_minor = excluded.shipping_minor, delivery_min_days = excluded.delivery_min_days,
+@@ -620,12 +654,13 @@ final class PriceStore {
+            sku = excluded.sku, brand = excluded.brand, aggregate = excluded.aggregate, compared_minor = excluded.compared_minor,
+            compared_currency = excluded.compared_currency, fx_date = excluded.fx_date,
+            last_checked_at = excluded.last_checked_at, status = excluded.status, error = excluded.error,
+-           link_only = excluded.link_only''',
++           link_only = excluded.link_only, ships = excluded.ships, final_url = excluded.final_url''',
+       [
+         o.watchId, o.url, o.domain, o.shopName, o.title, o.image, o.priceMinor, o.currency, o.shippingMinor,
+         o.deliveryMinDays, o.deliveryMaxDays, o.availability, o.paymentMethods == null ? null : jsonEncode(o.paymentMethods),
+         o.seller, o.gtin, o.mpn, o.sku, o.brand, o.aggregate ? 1 : 0, o.comparedMinor, o.comparedCurrency, o.fxDate,
+         o.lastCheckedAt?.toIso8601String(), o.status, o.error, o.linkOnly ? 1 : 0,
++        o.ships == null ? null : (o.ships! ? 1 : 0), o.finalUrl,
+       ],
+     );
+     return db.select('SELECT id FROM offers WHERE watch_id = ? AND url = ?', [o.watchId, o.url]).first['id'] as int;
+
+exec
+/usr/bin/bash -lc 'rg --files -g AGENTS.md; command -v dart; git rev-parse HEAD' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+18c665e16460055274945ec8fd38b65dee2e5d60
+
+codex
+Most fixes address the original findings. Identity matching still returns immediately on a matching GTIN, bypassing model and variant checks. I’m also checking candidate selection and robots matching for regressions.
+exec
+/usr/bin/bash -lc "nl -ba packages/maprisma_price_watch_core/lib/src/fetcher.dart | sed -n '215,290p'; nl -ba packages/maprisma_price_watch_core/lib/src/extractor.dart | sed -n '115,152p;250,300p'; nl -ba packages/maprisma_price_watch_core/lib/src/service.dart | sed -n '375,445p'; nl -ba packages/maprisma_price_watch_core/lib/src/robots.dart | sed -n '78,100p'; nl -ba flutter_app/lib/watch_dialog.dart | sed -n '445,480p;517,538p'; nl -ba packages/maprisma_price_watch_core/lib/src/store.dart | sed -n '250,280p'; nl -ba packages/maprisma_price_watch_core/lib/src/money.dart | sed -n '45,80p'" in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+   215	    if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+   216	    final original = uri.toString();
+   217	    if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+   218	    final cached = useCache ? cache.page(original) : null;
+   219	    for (var hop = 0; hop <= maxRedirects; hop++) {
+   220	      final headers = <String, String>{
+   221	        'user-agent': userAgent,
+   222	        'accept': accept,
+   223	        'accept-language': 'en;q=0.8, *;q=0.5',
+   224	        if (hop == 0 && cached?.etag != null) 'if-none-match': cached!.etag!,
+   225	        if (hop == 0 && cached?.lastModified != null) 'if-modified-since': cached!.lastModified!,
+   226	      };
+   227	      final response = await _get(uri, headers, maxBytes);
+   228	      final status = response.status;
+   229	      if (status >= 300 && status < 400 && status != 304) {
+   230	        final location = response.headers['location'];
+   231	        if (location == null || location.isEmpty) throw FetchError('http_status', 'redirect without a location', status);
+   232	        final next = uri.resolve(location);
+   233	        if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
+   234	        if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
+   235	        uri = checkUrl('$next');
+   236	        if (allow != null && !allow(uri)) throw FetchError('redirect_refused', uri.host);
+   237	        if (automated && !await _robotsAllow(uri)) throw FetchError('robots_disallowed', uri.host);
+   238	        continue;
+   239	      }
+   240	      if (status == 304 && cached != null) {
+   241	        return FetchResult(url: Uri.parse(cached.finalUrl), status: 200, body: cached.body, contentType: cached.contentType, fromCache: true);
+   242	      }
+   243	      if (status < 200 || status >= 300) throw FetchError('http_status', '$status', status);
+   244	      final type = response.headers['content-type'] ?? '';
+   245	      final etag = response.headers['etag'], modified = response.headers['last-modified'];
+   246	      if (useCache && !response.truncated && (etag != null || modified != null)) {
+   247	        cache.putPage(original, CachedPage(etag: etag, lastModified: modified, contentType: type, finalUrl: '$uri', body: response.body, fetchedAt: _clock()));
+   248	      }
+   249	      return FetchResult(url: uri, status: status, body: response.body, contentType: type, truncated: response.truncated);
+   250	    }
+   251	    throw FetchError('too_many_redirects', url);
+   252	  }
+   253	
+   254	  /// One request through the host's queue: resolved, checked, and spaced [gap] from the last.
+   255	  Future<TransportResponse> _get(Uri uri, Map<String, String> headers, int maxBytes) {
+   256	    final host = uri.host.toLowerCase();
+   257	    final before = _hostQueue[host] ?? Future.value();
+   258	    final done = Completer<void>();
+   259	    _hostQueue[host] = done.future;
+   260	    return () async {
+   261	      await before;
+   262	      try {
+   263	        final last = _hostDone[host];
+   264	        if (last != null) {
+   265	          final wait = gap - _clock().difference(last);
+   266	          if (wait > Duration.zero) await _sleep(wait);
+   267	        }
+   268	        final address = await _publicAddress(host);
+   269	        try {
+   270	          return await transport.get(uri, address, headers, maxBytes: maxBytes, timeout: timeout).timeout(timeout + const Duration(seconds: 2));
+   271	        } on TimeoutException {
+   272	          throw FetchError('timeout', host);
+   273	        } on FetchError {
+   274	          rethrow;
+   275	        } on HandshakeException catch (e) {
+   276	          throw FetchError('network', 'TLS: ${e.message}');
+   277	        } on SocketException catch (e) {
+   278	          throw FetchError('network', e.message);
+   279	        } on HttpException catch (e) {
+   280	          throw FetchError('network', e.message);
+   281	        }
+   282	      } finally {
+   283	        _hostDone[host] = _clock();
+   284	        if (identical(_hostQueue[host], done.future)) _hostQueue.remove(host);
+   285	        done.complete();
+   286	      }
+   287	    }();
+   288	  }
+   289	
+   290	  /// The first address of [host] when every address it resolves to is public (a name that
+   115	  /// with that GTIN; else with a [model] one whose MPN, SKU or name names it; with a [variant]
+   116	  /// only one whose name or SKU names it too. Without any identity the page's first product
+   117	  /// (its main one). Never another product with a price instead: that is a mismatch.
+   118	  ExtractedProduct? product({String gtin = '', String model = '', String variant = ''}) {
+   119	    if (products.isEmpty) return null;
+   120	    if (gtin.isNotEmpty) {
+   121	      for (final p in products) {
+   122	        if (_sameGtin(p.gtin, gtin)) return p;
+   123	      }
+   124	      // a product without a GTIN may still be it when the model says so
+   125	      if (model.isEmpty) return null;
+   126	      return _byModel(products.where((p) => p.gtin.isEmpty), model, variant);
+   127	    }
+   128	    if (model.isNotEmpty) return _byModel(products, model, variant);
+   129	    if (variant.isNotEmpty) return products.where((p) => _names(p, variant)).firstOrNull;
+   130	    return products.first;
+   131	  }
+   132	
+   133	  static String _plain(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s_./-]+'), '');
+   134	  static bool _names(ExtractedProduct p, String word) {
+   135	    final w = _plain(word);
+   136	    return w.isNotEmpty && [p.name, p.sku, p.mpn].any((x) => _plain(x).contains(w));
+   137	  }
+   138	
+   139	  static ExtractedProduct? _byModel(Iterable<ExtractedProduct> list, String model, String variant) {
+   140	    final m = _plain(model);
+   141	    for (final p in list) {
+   142	      final named = _plain(p.mpn) == m || _plain(p.sku) == m || _plain(p.name).contains(m);
+   143	      if (named && (variant.isEmpty || _names(p, variant))) return p;
+   144	    }
+   145	    return null;
+   146	  }
+   147	
+   148	  Map<String, Object?> toJson() => {'source': source, 'site_name': siteName, 'products': [for (final p in products) p.toJson()]};
+   149	}
+   150	
+   151	/// GTIN-8/12/13/14 compared without leading zeros.
+   152	bool _sameGtin(String a, String b) => a.isNotEmpty && b.isNotEmpty && a.replaceFirst(RegExp('^0+'), '') == b.replaceFirst(RegExp('^0+'), '');
+   250	String _url(Object? v, Uri? base) {
+   251	  final s = _str(v);
+   252	  if (s.isEmpty) return '';
+   253	  final u = Uri.tryParse(s);
+   254	  if (u == null) return '';
+   255	  final full = base != null ? base.resolveUri(u) : u;
+   256	  return full.scheme == 'https' || full.scheme == 'http' ? '$full' : '';
+   257	}
+   258	
+   259	String _gtinOf(Map n) {
+   260	  for (final k in ['gtin', 'gtin13', 'gtin14', 'gtin12', 'gtin8', 'isbn']) {
+   261	    final v = _str(n[k]).replaceAll(RegExp(r'[\s-]'), '');
+   262	    if (RegExp(r'^\d{8,14}$').hasMatch(v)) return v;
+   263	  }
+   264	  return '';
+   265	}
+   266	
+   267	ExtractedProduct _ldProduct(Map n, Object? Function(Object?) deref, Uri? base, Map? group) {
+   268	  final rawOffers = deref(n['offers']) ?? (group == null ? null : deref(group['offers']));
+   269	  final offers = <ExtractedOffer>[];
+   270	  for (final o in rawOffers is List ? rawOffers : [?rawOffers]) {
+   271	    final offer = deref(o);
+   272	    if (offer is! Map) continue;
+   273	    if (_isType(offer, 'AggregateOffer')) {
+   274	      final inner = deref(offer['offers']);
+   275	      final list = inner is List ? inner : [?inner];
+   276	      final real = [for (final i in list) if (deref(i) case final Map m) _ldOffer(m, deref, base, aggregate: false)];
+   277	      if (real.any((r) => r.priceMinor != null)) {
+   278	        offers.addAll(real);
+   279	      } else {
+   280	        offers.add(_ldOffer(offer, deref, base, aggregate: true));
+   281	      }
+   282	    } else {
+   283	      offers.add(_ldOffer(offer, deref, base, aggregate: false));
+   284	    }
+   285	  }
+   286	  final brand = deref(n['brand'] ?? group?['brand']);
+   287	  return ExtractedProduct(
+   288	    name: _str(n['name']).isNotEmpty ? _str(n['name']) : _str(group?['name']),
+   289	    brand: _str(brand),
+   290	    image: _url(n['image'] ?? group?['image'], base),
+   291	    gtin: _gtinOf(n),
+   292	    mpn: _str(n['mpn']),
+   293	    sku: _str(n['sku']),
+   294	    offers: offers,
+   295	  );
+   296	}
+   297	
+   298	ExtractedOffer _ldOffer(Map o, Object? Function(Object?) deref, Uri? base, {required bool aggregate}) {
+   299	  var currency = normalizeCurrency(_str(o['priceCurrency']));
+   300	  Object? priceValue = aggregate ? (o['lowPrice'] ?? o['price']) : o['price'];
+   375	    int rank(Offer o) => eligibility(o, w).counted ? 0 : (o.comparedMinor != null ? 1 : 2);
+   376	    candidates.sort((a, b) {
+   377	      final r = rank(a).compareTo(rank(b));
+   378	      if (r != 0) return r;
+   379	      final c = (a.comparedMinor ?? 0).compareTo(b.comparedMinor ?? 0);
+   380	      if (c != 0) return c;
+   381	      return (a.aggregate ? 1 : 0).compareTo(b.aggregate ? 1 : 0);
+   382	    });
+   383	    return candidates.first;
+   384	  }
+   385	
+   386	  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+   387	    final currency = o.currency!;
+   388	    // which options reach the area: one saying "does not ship" there rules the area out; when
+   389	    // every option names other countries only, it can't deliver here either
+   390	    final reaching = [for (final s in o.shipping) if (!s.doesNotShip && s.reaches(area.countries)) s];
+   391	    final refused = o.shipping.any((s) => s.doesNotShip && s.reaches(area.countries));
+   392	    bool? ships;
+   393	    if (refused && reaching.isEmpty) {
+   394	      ships = false;
+   395	    } else if (reaching.isNotEmpty) {
+   396	      ships = true;
+   397	    } else if (o.shipping.isNotEmpty && o.shipping.every((s) => s.countries.isNotEmpty || s.doesNotShip)) {
+   398	      ships = false;
+   399	    }
+   400	    // the cheapest reaching option, every rate in the offer's currency first
+   401	    int? shipping;
+   402	    ShippingOption? chosen;
+   403	    for (final s in reaching) {
+   404	      if (s.rateMinor == null || s.currency == null) continue;
+   405	      final inOffer = s.currency == currency ? s.rateMinor : fx?.convert(s.rateMinor!, s.currency!, currency);
+   406	      if (inOffer == null) continue;
+   407	      if (shipping == null || inOffer < shipping) {
+   408	        shipping = inOffer;
+   409	        chosen = s;
+   410	      }
+   411	    }
+   412	    final delivery = chosen ?? reaching.firstOrNull;
+   413	    final total = o.priceMinor! + (shipping ?? 0);
+   414	    final compared = currency == area.currency ? total : fx?.convert(total, currency, area.currency);
+   415	    return Offer(
+   416	      watchId: w.id,
+   417	      url: url,
+   418	      finalUrl: finalUrl,
+   419	      domain: host,
+   420	      shopName: o.seller.isNotEmpty && shopName == host.replaceFirst(RegExp(r'^www\.'), '') ? o.seller : shopName,
+   421	      title: product.name,
+   422	      image: product.image,
+   423	      priceMinor: o.priceMinor,
+   424	      currency: currency,
+   425	      shippingMinor: ships == false ? null : shipping,
+   426	      deliveryMinDays: delivery?.deliveryMin,
+   427	      deliveryMaxDays: delivery?.deliveryMax,
+   428	      availability: o.availability,
+   429	      paymentMethods: o.paymentMethods,
+   430	      seller: o.seller,
+   431	      gtin: product.gtin,
+   432	      mpn: product.mpn,
+   433	      sku: product.sku,
+   434	      brand: product.brand,
+   435	      aggregate: o.aggregate,
+   436	      comparedMinor: compared,
+   437	      comparedCurrency: compared == null ? null : area.currency,
+   438	      fxDate: currency == area.currency ? null : fx?.date,
+   439	      lastCheckedAt: at,
+   440	      status: compared == null ? 'error' : 'ok',
+   441	      error: compared == null ? 'no_rate' : '',
+   442	      ships: ships,
+   443	    );
+   444	  }
+   445	
+    78	  }
+    79	
+    80	  /// Whether [path] (with its query) may be fetched.
+    81	  bool allows(String path) {
+    82	    if (allowAll) return true;
+    83	    if (disallowAll) return false;
+    84	    var p = normalizeRobotsPath(path);
+    85	    if (p == '/robots.txt') return true;
+    86	    if (p.length > maxRobotsPath) p = p.substring(0, maxRobotsPath);
+    87	    var best = -1;
+    88	    var allowed = true;
+    89	    for (final (allow, pattern) in _rules) {
+    90	      final length = pattern.length;
+    91	      if (length < best) continue;
+    92	      if (!robotsMatch(pattern, p)) continue;
+    93	      if (length > best || (length == best && allow)) {
+    94	        best = length;
+    95	        allowed = allow;
+    96	      }
+    97	    }
+    98	    return allowed;
+    99	  }
+   100	}
+   445	              },
+   446	              value: w.vendorListId ?? 0,
+   447	              choices: [(0, tr('None')), for (final l in model.vendorLists) (l.id, l.name)],
+   448	              onChanged: (v) => onChanged(w.copyWith(vendorListId: () => v == 0 ? null : v)),
+   449	            ),
+   450	          ],
+   451	        ),
+   452	        const SizedBox(height: AppSpace.lg),
+   453	        SettingsSection(
+   454	          title: tr('Alerts'),
+   455	          children: [
+   456	            SettingsChoice<String>(
+   457	              key: const ValueKey('param-drop'),
+   458	              title: tr('A drop is'),
+   459	              description: tr('Compared with the previous check; the first check sets the baseline.'),
+   460	              value: w.dropRule.kind,
+   461	              choices: [('any', tr('Any lower price')), ('below', tr('Below a target price')), ('percent', tr('At least some percent lower'))],
+   462	              onChanged: (v) => onChanged(w.copyWith(
+   463	                dropRule: switch (v) {
+   464	                  'below' => DropRule.below(w.dropRule.kind == 'below' ? w.dropRule.value! : 100 * 100),
+   465	                  'percent' => DropRule.percent(w.dropRule.kind == 'percent' ? w.dropRule.value! : 5),
+   466	                  _ => const DropRule.any(),
+   467	                },
+   468	              )),
+   469	            ),
+   470	            if (w.dropRule.kind != 'any')
+   471	              DropValueRow(
+   472	                key: ValueKey('drop-value-${w.dropRule.kind}'),
+   473	                rule: w.dropRule,
+   474	                currency: currency,
+   475	                onChanged: (r) => onChanged(w.copyWith(dropRule: r)),
+   476	                onValid: onValid,
+   477	              ),
+   478	            SettingsToggle(
+   479	              key: const ValueKey('param-notify'),
+   480	              title: tr('Notify me'),
+   517	  late final c = TextEditingController(text: _text(widget.rule, widget.currency));
+   518	  bool bad = false;
+   519	
+   520	  /// The rule this field last sent: a different one coming in was set from outside (a
+   521	  /// parameter set): the field shows it.
+   522	  late DropRule _sent = widget.rule;
+   523	
+   524	  @override
+   525	  void didUpdateWidget(DropValueRow old) {
+   526	    super.didUpdateWidget(old);
+   527	    if (widget.rule != _sent) {
+   528	      _sent = widget.rule;
+   529	      c.text = _text(widget.rule, widget.currency);
+   530	      if (bad) {
+   531	        bad = false;
+   532	        WidgetsBinding.instance.addPostFrameCallback((_) => widget.onValid?.call(true));
+   533	      }
+   534	    }
+   535	  }
+   536	
+   537	  @override
+   538	  void dispose() {
+   250	        db.userVersion = v + 1;
+   251	        return false;
+   252	      });
+   253	      if (done) return;
+   254	    }
+   255	  }
+   256	
+   257	  void _seed() {
+   258	    for (var i = 0; i < defaultAreas.length; i++) {
+   259	      final a = defaultAreas[i];
+   260	      db.execute('INSERT INTO areas (name, countries, currency, builtin, position) VALUES (?, ?, ?, 1, ?)', [a.name, jsonEncode(a.countries), a.currency, i]);
+   261	    }
+   262	    db.execute('INSERT INTO param_sets (name, is_default, params, position) VALUES (?, 1, ?, 0)', ['Standard', jsonEncode(ParamSet.standard.toJson()['params'])]);
+   263	  }
+   264	
+   265	  /// Runs [body] in one IMMEDIATE transaction (rolled back when it throws). Nested calls join
+   266	  /// the outer one.
+   267	  T transaction<T>(T Function() body) {
+   268	    if (!db.autocommit) return body();
+   269	    db.execute('BEGIN IMMEDIATE');
+   270	    try {
+   271	      final result = body();
+   272	      db.execute('COMMIT');
+   273	      return result;
+   274	    } on Object {
+   275	      if (!db.autocommit) db.execute('ROLLBACK');
+   276	      rethrow;
+   277	    }
+   278	  }
+   279	
+   280	  void close() => db.dispose();
+    45	int? parseAmount(Object? value, int exponent, {bool strict = true}) {
+    46	  String text;
+    47	  if (value is num) {
+    48	    if (!value.isFinite) return null;
+    49	    text = value is int ? '$value' : value.toStringAsFixed(6);
+    50	  } else if (value is String) {
+    51	    text = value;
+    52	  } else {
+    53	    return null;
+    54	  }
+    55	  text = text.trim().replaceAll(RegExp(r'[\s   ]'), '');
+    56	  // "1.299,-" and "12,–" (German no-cents)
+    57	  final noCents = RegExp(r'[,.][-–—]+$');
+    58	  if (noCents.hasMatch(text)) {
+    59	    text = text.replaceAll(noCents, '');
+    60	    strict = false; // "1.299,-": the dot groups thousands
+    61	  }
+    62	  // the whole text must be one amount, at most with a currency sign or code before or after it:
+    63	  // no ranges ("99-129"), exponents ("1e3"), signs or other words
+    64	  final m = RegExp(r'^(?:[A-Z]{3}|€|\$|£|¥|円|zł)?([0-9]+(?:[.,][0-9]+)*)[.,]?(?:[A-Z]{3}|€|\$|£|¥|円|zł)?$').firstMatch(text);
+    65	  if (m == null) return null;
+    66	  final digits = m[1]!;
+    67	  final dots = '.'.allMatches(digits).length, commas = ','.allMatches(digits).length;
+    68	  String whole, fraction;
+    69	  if (dots > 0 && commas > 0) {
+    70	    final decimal = digits.lastIndexOf('.') > digits.lastIndexOf(',') ? '.' : ',';
+    71	    final i = digits.lastIndexOf(decimal);
+    72	    whole = digits.substring(0, i).replaceAll(RegExp(r'[.,]'), '');
+    73	    fraction = digits.substring(i + 1);
+    74	    if (fraction.contains(RegExp(r'[.,]'))) return null;
+    75	  } else if (dots + commas == 0) {
+    76	    whole = digits;
+    77	    fraction = '';
+    78	  } else {
+    79	    final mark = dots > 0 ? '.' : ',';
+    80	    final count = dots > 0 ? dots : commas;
+
+exec
+/usr/bin/bash -lc "rg -n 'class DropRule|operator ==|finishRun|CREATE TABLE runs|fileIdentity' packages/maprisma_price_watch_core/lib/src/models.dart packages/maprisma_price_watch_core/lib/src/store.dart packages/maprisma_price_watch_core/lib/src/private_files.dart; nl -ba packages/maprisma_price_watch_core/lib/src/service.dart | sed -n '297,340p'; nl -ba packages/maprisma_price_watch_core/lib/src/private_files.dart | sed -n '65,105p'" in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+packages/maprisma_price_watch_core/lib/src/private_files.dart:75:({int uid, int links, int mode, int inode, int size})? fileIdentity(String path, {int fd = -100}) {
+packages/maprisma_price_watch_core/lib/src/private_files.dart:110:      final identity = fileIdentity('', fd: fd);
+packages/maprisma_price_watch_core/lib/src/private_files.dart:178:    final info = fileIdentity('', fd: fd);
+packages/maprisma_price_watch_core/lib/src/private_files.dart:198:    return fileIdentity(name, fd: _fd) != null;
+packages/maprisma_price_watch_core/lib/src/models.dart:16:final class DropRule {
+packages/maprisma_price_watch_core/lib/src/models.dart:38:  bool operator ==(Object other) => other is DropRule && other.kind == kind && other.value == value;
+packages/maprisma_price_watch_core/lib/src/store.dart:100:  CREATE TABLE runs (
+packages/maprisma_price_watch_core/lib/src/store.dart:758:  void finishRun(int id, String status, {String note = '', DateTime? at}) =>
+   297	              lastCheckedAt: at,
+   298	            );
+   299	          }
+   300	        }
+   301	        // the watch may have been deleted while the page loaded: then nothing is written
+   302	        final kept = store.transaction(() {
+   303	          if (store.watch(w.id) == null) return false;
+   304	          final id = store.upsertOffer(offer);
+   305	          if (offer.priceMinor != null && offer.currency != null) {
+   306	            store.addSample(PriceSample(
+   307	              offerId: id,
+   308	              watchId: w.id,
+   309	              runId: runId,
+   310	              at: at,
+   311	              priceMinor: offer.priceMinor!,
+   312	              currency: offer.currency!,
+   313	              shippingMinor: offer.shippingMinor,
+   314	              comparedMinor: offer.comparedMinor,
+   315	              comparedCurrency: offer.comparedCurrency,
+   316	              fxRate: offer.currency == area.currency ? 1 : fx?.rate(offer.currency!, area.currency),
+   317	              fxDate: offer.currency == area.currency ? null : offer.fxDate,
+   318	              availability: offer.availability,
+   319	              eligible: eligibility(offer, w).counted,
+   320	            ));
+   321	            samples++;
+   322	          }
+   323	          return true;
+   324	        });
+   325	        if (!kept) {
+   326	          finish('deleted', 'the watch was deleted during the check');
+   327	          return CheckReport(watchId: w.id, status: 'deleted', runId: runId);
+   328	        }
+   329	      }
+   330	      final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+   331	      store.transaction(() {
+   332	        if (store.watch(w.id) == null) return;
+   333	        store.pruneOffers(w.id, w.seedUrls);
+   334	        store.setLastCheck(w.id, _clock(), status);
+   335	      });
+   336	      finish(status, '$samples samples, $failed failed');
+   337	      return CheckReport(watchId: w.id, status: status, runId: runId, offers: store.offers(w.id), samples: samples, best: store.bestPrice(w.id));
+   338	    } catch (e) {
+   339	      finish('failed', 'error: $e');
+   340	      rethrow;
+    65	  var length = 0;
+    66	  while (text[length] != 0) {
+    67	    length++;
+    68	  }
+    69	  return OSError(utf8.decode(text.asTypedList(length), allowMalformed: true), code);
+    70	}
+    71	
+    72	int get fileOwnerUid => _getuid();
+    73	
+    74	/// Owner, links, mode, inode and size (Linux statx: a stable layout on every architecture).
+    75	({int uid, int links, int mode, int inode, int size})? fileIdentity(String path, {int fd = -100}) {
+    76	  final name = _text(path), buffer = _allocate(256);
+    77	  try {
+    78	    // AT_EMPTY_PATH for a handle, AT_SYMLINK_NOFOLLOW always.
+    79	    if (_statx(fd, name, (path.isEmpty ? 0x1000 : 0) | 0x100, 0x7ff, buffer) != 0) return null;
+    80	    final b = buffer.asTypedList(256).buffer.asByteData();
+    81	    return (
+    82	      uid: b.getUint32(20, Endian.host),
+    83	      links: b.getUint32(16, Endian.host),
+    84	      mode: b.getUint16(28, Endian.host),
+    85	      inode: b.getUint64(32, Endian.host),
+    86	      size: b.getUint64(40, Endian.host),
+    87	    );
+    88	  } finally {
+    89	    _free(name.cast());
+    90	    _free(buffer.cast());
+    91	  }
+    92	}
+    93	
+    94	/// A bounded read of a regular file, never through a final link (O_NOFOLLOW) and never blocking on
+    95	/// a FIFO put in its place (O_NONBLOCK); '' when it is missing, something else or too big.
+    96	String readRegularNoFollow(String path, {int maxBytes = 512 * 1024}) {
+    97	  if (maxBytes < 0) throw ArgumentError('Invalid file size limit.');
+    98	  try {
+    99	    if (FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.file) return '';
+   100	    final name = _text(path);
+   101	    int fd;
+   102	    try {
+   103	      fd = _open(name, _oNofollow | _oNonblock | _oCloexec, 0);
+   104	    } finally {
+   105	      _free(name.cast());
+
+codex
+Read-only review of `18c665e`. Static analysis only: Dart is unavailable. Core paths below are relative to `packages/maprisma_price_watch_core/lib/src/`.
+
+1. **Not fixed fully — identity.** `extractor.dart:122` returns immediately on matching GTIN, ignoring conflicting model/variant constraints. At `:142`, model substring matching also accepts “C40” within “C40II”. The first-priced-product fallback is removed.
+
+2. **Fixed — offer selection.** `service.dart:365–383` constructs candidates, evaluates eligibility, and compares delivered prices in the area currency before selecting.
+
+3. **Not fixed fully — prohibited shipping.** `service.dart:393–396` ignores a matching `doesNotShip` exclusion whenever another positive option reaches the area. A generic worldwide rate plus an explicit Germany exclusion still counts for Germany. Other-country-only options are correctly excluded.
+
+4. **Fixed — exponential robots matching.** `robots.dart:57`, `:143` replace regex matching with bounded wildcard matching. It is quadratic worst-case, despite documentation calling it linear, but removes exponential backtracking.
+
+5. **Fixed — percent encoding.** `robots.dart:59`, `:84`, `:116` normalize both rules and paths, decoding unreserved escapes while preserving reserved ones.
+
+6. **Fixed — partial amounts.** `money.dart:64` anchors validation to the complete amount, rejecting the reported exponents, ranges and trailing words.
+
+7. **Not fixed fully — shipping currencies.** `service.dart:405` converts before comparing, but `:406` silently drops unconvertible rates. If none convert, `:413` substitutes zero shipping; default `flag` handling can count this incomplete total. Missing-rate handling remains inadequate.
+
+8. **Not fixed fully — redirect policy.** `fetcher.dart:236` checks live redirects, but `:240–241` returns a cached final URL without checking its current policy. Cache an allowed A→B response, remove B from the vendor list, then receive A’s 304: B’s cached price still counts.
+
+9. **Fixed — migration race.** `store.dart:243–250` reads the version inside the immediate transaction; `:220–234` retries busy opens.
+
+10. **Fixed — deletion during fetch.** `service.dart:302–327` rechecks existence transactionally before persistence; `:338–340` closes runs on exceptions.
+
+11. **Not fixed fully — target validation.** Save disabling works, but `flutter_app/lib/watch_dialog.dart:527` synchronizes only when the rule value differs. Enter invalid text, then apply a parameter set containing the previous valid rule: `:195` enables Save while the invalid text remains displayed.
+
+12. **Fixed — existing-file permissions.** `store.dart:200–209` enforces ownership/type/private modes on each open, including existing sidecars; `permissions.dart:70–74` checks chmod results.
+
+**New regressions introduced:**
+
+- **High — aggregate prices displace concrete offers.** `service.dart:379–381`: aggregate status now breaks only equal-price ties. A product containing a standalone €50 AggregateOffer and a concrete €90 offer selects €50, potentially recording another variant’s minimum. Previously concrete offers took precedence.
+
+- **Medium — long-path robots bypass.** `robots.dart:86` truncates paths before matching. With `Disallow: /*private$`, a URL longer than 4096 characters ending in `private` is now allowed because its prohibited suffix is discarded. Previously the complete path was matched.
+tokens used
+42,021
+Read-only review of `18c665e`. Static analysis only: Dart is unavailable. Core paths below are relative to `packages/maprisma_price_watch_core/lib/src/`.
+
+1. **Not fixed fully — identity.** `extractor.dart:122` returns immediately on matching GTIN, ignoring conflicting model/variant constraints. At `:142`, model substring matching also accepts “C40” within “C40II”. The first-priced-product fallback is removed.
+
+2. **Fixed — offer selection.** `service.dart:365–383` constructs candidates, evaluates eligibility, and compares delivered prices in the area currency before selecting.
+
+3. **Not fixed fully — prohibited shipping.** `service.dart:393–396` ignores a matching `doesNotShip` exclusion whenever another positive option reaches the area. A generic worldwide rate plus an explicit Germany exclusion still counts for Germany. Other-country-only options are correctly excluded.
+
+4. **Fixed — exponential robots matching.** `robots.dart:57`, `:143` replace regex matching with bounded wildcard matching. It is quadratic worst-case, despite documentation calling it linear, but removes exponential backtracking.
+
+5. **Fixed — percent encoding.** `robots.dart:59`, `:84`, `:116` normalize both rules and paths, decoding unreserved escapes while preserving reserved ones.
+
+6. **Fixed — partial amounts.** `money.dart:64` anchors validation to the complete amount, rejecting the reported exponents, ranges and trailing words.
+
+7. **Not fixed fully — shipping currencies.** `service.dart:405` converts before comparing, but `:406` silently drops unconvertible rates. If none convert, `:413` substitutes zero shipping; default `flag` handling can count this incomplete total. Missing-rate handling remains inadequate.
+
+8. **Not fixed fully — redirect policy.** `fetcher.dart:236` checks live redirects, but `:240–241` returns a cached final URL without checking its current policy. Cache an allowed A→B response, remove B from the vendor list, then receive A’s 304: B’s cached price still counts.
+
+9. **Fixed — migration race.** `store.dart:243–250` reads the version inside the immediate transaction; `:220–234` retries busy opens.
+
+10. **Fixed — deletion during fetch.** `service.dart:302–327` rechecks existence transactionally before persistence; `:338–340` closes runs on exceptions.
+
+11. **Not fixed fully — target validation.** Save disabling works, but `flutter_app/lib/watch_dialog.dart:527` synchronizes only when the rule value differs. Enter invalid text, then apply a parameter set containing the previous valid rule: `:195` enables Save while the invalid text remains displayed.
+
+12. **Fixed — existing-file permissions.** `store.dart:200–209` enforces ownership/type/private modes on each open, including existing sidecars; `permissions.dart:70–74` checks chmod results.
+
+**New regressions introduced:**
+
+- **High — aggregate prices displace concrete offers.** `service.dart:379–381`: aggregate status now breaks only equal-price ties. A product containing a standalone €50 AggregateOffer and a concrete €90 offer selects €50, potentially recording another variant’s minimum. Previously concrete offers took precedence.
+
+- **Medium — long-path robots bypass.** `robots.dart:86` truncates paths before matching. With `Disallow: /*private$`, a URL longer than 4096 characters ending in `private` is now allowed because its prohibited suffix is discarded. Previously the complete path was matched.

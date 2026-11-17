@@ -1,0 +1,3262 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: /mnt/Data/Projects/maprisma-price-watch
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a1df7f-d921-7ec3-bd46-bda49c488974
+--------
+user
+Round 2, read-only. Your review docs/research/codex-review-step2.md listed 9 findings on step 2. The fixes are commit d81836b: 'git show d81836b -- . ":!translations/*" ":!*translations_generated.dart" ":!bar/Cargo.lock"'. Per finding: fixed / not fixed (why, file:line). Then any NEW bug the fixes introduced (file:line, scenario, severity), especially in the relay caller policy (/proc/<pid>/exe, gdbus parent check, races with pid reuse), the delivery queue (double delivery, lock, retry), and migration 3 edited in place. Under 600 words.
+codex
+I’ll compare the nine findings with commit `d81836b`, then check the relay policy, delivery queue, and migration changes for new bugs.
+exec
+/usr/bin/bash -lc 'cat docs/research/codex-review-step2.md' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+Read-only review; no files modified. Findings from code inspection:
+
+1. **High — Spoofed notification actions execute commands.**  
+   `bar/src/relay.rs:149` subscribes to `ActionInvoked` and `NotificationClosed` without restricting the sender. Any client on the session bus can emit matching signals with guessed notification IDs, causing the relay to open windows, snooze watches, or discard pending actions. `Notify` at line 107 also accepts any caller, enabling fabricated Price Watch notifications with attacker-selected watch IDs.  
+   **Fix:** Filter signals to the current owner of `org.freedesktop.Notifications`, handling owner changes. Define and enforce the relay’s caller policy using bus credentials. Require positive, bounded, deduplicated watch IDs and `open ∈ watches`. Numeric argv construction prevents shell injection, but does not authenticate requests.
+
+2. **High — Failed or interrupted notification delivery permanently loses alerts.**  
+   `packages/maprisma_price_watch_core/lib/src/cli.dart:272` sends only drops returned by the current batch. If notification delivery fails, the process crashes, or systemd terminates a long batch, committed events remain `notified = 0` but are never retried. On the next check, the lower price is already the baseline, so no replacement event is generated.  
+   **Fix:** Deliver from a persistent queue of unmuted, unnotified events, with recorded attempts and retry policy. Make interruption recovery explicit.
+
+3. **High — Deleting a queued watch aborts the remaining batch.**  
+   `packages/maprisma_price_watch_core/lib/src/service.dart:256` snapshots all watches before checking them. If the window deletes watch B while watch A loads, `_check(B)` later inserts a run referencing the deleted watch at line 306, violating its foreign key. The exception aborts all remaining checks and bypasses notification delivery for earlier drops.  
+   **Fix:** Re-read each watch immediately before starting its run; skip deleted watches and re-evaluate scheduling eligibility. Isolate per-watch failures so unrelated watches continue.
+
+4. **Medium — Snooze and notification changes during a run are ignored.**  
+   `packages/maprisma_price_watch_core/lib/src/service.dart:430` evaluates `w.snoozed(at)` and `w.notify` using the watch captured before network work. Snoozing a watch or disabling its alerts while a slow batch runs can still produce a notification afterward. Queued watches also retain stale pause, URL, and constraint values.  
+   **Fix:** Read current mute settings when committing the event and again before delivery. Refresh queued watch configuration before checking it.
+
+5. **Medium — FX movements generate merchant price-drop alerts.**  
+   `packages/maprisma_price_watch_core/lib/src/service.dart:414` compares converted totals without checking original prices or FX dates. A USD offer unchanged at $100 can trigger an “any drop” alert solely because today’s EUR conversion is lower. The notification presents this as the product dropping in price, contrary to the proposal’s distinction between FX and shop changes.  
+   **Fix:** Compare both observations at a common exchange rate, or classify and label FX-only movements separately.
+
+6. **Medium — Step-1 migration invents alert eligibility.**  
+   `packages/maprisma_price_watch_core/lib/src/store.dart:197` sets every historical sample’s `alertable` flag equal to `eligible`. Step 1 counted flagged unknown delivery/payment values as eligible; step 2 correctly excludes those from constrained alerts. Those historical samples now become invalid baselines. For example, an unknown-delivery €80 offer can suppress a subsequent genuine €100→€90 drop among offers satisfying the delivery constraint.  
+   **Fix:** Reconstruct alertability only where historical evidence supports it; otherwise leave old samples non-alertable and establish a fresh baseline.
+
+7. **Medium — Existing timestamps still shift when the timezone changes.**  
+   `packages/maprisma_price_watch_core/lib/src/store.dart:959` parses step-1 timestamps without offsets in the *current* local timezone. Opening a Berlin database in Tokyo reinterprets its historical `last_check_at`, changing the next due instant by eight hours. New UTC writes do not repair existing rows.  
+   **Fix:** Migrate legacy timestamps using the original timezone, recording that timezone or explicitly handling the unavoidable ambiguity.
+
+8. **Medium — Notification-server restart can apply old actions to unrelated notifications.**  
+   `bar/src/relay.rs:118` keys pending actions solely by notification ID and never clears them when the notification server changes owner. After a server restart, reused IDs can make an unrelated notification’s action open or snooze an old Price Watch watch. Sender authentication alone does not fix this.  
+   **Fix:** Clear pending actions on notification-server owner changes and associate IDs with the server’s unique bus owner.
+
+9. **Medium — The window displays stale global pause state.**  
+   `flutter_app/lib/app.dart:97` polls database changes, while its settings map is loaded at line 46 and refreshed only by local setting changes. Tray “Pause all” writes `settings.json`, so an already-open Settings page can continue showing “Pause all” off and a next-check time even though the timer checks nothing.  
+   **Fix:** Watch or poll settings changes alongside database changes, reload the app settings map, and refresh timer status when appropriate.
+exec
+/usr/bin/bash -lc "git show d81836b -- . ':"'!translations/*'"' ':"'!*translations_generated.dart'"' ':"'!bar/Cargo.lock'"'" in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+commit d81836beb7019d859f2ac2369513c36ea23bcb0d
+Author: Uwe Bruckhaus <uwe.bruckhaus@t-online.de>
+Date:   Sun Nov 15 14:57:03 2026 +0100
+
+    Codex review of step 2: relay accepts Notify only from the core (uid + program) and signals only from the server that showed the notification, forgets them when the server restarts, checks watch ids; notifications from a persistent queue with retries; each watch read again before its check, failures isolated; mute read at commit and delivery; drops compared at one exchange rate; upgrade: old samples not alertable, legacy local times to UTC once; the window reloads settings.json
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/bar/src/applet/main.rs b/bar/src/applet/main.rs
+index d218f60..fbc83b1 100644
+--- a/bar/src/applet/main.rs
++++ b/bar/src/applet/main.rs
+@@ -48,7 +48,7 @@ fn watch() -> Subscription<Message> {
+                 loop {
+                     if let Ok(connection) = zbus::Connection::session().await {
+                         let shown = relay::Shown::default();
+-                        if let Ok(true) = relay::serve(&connection, shown.clone()).await {
++                        if let Ok(true) = relay::serve(&connection, shown.clone(), relay::Policy::session(&relay_programs)).await {
+                             let _ = relay::listen(&connection, shown, relay_programs.clone(), relay::spawn_logged).await;
+                         } else {
+                             // another bar process has it: keep the connection, look again later
+@@ -60,6 +60,7 @@ fn watch() -> Subscription<Message> {
+             });
+             let mut poller = Poller::new(paths.clone());
+             let mut known = Status::default();
++            let mut delivered = None;
+             loop {
+                 price_watch_bar::i18n::set_language(&paths.language());
+                 if poller.due(std::time::Instant::now()) {
+@@ -67,6 +68,10 @@ fn watch() -> Subscription<Message> {
+                 }
+                 let mut status = known.clone();
+                 status.running = poller.running();
++                if state::should_deliver(&status, delivered, std::time::Instant::now()) {
++                    delivered = Some(std::time::Instant::now());
++                    relay::spawn_logged(programs.deliver());
++                }
+                 let _ = output.try_send(Message::Status(status));
+                 tokio::time::sleep(Duration::from_secs(3)).await;
+             }
+diff --git a/bar/src/programs.rs b/bar/src/programs.rs
+index cafb9ac..702181d 100644
+--- a/bar/src/programs.rs
++++ b/bar/src/programs.rs
+@@ -96,6 +96,11 @@ impl Programs {
+         self.core_with(args)
+     }
+ 
++    /// The notification queue: drops a run couldn't deliver (no bar process then, a failure).
++    pub fn deliver(&self) -> Command {
++        self.core_with(vec!["deliver".into()])
++    }
++
+     pub fn status(&self) -> Command {
+         self.core_with(vec!["status".into()])
+     }
+@@ -135,5 +140,6 @@ mod tests {
+         assert_eq!(args(p.pause_all(false)), ("c".into(), "pause-all off".into()));
+         assert_eq!(args(p.snooze(&[3, 5])), ("c".into(), "snooze 3 5 --for 1d".into()));
+         assert_eq!(args(p.status()), ("c".into(), "status".into()));
++        assert_eq!(args(p.deliver()), ("c".into(), "deliver".into()));
+     }
+ }
+diff --git a/bar/src/relay.rs b/bar/src/relay.rs
+index 33adddd..88c6168 100644
+--- a/bar/src/relay.rs
++++ b/bar/src/relay.rs
+@@ -37,8 +37,29 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
+     let v: serde_json::Value = serde_json::from_str(text).ok()?;
+     let s = |k: &str, d: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or(d).to_string();
+     let summary = v.get("summary")?.as_str()?.to_string();
+-    let watches: Vec<i64> = v.get("watches").and_then(|w| w.as_array()).map(|a| a.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+-    let open = v.get("open").and_then(|x| x.as_i64()).or_else(|| watches.first().copied())?;
++    let body = s("body", "");
++    if summary.is_empty() || summary.chars().count() > MAX_TEXT || body.chars().count() > MAX_TEXT {
++        return None;
++    }
++    // watch ids: positive, at most MAX_WATCHES, each once; Open must be one of them
++    let list = v.get("watches")?.as_array()?;
++    if list.is_empty() || list.len() > MAX_WATCHES {
++        return None;
++    }
++    let mut watches: Vec<i64> = vec![];
++    for x in list {
++        let id = x.as_i64().filter(|id| *id > 0)?;
++        if !watches.contains(&id) {
++            watches.push(id);
++        }
++    }
++    let open = match v.get("open") {
++        Some(x) => x.as_i64()?,
++        None => watches[0],
++    };
++    if !watches.contains(&open) {
++        return None;
++    }
+     let mut actions: Vec<(String, String)> = v
+         .get("actions")
+         .and_then(|a| a.as_array())
+@@ -60,18 +81,77 @@ pub fn parse_payload(text: &str) -> Option<Payload> {
+         icon: s("icon", "com.maprisma.PriceWatch"),
+         desktop_entry: s("desktop_entry", "com.maprisma.PriceWatch"),
+         summary,
+-        body: s("body", ""),
++        body,
+         watches,
+         open,
+         actions,
+     })
+ }
+ 
+-/// What a shown notification's buttons act on.
++/// At most this many watches in one notification, and this many characters in its texts.
++pub const MAX_WATCHES: usize = 100;
++pub const MAX_TEXT: usize = 4096;
++
++/// What a shown notification's buttons act on, and the notification server (its unique bus
++/// name) that showed it: only that server's signals count for it.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub struct Pending {
+     pub watches: Vec<i64>,
+     pub open: i64,
++    pub server: String,
++}
++
++/// Whether a signal from [sender] may act on [pending]: it must come from the server that showed it.
++pub fn from_its_server(sender: Option<&str>, pending: &Pending) -> bool {
++    sender.is_some_and(|s| !s.is_empty() && s == pending.server)
++}
++
++/// Who may hand the relay a notification: a process of this user that is the installed core,
++/// or `gdbus` started by it (the core sends with `gdbus call`).
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Policy {
++    pub uid: u32,
++    /// The core's program, resolved (links followed).
++    pub cores: Vec<std::path::PathBuf>,
++}
++
++/// The program a pid runs (`/proc/<pid>/exe`, " (deleted)" cut off: an install replaced it).
++pub fn exe_of(pid: u32) -> Option<std::path::PathBuf> {
++    let link = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
++    let text = link.to_string_lossy();
++    Some(std::path::PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text)))
++}
++
++/// A pid's parent (`/proc/<pid>/stat`, the field after the state).
++pub fn parent_of(pid: u32) -> Option<u32> {
++    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
++    stat.rsplit_once(") ")?.1.split_whitespace().nth(1)?.parse().ok()
++}
++
++/// [program] as a resolved path: as given when it has a slash, else found on PATH.
++pub fn resolve(program: &std::path::Path) -> Option<std::path::PathBuf> {
++    if program.components().count() > 1 {
++        return std::fs::canonicalize(program).ok();
++    }
++    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file()).and_then(|p| std::fs::canonicalize(p).ok())
++}
++
++impl Policy {
++    /// This user and the core the bar starts; `MAPRISMA_PRICE_WATCH_RELAY_CALLER` names one more
++    /// allowed program (tests on a private bus).
++    pub fn session(programs: &Programs) -> Self {
++        let mut cores: Vec<_> = resolve(&programs.core).into_iter().collect();
++        if let Some(extra) = std::env::var_os("MAPRISMA_PRICE_WATCH_RELAY_CALLER").and_then(|p| std::fs::canonicalize(p).ok()) {
++            cores.push(extra);
++        }
++        Policy { uid: unsafe { libc::getuid() }, cores }
++    }
++
++    /// The decision, from the caller's uid, program and its parent's program.
++    pub fn allows(&self, uid: u32, exe: Option<&std::path::Path>, parent: Option<&std::path::Path>) -> bool {
++        let ours = |p: Option<&std::path::Path>| p.is_some_and(|p| self.cores.iter().any(|c| c == p));
++        uid == self.uid && (ours(exe) || (exe.and_then(|e| e.file_name()).is_some_and(|n| n == "gdbus") && ours(parent)))
++    }
+ }
+ 
+ /// The command a click on [key] starts (None: not ours to act on).
+@@ -99,30 +179,55 @@ pub fn notify_args(p: &Payload) -> (String, u32, String, String, String, Vec<Str
+ 
+ struct Relay {
+     shown: Shown,
++    policy: Policy,
++}
++
++/// The caller of a method: its uid and pid from the bus daemon.
++async fn caller(connection: &Connection, sender: &str) -> Option<(u32, u32)> {
++    let dbus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
++    let name = zbus::names::BusName::try_from(sender).ok()?;
++    let uid = dbus.get_connection_unix_user(name.clone()).await.ok()?;
++    let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
++    Some((uid, pid))
+ }
+ 
+ #[zbus::interface(name = "com.maprisma.PriceWatch.Tray")]
+ impl Relay {
+     /// Shows the core's notification with its buttons; returns the notification server's id.
+-    async fn notify(&self, #[zbus(connection)] connection: &Connection, payload: String) -> zbus::fdo::Result<u32> {
++    async fn notify(&self, #[zbus(connection)] connection: &Connection, #[zbus(header)] header: zbus::message::Header<'_>, payload: String) -> zbus::fdo::Result<u32> {
++        // only the core (or the gdbus it started), as this user
++        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
++        let allowed = match caller(connection, &sender).await {
++            Some((uid, pid)) => {
++                let exe = exe_of(pid);
++                let parent = parent_of(pid).and_then(exe_of);
++                self.policy.allows(uid, exe.as_deref(), parent.as_deref())
++            }
++            None => false,
++        };
++        if !allowed {
++            return Err(zbus::fdo::Error::AccessDenied("only maprisma-price-watch-core may send Price Watch notifications".into()));
++        }
+         let p = parse_payload(&payload).ok_or_else(|| zbus::fdo::Error::InvalidArgs("not a Price Watch notification".into()))?;
+         let reply = connection
+             .call_method(Some(NOTIFICATIONS), NOTIFICATIONS_PATH, Some(NOTIFICATIONS), "Notify", &notify_args(&p))
+             .await
+             .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+         let id: u32 = reply.body().deserialize().map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
++        // the server that answered: only its ActionInvoked counts for this id
++        let server = reply.header().sender().map(|s| s.to_string()).unwrap_or_default();
+         let mut shown = self.shown.lock().unwrap();
+         if shown.len() >= KEEP {
+             shown.clear();
+         }
+-        shown.insert(id, Pending { watches: p.watches, open: p.open });
++        shown.insert(id, Pending { watches: p.watches, open: p.open, server });
+         Ok(id)
+     }
+ }
+ 
+ /// Puts the relay on [connection] and claims its name. Ok(false): another bar process has it.
+-pub async fn serve(connection: &Connection, shown: Shown) -> zbus::Result<bool> {
+-    connection.object_server().at(PATH, Relay { shown }).await?;
++pub async fn serve(connection: &Connection, shown: Shown, policy: Policy) -> zbus::Result<bool> {
++    connection.object_server().at(PATH, Relay { shown, policy }).await?;
+     match connection.request_name_with_flags(NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into()).await {
+         Ok(_) => Ok(true),
+         Err(zbus::Error::NameTaken) => Ok(false),
+@@ -140,8 +245,10 @@ pub fn decode(message: &zbus::Message) -> Option<(u32, Option<String>)> {
+     }
+ }
+ 
+-/// Acts on the clicks of the notifications this relay showed (others' are ignored); returns
+-/// only when the bus fails.
++/// Acts on the clicks of the notifications this relay showed: only signals from the server
++/// that showed them count (anyone on the bus can send a signal); when the notification server
++/// changes owner (a restart), every pending notification is forgotten, as its ids may be
++/// reused. Returns only when the bus fails.
+ pub async fn listen(connection: &Connection, shown: Shown, programs: Programs, spawn: impl Fn(Command)) -> zbus::Result<()> {
+     use zbus::{MatchRule, MessageStream, message::Type};
+     let mut streams = vec![];
+@@ -149,11 +256,29 @@ pub async fn listen(connection: &Connection, shown: Shown, programs: Programs, s
+         let rule = MatchRule::builder().msg_type(Type::Signal).interface(NOTIFICATIONS)?.path(NOTIFICATIONS_PATH)?.member(member)?.build();
+         streams.push(MessageStream::for_match_rule(rule, connection, Some(32)).await?);
+     }
++    let owner_rule = MatchRule::builder()
++        .msg_type(Type::Signal)
++        .sender("org.freedesktop.DBus")?
++        .interface("org.freedesktop.DBus")?
++        .member("NameOwnerChanged")?
++        .add_arg(NOTIFICATIONS)?
++        .build();
++    streams.push(MessageStream::for_match_rule(owner_rule, connection, Some(8)).await?);
+     let mut messages = futures_util::stream::select_all(streams);
+     while let Some(message) = messages.next().await {
+-        let Some((id, key)) = decode(&message?) else { continue };
++        let message = message?;
++        let header = message.header();
++        if header.member().is_some_and(|m| m.as_str() == "NameOwnerChanged") {
++            shown.lock().unwrap().clear();
++            continue;
++        }
++        let sender = header.sender().map(|s| s.to_string());
++        let Some((id, key)) = decode(&message) else { continue };
+         let pending = shown.lock().unwrap().get(&id).cloned();
+         let Some(pending) = pending else { continue };
++        if !from_its_server(sender.as_deref(), &pending) {
++            continue;
++        }
+         match key {
+             // a button: act once; the server closes the notification itself
+             Some(key) => {
+@@ -203,14 +328,54 @@ mod tests {
+         assert!(parse_payload("[]").is_none());
+     }
+ 
++    #[test]
++    fn watch_ids_are_checked() {
++        assert_eq!(parse_payload(r#"{"summary":"x","watches":[3,3,5],"open":5}"#).unwrap().watches, [3, 5], "each once");
++        assert!(parse_payload(r#"{"summary":"x","watches":[3],"open":9}"#).is_none(), "Open must be one of them");
++        assert!(parse_payload(r#"{"summary":"x","watches":[0]}"#).is_none());
++        assert!(parse_payload(r#"{"summary":"x","watches":[-4]}"#).is_none());
++        assert!(parse_payload(r#"{"summary":"x","watches":["1"]}"#).is_none());
++        assert!(parse_payload(r#"{"summary":"x","watches":[]}"#).is_none());
++        let many: Vec<String> = (1..=101).map(|i| i.to_string()).collect();
++        assert!(parse_payload(&format!(r#"{{"summary":"x","watches":[{}]}}"#, many.join(","))).is_none());
++        assert!(parse_payload(&format!(r#"{{"summary":"{}","watches":[1]}}"#, "x".repeat(5000))).is_none());
++    }
++
++    #[test]
++    fn caller_policy() {
++        let p = Policy { uid: 1000, cores: vec!["/opt/pw/bin/maprisma-price-watch-core".into()] };
++        let core = std::path::Path::new("/opt/pw/bin/maprisma-price-watch-core");
++        let gdbus = std::path::Path::new("/usr/bin/gdbus");
++        let other = std::path::Path::new("/usr/bin/python3");
++        assert!(p.allows(1000, Some(core), None));
++        assert!(p.allows(1000, Some(gdbus), Some(core)), "the core's gdbus call");
++        assert!(!p.allows(1000, Some(gdbus), Some(other)), "gdbus from anything else");
++        assert!(!p.allows(1000, Some(other), Some(core)));
++        assert!(!p.allows(1001, Some(core), None), "another user");
++        assert!(!p.allows(1000, None, None));
++        // this process's own program and parent, read from /proc
++        let me = std::process::id();
++        assert_eq!(exe_of(me), std::env::current_exe().ok());
++        assert_eq!(parent_of(me), Some(std::os::unix::process::parent_id()));
++    }
++
++    #[test]
++    fn signals_only_from_the_server_that_showed_it() {
++        let pending = Pending { watches: vec![1], open: 1, server: ":1.7".into() };
++        assert!(from_its_server(Some(":1.7"), &pending));
++        assert!(!from_its_server(Some(":1.99"), &pending), "anyone else on the bus");
++        assert!(!from_its_server(None, &pending));
++        assert!(!from_its_server(Some(""), &Pending { server: String::new(), ..pending.clone() }));
++    }
++
+     #[test]
+     fn buttons_to_commands() {
+         let programs = Programs { window: "w".into(), core: "c".into() };
+-        let pending = Pending { watches: vec![4, 2], open: 4 };
++        let pending = Pending { watches: vec![4, 2], open: 4, server: ":1.2".into() };
+         assert_eq!(action_command("open", &pending, &programs), Some(programs.show_watch(4)));
+         assert_eq!(action_command("default", &pending, &programs), Some(programs.show_watch(4)));
+         assert_eq!(action_command("snooze", &pending, &programs), Some(programs.snooze(&[4, 2])));
+-        assert_eq!(action_command("snooze", &Pending { watches: vec![], open: 1 }, &programs), None);
++        assert_eq!(action_command("snooze", &Pending { watches: vec![], open: 1, server: String::new() }, &programs), None);
+         assert_eq!(action_command("inline-reply", &pending, &programs), None);
+     }
+ }
+diff --git a/bar/src/state.rs b/bar/src/state.rs
+index 95fb01c..f454abe 100644
+--- a/bar/src/state.rs
++++ b/bar/src/state.rs
+@@ -18,6 +18,8 @@ pub struct Status {
+     pub paused: bool,
+     pub background: bool,
+     pub watches: u64,
++    /// Drops waiting for their notification.
++    pub pending: u64,
+ }
+ 
+ /// The JSON `maprisma-price-watch-core status` writes ({"ok": true, "status": {...}}).
+@@ -37,6 +39,7 @@ pub fn parse_status(text: &str) -> Option<Status> {
+         paused: flag("paused"),
+         background: flag("background"),
+         watches: count("watches"),
++        pending: count("pending_notifications"),
+     })
+ }
+ 
+@@ -132,6 +135,12 @@ pub fn status_lines(s: &Status) -> Vec<String> {
+     lines
+ }
+ 
++/// Whether the bar process runs `deliver` now: drops are waiting, no run goes on (it delivers
++/// itself), and the last time was at least a minute ago.
++pub fn should_deliver(s: &Status, last: Option<Instant>, now: Instant) -> bool {
++    s.known && s.pending > 0 && !s.running && last.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(60))
++}
++
+ /// Decides when to ask the core again: a watched file changed, or a minute went by.
+ pub struct Poller {
+     paths: Paths,
+@@ -189,7 +198,8 @@ mod tests {
+     #[test]
+     fn parsing() {
+         let s = parse_status(r#"{"ok": true, "status": {"running": false, "unread": 2, "attention": 1, "paused": true, "background": true, "watches": 4, "last_batch": null}}"#).unwrap();
+-        assert_eq!(s, Status { known: true, running: false, unread: 2, attention: 1, paused: true, background: true, watches: 4 });
++        assert_eq!(s, Status { known: true, running: false, unread: 2, attention: 1, paused: true, background: true, watches: 4, pending: 0 });
++        assert_eq!(parse_status(r#"{"ok": true, "status": {"pending_notifications": 2}}"#).unwrap().pending, 2);
+         assert!(parse_status(r#"{"ok": false, "error": "newer_schema"}"#).is_none());
+         assert!(parse_status("garbage").is_none());
+         assert_eq!(parse_status(r#"{"ok": true, "status": {}}"#).unwrap(), Status { known: true, ..Default::default() });
+@@ -218,6 +228,21 @@ mod tests {
+         assert!(ALL_ICONS.iter().all(|l| icon(*l).starts_with(crate::APP_ID) && icon(*l).ends_with("-symbolic")));
+     }
+ 
++    #[test]
++    fn delivering_the_queue() {
++        let t = Instant::now();
++        let waiting = status(|s| s.pending = 1);
++        assert!(should_deliver(&waiting, None, t));
++        assert!(!should_deliver(&waiting, Some(t), t + Duration::from_secs(30)));
++        assert!(should_deliver(&waiting, Some(t), t + Duration::from_secs(61)));
++        assert!(!should_deliver(&status(|_| {}), None, t), "nothing waits");
++        assert!(!should_deliver(&status(|s| {
++            s.pending = 1;
++            s.running = true
++        }), None, t), "the run delivers itself");
++        assert!(!should_deliver(&Status { pending: 1, ..Default::default() }, None, t), "no core");
++    }
++
+     #[test]
+     fn tooltip() {
+         crate::i18n::set_language("en");
+diff --git a/bar/src/tray/main.rs b/bar/src/tray/main.rs
+index 371f112..7e1c8e4 100644
+--- a/bar/src/tray/main.rs
++++ b/bar/src/tray/main.rs
+@@ -312,7 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
+     }
+     // The notification relay: shows the core's notifications with buttons and acts on them.
+     let shown = relay::Shown::default();
+-    if relay::serve(&connection, shown.clone()).await? {
++    if relay::serve(&connection, shown.clone(), relay::Policy::session(&programs)).await? {
+         let (relay_connection, relay_programs) = (connection.clone(), programs.clone());
+         tokio::spawn(async move {
+             loop {
+@@ -346,6 +346,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
+     let mut poller = Poller::new(paths.clone());
+     let mut tick = tokio::time::interval(Duration::from_secs(3));
+     let mut known = Status::default();
++    let mut delivered = None;
+     loop {
+         tokio::select! {
+             _ = tick.tick() => {
+@@ -355,6 +356,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
+                 }
+                 let mut status = known.clone();
+                 status.running = poller.running();
++                // drops a run couldn't deliver: retried from here (the core waits between tries)
++                if state::should_deliver(&status, delivered, std::time::Instant::now()) {
++                    delivered = Some(std::time::Instant::now());
++                    relay::spawn_logged(programs.deliver());
++                }
+                 refresh(&state, &connection, status).await?;
+             }
+             Some(action) = rx.recv() => {
+diff --git a/bar/tests/relay_bus.rs b/bar/tests/relay_bus.rs
+index 7f3b41c..86cac83 100644
+--- a/bar/tests/relay_bus.rs
++++ b/bar/tests/relay_bus.rs
+@@ -56,6 +56,14 @@ async fn wait_for<T>(mut f: impl FnMut() -> Option<T>) -> T {
+ /// The payload as the core writes it, in GVariant text form (gvariantString in notify.dart).
+ const PAYLOAD: &str = r#"'{"app_name":"Maprisma Price Watch","icon":"com.maprisma.PriceWatch","desktop_entry":"com.maprisma.PriceWatch","summary":"3 products dropped in price","body":"Bob\'s guitar now €90.00 (−10 %) at Thomann","watches":[2,5,1],"open":2,"actions":[["default","Open"],["open","Open"],["snooze","Snooze 1 day"]]}'"#;
+ 
++async fn gdbus_notify(payload: &str) -> std::process::Output {
++    tokio::process::Command::new("gdbus")
++        .args(["call", "--session", "--timeout", "5", "--dest", relay::NAME, "--object-path", relay::PATH, "--method", &format!("{}.Notify", relay::INTERFACE), payload])
++        .output()
++        .await
++        .unwrap()
++}
++
+ #[tokio::test(flavor = "multi_thread")]
+ #[ignore = "needs a private session bus: dbus-run-session -- cargo test --no-default-features --test relay_bus -- --ignored"]
+ async fn notify_and_act_on_the_buttons() {
+@@ -63,12 +71,27 @@ async fn notify_and_act_on_the_buttons() {
+     let server = FakeServer::default();
+     let notifications = zbus::connection::Builder::session().unwrap().name("org.freedesktop.Notifications").unwrap().serve_at("/org/freedesktop/Notifications", server.clone()).unwrap().build().await.unwrap();
+ 
++    let uid = unsafe { libc::getuid() };
++    // a relay whose policy doesn't name this caller refuses it (the gdbus below is started by
++    // this test program, not by the core)
++    {
++        let strict = zbus::Connection::session().await.unwrap();
++        assert!(relay::serve(&strict, relay::Shown::default(), relay::Policy { uid, cores: vec!["/nonexistent/maprisma-price-watch-core".into()] }).await.unwrap());
++        let out = gdbus_notify(PAYLOAD).await;
++        assert!(!out.status.success());
++        assert!(String::from_utf8_lossy(&out.stderr).contains("AccessDenied"), "{}", String::from_utf8_lossy(&out.stderr));
++        assert!(server.calls.lock().unwrap().is_empty());
++    }
++    tokio::time::sleep(Duration::from_millis(200)).await;
++
+     let bar = zbus::Connection::session().await.unwrap();
+     let shown = relay::Shown::default();
+-    assert!(relay::serve(&bar, shown.clone()).await.unwrap());
++    // the "core" here is this test program: gdbus is its child, as it is the core's
++    let policy = relay::Policy { uid, cores: vec![std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap()] };
++    assert!(relay::serve(&bar, shown.clone(), policy.clone()).await.unwrap());
+     // a second bar process can't take the name
+     let other = zbus::Connection::session().await.unwrap();
+-    assert!(!relay::serve(&other, relay::Shown::default()).await.unwrap());
++    assert!(!relay::serve(&other, relay::Shown::default(), policy).await.unwrap());
+ 
+     let started: Arc<Mutex<Vec<Command>>> = Arc::default();
+     let record = started.clone();
+@@ -98,6 +121,11 @@ async fn notify_and_act_on_the_buttons() {
+     let emitter = SignalEmitter::new(&notifications, "/org/freedesktop/Notifications").unwrap();
+     // someone else's notification: ignored
+     FakeServer::action_invoked(&emitter, 7, "snooze").await.unwrap();
++    // a spoofed ActionInvoked for our id from another client on the bus: ignored
++    let spoofer = zbus::Connection::session().await.unwrap();
++    FakeServer::action_invoked(&SignalEmitter::new(&spoofer, "/org/freedesktop/Notifications").unwrap(), 42, "open").await.unwrap();
++    tokio::time::sleep(Duration::from_millis(300)).await;
++    assert!(started.lock().unwrap().is_empty(), "a spoofed signal started {:?}", started.lock().unwrap());
+     // ours: Snooze 1 day for every watch of the notification
+     FakeServer::action_invoked(&emitter, 42, "snooze").await.unwrap();
+     let first = wait_for(|| started.lock().unwrap().first().cloned()).await;
+@@ -121,6 +149,18 @@ async fn notify_and_act_on_the_buttons() {
+     tokio::time::sleep(Duration::from_millis(200)).await;
+     assert!(shown.lock().unwrap().is_empty());
+ 
++    // the notification server restarts: pending notifications are forgotten (ids are reused)
++    assert!(gdbus_notify(PAYLOAD).await.status.success());
++    assert_eq!(shown.lock().unwrap().len(), 1);
++    drop(emitter);
++    drop(notifications);
++    tokio::time::sleep(Duration::from_millis(300)).await;
++    let restarted = zbus::connection::Builder::session().unwrap().name("org.freedesktop.Notifications").unwrap().serve_at("/org/freedesktop/Notifications", server.clone()).unwrap().build().await.unwrap();
++    wait_for(|| shown.lock().unwrap().is_empty().then_some(())).await;
++    FakeServer::action_invoked(&SignalEmitter::new(&restarted, "/org/freedesktop/Notifications").unwrap(), 42, "snooze").await.unwrap();
++    tokio::time::sleep(Duration::from_millis(300)).await;
++    assert_eq!(started.lock().unwrap().len(), 2, "the new server's id 42 is not ours: {:?}", started.lock().unwrap());
++
+     // a broken payload is refused, not shown
+     let bad = tokio::process::Command::new("gdbus")
+         .args(["call", "--session", "--dest", relay::NAME, "--object-path", relay::PATH, "--method", &format!("{}.Notify", relay::INTERFACE), "'not json'"])
+@@ -128,5 +168,5 @@ async fn notify_and_act_on_the_buttons() {
+         .await
+         .unwrap();
+     assert!(!bad.status.success());
+-    assert_eq!(server.calls.lock().unwrap().len(), 2);
++    assert_eq!(server.calls.lock().unwrap().len(), 3);
+ }
+diff --git a/bar/tests/tray_bus.rs b/bar/tests/tray_bus.rs
+index 77e8830..39298c1 100644
+--- a/bar/tests/tray_bus.rs
++++ b/bar/tests/tray_bus.rs
+@@ -103,6 +103,8 @@ async fn the_tray_end_to_end() {
+         .env_remove("LC_MESSAGES")
+         .env("PW_LOG", root.join("log"))
+         .env("PW_STATUS", &status)
++        // the gdbus below is started by this test program, standing in for the core
++        .env("MAPRISMA_PRICE_WATCH_RELAY_CALLER", std::env::current_exe().unwrap())
+         .spawn()
+         .unwrap();
+     let home = Home { root, tray };
+diff --git a/docs/architecture.md b/docs/architecture.md
+index ecedd97..e4442d0 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -140,9 +140,12 @@ Every check is part of a **batch** (schema version 3: `batches`, `runs.batch_id`
+ `blocked`): a timer tick, Check all now (window or bar menu), or Check now on one watch.
+ `PriceWatchCore.runWatches(pick)` takes the runner lock first (busy: nothing written, status
+ `busy`), then asks `pick` which watches to check (so two runs never check the same due watch),
+-checks them one after the other and closes the batch with its totals. `check(id)`, `checkAll()`
+-and `runDue()` are all `runWatches`; the window, the CLI and the timer share this code. A tick with
+-nothing due writes nothing.
++checks them one after the other and closes the batch with its totals. Each watch is **read again
++right before its check** (deleted → skipped; paused, over, without pages or no longer due →
++skipped), the run row is only started while the watch exists, and one watch's failure is recorded
++as its own failed run while the batch goes on (Codex review 2, findings 3–4). `check(id)`,
++`checkAll()` and `runDue()` are all `runWatches`; the window, the CLI and the timer share this
++code. A tick with nothing due writes nothing.
+ 
+ The lock holder writes its pid into `runner.lock` (emptied on release); `RunnerLock.holder()` (and
+ the bar's `lock.rs`) read that pid and look for its exclusive flock in `/proc/locks`, so "a run is
+@@ -157,8 +160,10 @@ After sleep (`Persistent=true` fires the missed tick at resume) an overdue watch
+ **once**; its next check counts from that one, missed intervals are never replayed. Most overdue
+ first. `nextDue` gives the window's "Next check".
+ 
+-Times are stored in UTC with a `Z` from step 2 on (step 1's local times without an offset are still
+-read) and read back as local times: a change of time zone never moves a stored moment. Periods are
++Times are stored in UTC with a `Z` and read back as local times: a change of time zone never moves
++a stored moment. Migration 3 converts step 1's local times without an offset once, in the zone of
++the upgrade (recorded in meta `legacy_times_zone`; an hour repeated by a DST change can't be told
++apart). Periods are
+ local dates. A daily interval is 24 h, so it moves by an hour across a DST change.
+ 
+ ### Drops (`drops.dart`)
+@@ -167,24 +172,37 @@ local dates. A daily interval is 24 h, so it moves by an hour across a DST chang
+   is unknown: delivery days (when the watch has a maximum), payment (when it names methods), the
+   exact variant (an AggregateOffer's lowPrice). Unknown *shipping* alone doesn't stop it (the
+   compared price is item + known shipping, the same way at every check). With unknown handling
+-  `accept` unknowns count as fine; `exclude` already leaves the offer out.
++  `accept` unknowns count as fine; `exclude` already leaves the offer out. Step 1's samples are not
++  alertable (it counted flagged unknowns as eligible): the first check after the upgrade is a
++  fresh baseline.
+ - After a successful check (ok or partial) its best alertable price is compared with the best
+   alertable price of the newest earlier successful run of the watch that had one (a failed check
+   or one without an alertable offer is skipped; the first one is the **baseline**; another
+   currency, e.g. after changing the area, starts a new baseline). No hidden minimum, no all-time
+   anchor: a fall after a rebound counts.
++- **Exchange rates:** the earlier best is taken as its shop asked for it (item + known shipping in
++  the shop's currency) and converted at today's rate, so both sides are compared at one rate; a
++  change that only comes from the rate is never a drop. The event's old price is that converted
++  one. An earlier price that can't be converted today starts a new baseline.
+ - Rules: `any` (lower), `below` (lower and ≤ the target), `percent` (at least N % lower).
+ - A drop is an `alert_events` row: watch, run, batch, old → new, currency, the offer, its shop and
+-  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off:
+-  kept and shown, never notified), `notified`.
++  URL, the rule, `seen` (read in the window), `muted` (the watch was **snoozed** or has alerts off
++  when the event is committed — read again at that moment — or before delivery: kept and shown,
++  never notified), `notified`, `attempts`, `last_attempt_at`, `gave_up`.
+ - **Snooze** = `snoozed_until` (alerts muted, checks go on). **Pause** = the watch's `paused` (no
+   checks). **Pause all** = the `checks_paused` setting (the timer's `run --due` does nothing; asked
+   checks still run).
+ 
+ ### Notifications (`notify.dart`)
+ 
+-After `run` (timer or the bar's Check all now) the batch's drops that are neither muted nor
+-notified become **one** notification: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
++Notifications come from a **persistent queue**: every drop that is neither muted, notified nor
++given up. After every `run` (also a tick with nothing due, or with Pause all on), and with
++`deliver` (the bar process runs it once a minute while `status` reports `pending_notifications`),
++the queue is delivered under the runner lock (so two processes never show a drop twice). Each
++watch is read again first (deleted → given up, snoozed or alerts off → muted). A failed send is
++recorded and retried after 1, 2, 4, … minutes (at most an hour), given up after 8 attempts or
++24 h. So a failed send or a killed batch never loses a drop. The queue becomes **one**
++notification: one drop → "Yamaha CG182C now €249.00 (−14 %) at Thomann",
+ body "Before: €289.00"; several → "3 products dropped in price" and the top three by percent, then
+ "and N more". App name "Maprisma Price Watch", icon and `desktop-entry` hint
+ `com.maprisma.PriceWatch`, category `x-maprisma.price-drop`. Sent with `gdbus call` (GLib, argv
+@@ -198,7 +216,17 @@ only, the JSON as a GVariant string literal):
+ 2. else straight to `org.freedesktop.Notifications` without actions (a oneshot run can't hear a
+    click). Maprisma Notifier receives both when it owns the name.
+ 
+-The window's own Check now / Check all now don't notify (the window shows the drops).
++The window's own Check now / Check all now don't notify: their drops are shown there and marked
++notified.
++
++The relay (Codex review 2, findings 1 and 8) accepts `Notify` only from this user's processes that
++are the installed core or a `gdbus` whose parent is the core (`GetConnectionUnixUser`,
++`GetConnectionUnixProcessID`, `/proc/<pid>/exe` and its parent's; `MAPRISMA_PRICE_WATCH_RELAY_CALLER`
++names one more program, for the private-bus tests). Watch ids must be positive, at most 100, each
++once, and Open one of them; texts at most 4096 characters. A notification remembers the unique
++bus name of the server that showed it, and only that sender's `ActionInvoked`/`NotificationClosed`
++count; when `org.freedesktop.Notifications` changes owner every pending notification is forgotten
++(ids are reused after a restart).
+ 
+ ### The timer (`background.dart`, packaging/systemd)
+ 
+@@ -215,6 +243,7 @@ states on · off · not_installed · unavailable.
+ 
+ ```
+ maprisma-price-watch-core run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
++maprisma-price-watch-core deliver         # the notification queue (the bar's retry)
+ maprisma-price-watch-core status          # what the bar icon shows (JSON, ~5 ms)
+ maprisma-price-watch-core background on | off | status
+ maprisma-price-watch-core alerts list [--unread] [--watch <id>] | read [--watch <id>]
+@@ -224,7 +253,7 @@ maprisma-price-watch-core pause-all on | off
+ 
+ `status`: `running` (lock holder), `unread`, `attention` (active watches with a page that failed or
+ was blocked at their last check), `paused`, `background`, `watches` (active), `last_batch`,
+-`next_due`.
++`next_due`, `pending_notifications`.
+ 
+ ### Bar icon (`bar/`, Rust, zbus 5 + libcosmic)
+ 
+@@ -250,7 +279,8 @@ was blocked at their last check), `paused`, `background`, `watches` (active), `l
+ - `--show-watch <id>`, `--page settings|runs|…` at start or from a second start (the runner's
+   "open").
+ - Every 3 s `PRAGMA data_version`: when another process (timer, tray, CLI) committed, the lists are
+-  read again.
++  read again; settings.json too (the bar's Pause all, the CLI's background on/off), and then the
++  timer's state.
+ 
+ ### Tests (step 2)
+ 
+@@ -270,6 +300,10 @@ was blocked at their last check), `paused`, `background`, `watches` (active), `l
+   `gdbus` as the core calls it (buttons, act once, others' ids ignored, closed forgotten, bad
+   payload refused); the real tray program with a fake StatusNotifierWatcher and a fake window/core
+   in a temporary home (registration, icon from status, click/menu commands, notification + Snooze).
++- Codex review 2 (`test/review2_test.dart`, Rust `relay.rs` tests, the extended `relay_bus`):
++  queue retry/give-up and the CLI tick, deleted and failing watches in a batch, pause/snooze
++  during a run and before delivery, FX-only changes, the upgrade (alertable, legacy times), caller
++  policy, id checks, spoofed signals, server restart.
+ - Flutter `test/step2_window_test.dart`: unread on sidebar/card/rail, dropped shop, mark read; Runs;
+   Check all now is one batch; Background checks with a fake systemctl (on/off, state, next check,
+   Pause all, not installed); `--show-watch`/`--page`; reload after another connection wrote.
+diff --git a/docs/plan.md b/docs/plan.md
+index 018f4c9..8db9f84 100644
+--- a/docs/plan.md
++++ b/docs/plan.md
+@@ -6,7 +6,7 @@ described in [architecture.md](architecture.md).
+ | # | Step | State |
+ |---|---|---|
+ | 1 | Family shell, settings, SQLite, URL watches with the JSON-LD preview, areas (EUR + destination, America, Japan; ECB rates), unknowns; vendor lists, parameter sets, pin a vendor, three-part window, appearance | **done** (main, 7be710c; two Codex reviews) |
+-| 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`**, not installed, not reviewed by Codex yet |
++| 2 | Timer, lock, history, drop events, notifications, bar icon | **done on branch `step-2`** (Codex review: [codex-review-step2.md](research/codex-review-step2.md), 9 findings fixed), not installed |
+ | 3 | Shop notes, evidence panel, lookup links, basic signals (RDAP, Safe Browsing, prepayment, price outlier) | open |
+ | 4 | Ask AI search sessions with page verification and Define watch (the list stays) | open |
+ | 5 | Preferred vendors, optional eBay / paid search adapters, recovery states; Maprisma Settings catalog entry | open |
+@@ -29,4 +29,6 @@ described in [architecture.md](architecture.md).
+ - [x] 8 languages, tests (core, Rust unit + private-bus, Flutter)
+ - [ ] on the real desktops: install, the applet in the COSMIC panel, the tray on KDE and in
+       Maprisma Shell, a real notification through each desktop's server and Maprisma Notifier
+-- [ ] Codex review of step 2
++- [x] Codex review of step 2: relay caller policy and sender check, notification queue with
++      retries, per-watch re-read and isolation, mute read at commit and delivery, FX-only changes,
++      upgrade (alertable, legacy times), server restart, settings reload in the window
+diff --git a/docs/research/codex-review-step2.md b/docs/research/codex-review-step2.md
+new file mode 100644
+index 0000000..d24c7e8
+--- /dev/null
++++ b/docs/research/codex-review-step2.md
+@@ -0,0 +1,37 @@
++Read-only review; no files modified. Findings from code inspection:
++
++1. **High — Spoofed notification actions execute commands.**  
++   `bar/src/relay.rs:149` subscribes to `ActionInvoked` and `NotificationClosed` without restricting the sender. Any client on the session bus can emit matching signals with guessed notification IDs, causing the relay to open windows, snooze watches, or discard pending actions. `Notify` at line 107 also accepts any caller, enabling fabricated Price Watch notifications with attacker-selected watch IDs.  
++   **Fix:** Filter signals to the current owner of `org.freedesktop.Notifications`, handling owner changes. Define and enforce the relay’s caller policy using bus credentials. Require positive, bounded, deduplicated watch IDs and `open ∈ watches`. Numeric argv construction prevents shell injection, but does not authenticate requests.
++
++2. **High — Failed or interrupted notification delivery permanently loses alerts.**  
++   `packages/maprisma_price_watch_core/lib/src/cli.dart:272` sends only drops returned by the current batch. If notification delivery fails, the process crashes, or systemd terminates a long batch, committed events remain `notified = 0` but are never retried. On the next check, the lower price is already the baseline, so no replacement event is generated.  
++   **Fix:** Deliver from a persistent queue of unmuted, unnotified events, with recorded attempts and retry policy. Make interruption recovery explicit.
++
++3. **High — Deleting a queued watch aborts the remaining batch.**  
++   `packages/maprisma_price_watch_core/lib/src/service.dart:256` snapshots all watches before checking them. If the window deletes watch B while watch A loads, `_check(B)` later inserts a run referencing the deleted watch at line 306, violating its foreign key. The exception aborts all remaining checks and bypasses notification delivery for earlier drops.  
++   **Fix:** Re-read each watch immediately before starting its run; skip deleted watches and re-evaluate scheduling eligibility. Isolate per-watch failures so unrelated watches continue.
++
++4. **Medium — Snooze and notification changes during a run are ignored.**  
++   `packages/maprisma_price_watch_core/lib/src/service.dart:430` evaluates `w.snoozed(at)` and `w.notify` using the watch captured before network work. Snoozing a watch or disabling its alerts while a slow batch runs can still produce a notification afterward. Queued watches also retain stale pause, URL, and constraint values.  
++   **Fix:** Read current mute settings when committing the event and again before delivery. Refresh queued watch configuration before checking it.
++
++5. **Medium — FX movements generate merchant price-drop alerts.**  
++   `packages/maprisma_price_watch_core/lib/src/service.dart:414` compares converted totals without checking original prices or FX dates. A USD offer unchanged at $100 can trigger an “any drop” alert solely because today’s EUR conversion is lower. The notification presents this as the product dropping in price, contrary to the proposal’s distinction between FX and shop changes.  
++   **Fix:** Compare both observations at a common exchange rate, or classify and label FX-only movements separately.
++
++6. **Medium — Step-1 migration invents alert eligibility.**  
++   `packages/maprisma_price_watch_core/lib/src/store.dart:197` sets every historical sample’s `alertable` flag equal to `eligible`. Step 1 counted flagged unknown delivery/payment values as eligible; step 2 correctly excludes those from constrained alerts. Those historical samples now become invalid baselines. For example, an unknown-delivery €80 offer can suppress a subsequent genuine €100→€90 drop among offers satisfying the delivery constraint.  
++   **Fix:** Reconstruct alertability only where historical evidence supports it; otherwise leave old samples non-alertable and establish a fresh baseline.
++
++7. **Medium — Existing timestamps still shift when the timezone changes.**  
++   `packages/maprisma_price_watch_core/lib/src/store.dart:959` parses step-1 timestamps without offsets in the *current* local timezone. Opening a Berlin database in Tokyo reinterprets its historical `last_check_at`, changing the next due instant by eight hours. New UTC writes do not repair existing rows.  
++   **Fix:** Migrate legacy timestamps using the original timezone, recording that timezone or explicitly handling the unavoidable ambiguity.
++
++8. **Medium — Notification-server restart can apply old actions to unrelated notifications.**  
++   `bar/src/relay.rs:118` keys pending actions solely by notification ID and never clears them when the notification server changes owner. After a server restart, reused IDs can make an unrelated notification’s action open or snooze an old Price Watch watch. Sender authentication alone does not fix this.  
++   **Fix:** Clear pending actions on notification-server owner changes and associate IDs with the server’s unique bus owner.
++
++9. **Medium — The window displays stale global pause state.**  
++   `flutter_app/lib/app.dart:97` polls database changes, while its settings map is loaded at line 46 and refreshed only by local setting changes. Tray “Pause all” writes `settings.json`, so an already-open Settings page can continue showing “Pause all” off and a next-check time even though the timer checks nothing.  
++   **Fix:** Watch or poll settings changes alongside database changes, reload the app settings map, and refresh timer status when appropriate.
+\ No newline at end of file
+diff --git a/flutter_app/lib/app.dart b/flutter_app/lib/app.dart
+index 24eb3e2..f11c9cf 100644
+--- a/flutter_app/lib/app.dart
++++ b/flutter_app/lib/app.dart
+@@ -94,7 +94,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
+       _relook = Timer.periodic(every, (_) => _reloadLook());
+       _windowStyle = WindowStyleWatcher();
+       // the timer's runs, the tray's Check all now and the CLI write the database too
+-      _poll = Timer.periodic(const Duration(seconds: 3), (_) => model.pollExternal());
++      _poll = Timer.periodic(const Duration(seconds: 3), (_) => pollExternal());
+     }
+     if (widget.words.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => openWords(widget.words));
+     _titlebar();
+@@ -157,6 +157,21 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
+     AppWindow.titlebar(theme(platform, 12).brightness == Brightness.dark);
+   }
+ 
++  /// What other processes changed: the database (the timer's run, the CLI) and settings.json
++  /// (the bar's Pause all, the CLI's background on/off): read again, and the timer's state with
++  /// the settings.
++  void pollExternal() {
++    model.pollExternal();
++    final fresh = widget.services.settings.read();
++    if (jsonEncode(fresh) == jsonEncode(settings)) return;
++    final language = fresh['language'] != settings['language'];
++    setState(() {
++      settings = fresh;
++      if (language) configureLanguage(settings['language'] as String?);
++    });
++    unawaited(model.refreshTimer());
++  }
++
+   /// `--show-watch <id>` (a notification's Open) or `--page <name>`: the window shows it.
+   void openWords(List<String> words) {
+     model.pollExternal();
+diff --git a/flutter_app/lib/services.dart b/flutter_app/lib/services.dart
+index 595f39b..583cac7 100644
+--- a/flutter_app/lib/services.dart
++++ b/flutter_app/lib/services.dart
+@@ -175,6 +175,8 @@ final class PriceModel extends ChangeNotifier {
+     try {
+       final r = await services.core.check(id);
+       if (r.status == 'busy') notice = 'busy';
++      // the window shows its own drops: they are not for the notification queue
++      if (r.drop != null) store.markNotified([r.drop!.id]);
+       return r;
+     } finally {
+       checking.remove(id);
+@@ -197,6 +199,7 @@ final class PriceModel extends ChangeNotifier {
+         },
+       );
+       if (r.status == 'busy') notice = 'busy';
++      store.markNotified([for (final d in r.drops) d.id]);
+     } finally {
+       checking.clear();
+       checkingAll = false;
+diff --git a/flutter_app/test/step2_window_test.dart b/flutter_app/test/step2_window_test.dart
+index 1db7c29..415dba6 100644
+--- a/flutter_app/test/step2_window_test.dart
++++ b/flutter_app/test/step2_window_test.dart
+@@ -30,6 +30,13 @@ void main() {
+     expect(find.byKey(const ValueKey('unread-1')), findsNothing);
+     expect(find.byKey(const ValueKey('dropped-$shop')), findsNothing);
+     expect(find.byKey(const ValueKey('nav-watches-alert')), findsNothing);
++    // a drop found by the window's own Check now is shown here, not queued for a notification
++    w.pages[shop] = Canned(200, body: fixture('jsonld_graph.html').replaceAll('"949.00"', '"899.00"'));
++    await tester.tap(find.byKey(const ValueKey('check-now')));
++    await settle(tester);
++    final mine = w.store.alerts().first;
++    expect([mine.newMinor, mine.notified], [89900, true]);
++    expect(w.store.pendingAlerts().map((e) => e.id), isNot(contains(mine.id)));
+   });
+ 
+   testWidgets('collapsed sidebar: a dot on the Watches icon while drops are unread', (tester) async {
+@@ -128,6 +135,29 @@ void main() {
+     expect(w.state(tester).model.selected, 2, reason: 'an unknown watch changes nothing');
+   });
+ 
++  testWidgets('Pause all from the bar (settings.json written by another process) shows in the open window', (tester) async {
++    final w = await openWindow(tester);
++    await tester.tap(find.byKey(const ValueKey('nav-settings')));
++    await settle(tester);
++    final pause = find.byKey(const ValueKey('settings-pause-all'));
++    await tester.ensureVisible(pause);
++    await settle(tester);
++    expect(tester.widget<Switch>(find.descendant(of: pause, matching: find.byType(Switch))).value, isFalse);
++    final asked = w.systemctl.calls.length;
++    // `maprisma-price-watch-core pause-all on` from the tray: another writer of the same file
++    SettingsStore(w.services.settings.file).set('checks_paused', true);
++    w.state(tester).pollExternal();
++    await settle(tester);
++    expect(tester.widget<Switch>(find.descendant(of: pause, matching: find.byType(Switch))).value, isTrue);
++    expect(find.descendant(of: find.byKey(const ValueKey('settings-next-due')), matching: find.text('Paused')), findsOneWidget);
++    expect(w.systemctl.calls.length, greaterThan(asked), reason: 'the timer state is asked again');
++    // nothing changed: nothing happens
++    final again = w.systemctl.calls.length;
++    w.state(tester).pollExternal();
++    await settle(tester);
++    expect(w.systemctl.calls.length, again);
++  });
++
+   test('the window reads what another process wrote (the timer\'s run)', () async {
+     final dir = Directory.systemTemp.createTempSync('pw-poll-');
+     addTearDown(() => dir.deleteSync(recursive: true));
+diff --git a/packages/maprisma_price_watch_core/lib/src/cli.dart b/packages/maprisma_price_watch_core/lib/src/cli.dart
+index f95a110..1c84f87 100644
+--- a/packages/maprisma_price_watch_core/lib/src/cli.dart
++++ b/packages/maprisma_price_watch_core/lib/src/cli.dart
+@@ -10,6 +10,7 @@
+ ///           | edit <vendor-id> [same] | remove <vendor-id> | move <vendor-id> <position>
+ ///   params list | add --name N [watch parameter flags] [--default] | edit <id> [...] | remove <id> | default <id>
+ ///   run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
++///   deliver                 (the notification queue: drops not shown yet)
+ ///   status
+ ///   background on | off | status
+ ///   alerts list [--unread] [--watch <id>] | read [--watch <id>]
+@@ -37,6 +38,7 @@ import 'money.dart';
+ import 'models.dart';
+ import 'notify.dart';
+ import 'paths.dart';
++import 'runner_lock.dart';
+ import 'service.dart';
+ import 'settings.dart';
+ import 'status.dart';
+@@ -202,6 +204,18 @@ Future<int> runCli(
+   }
+ }
+ 
++/// The notification queue under the runner lock, so two processes never show the same drop
++/// twice; when a run holds the lock it delivers itself ('busy').
++Future<String> _deliver(PriceStore store, _Context ctx) async {
++  final lock = RunnerLock.tryAcquire(ctx.paths.runnerLock);
++  if (lock == null) return 'busy';
++  try {
++    return await deliverPending(store, ctx.notifier, ctx.clock());
++  } finally {
++    lock.release();
++  }
++}
++
+ final class _Context {
+   _Context(this.paths, this.settings, this.notifier, this.background, this.clock);
+   final PricePaths paths;
+@@ -260,17 +274,24 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
+       RunSummary r;
+       if (a.has('due')) {
+         // Pause all: the timer does nothing (Check all now still works when asked)
+-        if (ctx.settings.read()['checks_paused'] == true) return {'run': {'status': 'paused'}};
++        if (ctx.settings.read()['checks_paused'] == true) {
++          // nothing is checked, but drops still waiting for their notification go out
++          final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
++          return {'run': {'status': 'paused', 'notification': notified}};
++        }
+         r = await core.runDue(trigger: trigger);
+       } else if (a.has('all')) {
+         r = await core.checkAll(trigger: trigger);
+       } else {
+         final watchId = id(1, 'watch id (or --due, --all)');
+         if (store.watch(watchId) == null) throw StoreError('not_found', 'watch');
+-        r = await core.runWatches(() => [?store.watch(watchId)], trigger: trigger);
++        r = await core.runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
+       }
+-      final notified = a.has('no-notify') || r.drops.isEmpty ? 'none' : await notifyDrops(store, r.drops, ctx.notifier);
++      // the queue: this run's drops and any an earlier run couldn't deliver
++      final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+       return {'run': {...r.toJson(), 'notification': notified}};
++    case 'deliver':
++      return {'notification': await _deliver(store, ctx)};
+     case 'status':
+       return {'status': statusOf(store, lockPath: ctx.paths.runnerLock, settings: ctx.settings.read(), now: ctx.clock())};
+     case 'background':
+diff --git a/packages/maprisma_price_watch_core/lib/src/models.dart b/packages/maprisma_price_watch_core/lib/src/models.dart
+index 438295f..66a1cae 100644
+--- a/packages/maprisma_price_watch_core/lib/src/models.dart
++++ b/packages/maprisma_price_watch_core/lib/src/models.dart
+@@ -542,9 +542,17 @@ final class AlertEvent {
+     this.muted = false,
+     this.notified = false,
+     this.seen = false,
++    this.attempts = 0,
++    this.lastAttemptAt,
++    this.gaveUp = false,
+   });
+   final int id, watchId;
+   final int? runId, batchId, offerId;
++
++  /// Failed notification attempts, the last one, and whether delivery was given up.
++  final int attempts;
++  final DateTime? lastAttemptAt;
++  final bool gaveUp;
+   final DateTime at;
+ 
+   /// 'drop'.
+@@ -590,6 +598,8 @@ final class AlertEvent {
+     'muted': muted,
+     'notified': notified,
+     'seen': seen,
++    'attempts': attempts,
++    'gave_up': gaveUp,
+   };
+ }
+ 
+diff --git a/packages/maprisma_price_watch_core/lib/src/notify.dart b/packages/maprisma_price_watch_core/lib/src/notify.dart
+index f9b3cf9..1cc543d 100644
+--- a/packages/maprisma_price_watch_core/lib/src/notify.dart
++++ b/packages/maprisma_price_watch_core/lib/src/notify.dart
+@@ -169,18 +169,37 @@ final class Notifier {
+   }
+ }
+ 
+-/// After a batch: one notification for its drops that aren't muted (snoozed, alerts off) and
+-/// weren't shown yet; they are marked notified when it went out. Returns how it went: none ·
+-/// tray · plain · failed.
+-Future<String> notifyDrops(PriceStore store, Iterable<AlertEvent> drops, Notifier notifier) async {
+-  final fresh = [for (final d in drops) if (!d.muted && !d.notified && d.newMinor != null) d];
+-  final named = [
+-    for (final d in fresh)
+-      if (store.watch(d.watchId) case final w?) NamedDrop(d, w.title),
+-  ];
+-  final text = notificationFor(named);
+-  if (text == null) return 'none';
++/// Delivery gives up on a drop after this many failed attempts or when it is this old.
++const maxAttempts = 8;
++const maxAge = Duration(hours: 24);
++
++/// When a drop that failed [attempts] times may be tried again: 1, 2, 4, … minutes, at most an hour.
++Duration retryAfter(int attempts) => Duration(minutes: attempts <= 0 ? 0 : (1 << (attempts - 1)).clamp(1, 60));
++
++/// The notification queue: every drop that is neither muted, nor notified, nor given up
++/// (from this run or an earlier one that failed or was killed) is shown in one notification.
++/// Each watch is read again first: deleted → given up, snoozed or alerts off now → muted. A
++/// failed send is recorded and retried later (retryAfter), given up after [maxAttempts] or
++/// [maxAge]. Returns: none · tray · plain · failed · waiting (a retry isn't due yet).
++Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now) async {
++  final ready = <NamedDrop>[];
++  var waiting = false;
++  for (final d in store.pendingAlerts()) {
++    final w = store.watch(d.watchId);
++    if (w == null || d.newMinor == null || now.difference(d.at) > maxAge || d.attempts >= maxAttempts) {
++      store.giveUp([d.id]);
++    } else if (w.snoozed(now) || !w.notify) {
++      store.mute([d.id]);
++    } else if (d.lastAttemptAt != null && now.isBefore(d.lastAttemptAt!.add(retryAfter(d.attempts)))) {
++      waiting = true;
++    } else {
++      ready.add(NamedDrop(d, w.title));
++    }
++  }
++  final text = notificationFor(ready);
++  if (text == null) return waiting ? 'waiting' : 'none';
++  final ids = [for (final d in ready) d.event.id];
+   final how = await notifier.send(text);
+-  if (how != 'failed') store.markNotified([for (final d in named) d.event.id]);
++  how == 'failed' ? store.recordAttempts(ids, now) : store.markNotified(ids);
+   return how;
+ }
+diff --git a/packages/maprisma_price_watch_core/lib/src/service.dart b/packages/maprisma_price_watch_core/lib/src/service.dart
+index aa34b25..063679f 100644
+--- a/packages/maprisma_price_watch_core/lib/src/service.dart
++++ b/packages/maprisma_price_watch_core/lib/src/service.dart
+@@ -88,9 +88,12 @@ final class Preview {
+ 
+ /// A check's result.
+ final class CheckReport {
+-  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0});
++  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0, this.error = ''});
+   final int watchId;
+ 
++  /// What went wrong when the check itself failed (not a page).
++  final String error;
++
+   /// The drop this check found (null: none, or the baseline).
+   final AlertEvent? drop;
+ 
+@@ -241,43 +244,59 @@ final class PriceWatchCore {
+   Future<CheckReport> check(int watchId, {String trigger = 'manual'}) async {
+     final w = store.watch(watchId);
+     if (w == null) return CheckReport(watchId: watchId, status: 'not_found');
+-    final r = await runWatches(() => [?store.watch(watchId)], trigger: trigger);
++    final r = await runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
+     if (r.status == 'busy') return CheckReport(watchId: watchId, status: 'busy');
+     return r.reports.firstOrNull ?? CheckReport(watchId: watchId, status: 'not_found');
+   }
+ 
+   /// Checks the watches [pick] names (asked for once the lock is held, so two runs never check
+-  /// the same due watch), one after the other, as one batch. [onWatch]: a watch's check starts
+-  /// (the window shows it busy). Another run holding the lock: status busy, nothing written.
+-  Future<RunSummary> runWatches(List<Watch> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch}) async {
++  /// the same due watch), one after the other, as one batch. Each watch is read again right
++  /// before its check: deleted ones are skipped, and [still] decides again whether it is to be
++  /// checked (pause, period, pages, due), so a change made in the window during a long batch
++  /// counts. One watch's failure never stops the others. [onWatch]: a watch's check starts (the
++  /// window shows it busy). Another run holding the lock: status busy, nothing written.
++  Future<RunSummary> runWatches(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still}) async {
+     final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
+     if (lockPath != null && lock == null) return RunSummary.busy();
+     try {
+-      final watches = pick();
+-      if (watches.isEmpty) return RunSummary(status: 'empty');
++      final ids = pick();
++      if (ids.isEmpty) return RunSummary(status: 'empty');
+       final batchId = store.startBatch(trigger: trigger, at: _clock());
+       final reports = <CheckReport>[];
+       try {
+-        for (final w in watches) {
+-          onWatch?.call(w.id);
+-          reports.add(await _check(w, trigger, batchId));
++        for (final id in ids) {
++          final w = store.watch(id);
++          if (w == null || !still(w, _clock())) continue;
++          onWatch?.call(id);
++          try {
++            reports.add(await _check(w, trigger, batchId));
++          } on Object catch (e) {
++            // the run row is closed as failed by _check; the batch goes on
++            reports.add(CheckReport(watchId: id, status: 'failed', error: '$e'));
++          }
+         }
+       } finally {
+-        final checked = reports.where((r) => r.status != 'deleted').toList();
+-        final failed = checked.where((r) => r.status == 'failed').length;
+-        final status = checked.isEmpty || failed == checked.length
+-            ? 'failed'
+-            : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
+-        store.finishBatch(
+-          batchId,
+-          reports.length < watches.length ? 'failed' : status,
+-          watches: checked.length,
+-          drops: reports.where((r) => r.drop != null).length,
+-          errors: reports.fold<int>(0, (n, r) => n + r.errors),
+-          blocked: reports.fold<int>(0, (n, r) => n + r.blocked),
+-          at: _clock(),
+-        );
++        if (reports.isEmpty) {
++          // every picked watch went away or stopped being due meanwhile: no batch to show
++          store.removeBatch(batchId);
++        } else {
++          final checked = reports.where((r) => r.status != 'deleted').toList();
++          final failed = checked.where((r) => r.status == 'failed').length;
++          final status = checked.isEmpty || failed == checked.length
++              ? 'failed'
++              : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
++          store.finishBatch(
++            batchId,
++            status,
++            watches: checked.length,
++            drops: reports.where((r) => r.drop != null).length,
++            errors: reports.fold<int>(0, (n, r) => n + r.errors),
++            blocked: reports.fold<int>(0, (n, r) => n + r.blocked),
++            at: _clock(),
++          );
++        }
+       }
++      if (reports.isEmpty) return RunSummary(status: 'empty');
+       return RunSummary(status: store.batch(batchId)!.status, batchId: batchId, reports: reports);
+     } finally {
+       lock?.release();
+@@ -285,7 +304,8 @@ final class PriceWatchCore {
+   }
+ 
+   /// The timer's tick: every watch that is due now (schedule.dart), each checked once.
+-  Future<RunSummary> runDue({String trigger = 'timer'}) => runWatches(() => dueWatches(store.watches(), _clock()), trigger: trigger);
++  Future<RunSummary> runDue({String trigger = 'timer'}) =>
++      runWatches(() => [for (final w in dueWatches(store.watches(), _clock())) w.id], trigger: trigger, still: isDue);
+ 
+   String _shopName(String host, VendorList? list, List<VendorList> all) =>
+       list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
+@@ -303,7 +323,10 @@ final class PriceWatchCore {
+     final area = store.area(w.areaId)!;
+     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+     final allLists = store.vendorLists();
+-    final runId = store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId);
++    // the watch may have gone since it was read: then no run row (its foreign key would fail)
++    final started = store.transaction(() => store.watch(w.id) == null ? null : store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId));
++    if (started == null) return CheckReport(watchId: w.id, status: 'deleted');
++    final runId = started;
+     var finished = false;
+     var samples = 0, failed = 0, blocked = 0;
+     // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
+@@ -379,11 +402,12 @@ final class PriceWatchCore {
+       }
+       final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+       final drop = store.transaction(() {
+-        if (store.watch(w.id) == null) return null;
++        final current = store.watch(w.id);
++        if (current == null) return null;
+         store.pruneOffers(w.id, w.seedUrls);
+         store.setLastCheck(w.id, _clock(), status);
+         finish(status, '$samples samples, $failed failed');
+-        return status == 'failed' ? null : _drop(w, runId, batchId);
++        return status == 'failed' ? null : _drop(current, runId, batchId, fx);
+       });
+       finish(status, '$samples samples, $failed failed');
+       return CheckReport(
+@@ -405,15 +429,23 @@ final class PriceWatchCore {
+ 
+   /// After a successful check: its best alertable price against the previous successful
+   /// check's, by the watch's rule; a drop becomes an alert event (muted while snoozed or with
+-  /// the watch's alerts off: kept and shown, but no notification).
+-  AlertEvent? _drop(Watch w, int runId, int? batchId) {
++  /// the watch's alerts off — read again here, at commit time, so a change made during the
++  /// check counts: kept and shown, but no notification).
++  ///
++  /// Exchange rates: the earlier best is taken as its shop asked for it and converted at
++  /// today's rate, so both sides are compared at one rate. A change that only comes from the
++  /// rate is not a drop; an earlier price that can't be converted today starts a new baseline.
++  AlertEvent? _drop(Watch w, int runId, int? batchId, FxRates? fx) {
+     final now = store.alertBest(runId);
+     if (now == null) return null;
+     final before = store.previousAlertBest(w.id, runId);
+-    // another currency (the area changed): this check is the new baseline
+-    final old = before != null && before.$2 == now.$2 ? before.$1 : null;
+-    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.$1) != DropOutcome.drop) return null;
+-    final offer = store.offers(w.id).where((o) => o.id == now.$3).firstOrNull;
++    int? old;
++    // another area currency (the area changed): this check is the new baseline
++    if (before != null && before.comparedCurrency == now.comparedCurrency) {
++      old = before.shopCurrency == now.comparedCurrency ? before.shopTotal : fx?.convert(before.shopTotal, before.shopCurrency, now.comparedCurrency);
++    }
++    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.compared) != DropOutcome.drop) return null;
++    final offer = store.offers(w.id).where((o) => o.id == now.offerId).firstOrNull;
+     final at = _clock();
+     return store.addAlert(AlertEvent(
+       watchId: w.id,
+@@ -421,9 +453,9 @@ final class PriceWatchCore {
+       batchId: batchId,
+       at: at,
+       oldMinor: old,
+-      newMinor: now.$1,
+-      currency: now.$2,
+-      offerId: now.$3,
++      newMinor: now.compared,
++      currency: now.comparedCurrency,
++      offerId: now.offerId,
+       shop: offer == null ? '' : (offer.shopName.isEmpty ? offer.domain : offer.shopName),
+       url: offer == null ? '' : (offer.finalUrl.isEmpty ? offer.url : offer.finalUrl),
+       rule: w.dropRule.kind,
+@@ -539,8 +571,8 @@ final class PriceWatchCore {
+ 
+   /// Check all now: every watch that is neither paused nor over (due or not), one batch.
+   Future<RunSummary> checkAll({String trigger = 'manual', void Function(int watchId)? onWatch}) {
+-    final now = _clock();
+-    return runWatches(() => [for (final w in store.watches()) if (!w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty) w], trigger: trigger, onWatch: onWatch);
++    bool active(Watch w, DateTime now) => !w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty;
++    return runWatches(() => [for (final w in store.watches()) if (active(w, _clock())) w.id], trigger: trigger, onWatch: onWatch, still: active);
+   }
+ }
+ 
+diff --git a/packages/maprisma_price_watch_core/lib/src/status.dart b/packages/maprisma_price_watch_core/lib/src/status.dart
+index 1c8541b..80de237 100644
+--- a/packages/maprisma_price_watch_core/lib/src/status.dart
++++ b/packages/maprisma_price_watch_core/lib/src/status.dart
+@@ -33,5 +33,7 @@ Map<String, Object?> statusOf(PriceStore store, {required String lockPath, requi
+     'watches': activeWatches(watches, now).length,
+     'last_batch': last?.toJson(),
+     'next_due': next?.toUtc().toIso8601String(),
++    // drops waiting for their notification (the bar process runs `deliver` then)
++    'pending_notifications': store.pendingAlerts().length,
+   };
+ }
+diff --git a/packages/maprisma_price_watch_core/lib/src/store.dart b/packages/maprisma_price_watch_core/lib/src/store.dart
+index e67f90a..b25ad0c 100644
+--- a/packages/maprisma_price_watch_core/lib/src/store.dart
++++ b/packages/maprisma_price_watch_core/lib/src/store.dart
+@@ -194,7 +194,8 @@ const _migrations = <String>[
+   CREATE INDEX runs_batch ON runs(batch_id);
+   CREATE INDEX runs_watch ON runs(watch_id, id);
+   ALTER TABLE samples ADD COLUMN alertable INTEGER NOT NULL DEFAULT 0;
+-  UPDATE samples SET alertable = eligible;
++  -- step 1's samples stay not alertable: it counted flagged unknowns as eligible, so they can't
++  -- be a baseline for alerts; the first check after the upgrade sets a fresh one
+   CREATE INDEX samples_run ON samples(run_id);
+   ALTER TABLE alert_events ADD COLUMN offer_id INTEGER REFERENCES offers(id) ON DELETE SET NULL;
+   ALTER TABLE alert_events ADD COLUMN shop TEXT NOT NULL DEFAULT '';
+@@ -203,6 +204,9 @@ const _migrations = <String>[
+   ALTER TABLE alert_events ADD COLUMN batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
+   ALTER TABLE alert_events ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE alert_events ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;
++  ALTER TABLE alert_events ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
++  ALTER TABLE alert_events ADD COLUMN last_attempt_at TEXT;
++  ALTER TABLE alert_events ADD COLUMN gave_up INTEGER NOT NULL DEFAULT 0;
+   CREATE INDEX alert_events_watch ON alert_events(watch_id, seen);
+   ''',
+ ];
+@@ -211,6 +215,14 @@ const _migrations = <String>[
+ int get schemaVersion => _migrations.length;
+ 
+ /// A store problem the CLI and the window can name: not_found, newer_schema, invalid.
++/// A best price as a drop is judged: in the area's currency ([compared], at that check's rate)
++/// and as the shop asked for it ([shopTotal] = item + known shipping, in [shopCurrency]).
++final class AlertPrice {
++  AlertPrice({required this.compared, required this.comparedCurrency, required this.offerId, required this.shopTotal, required this.shopCurrency});
++  final int compared, offerId, shopTotal;
++  final String comparedCurrency, shopCurrency;
++}
++
+ final class StoreError implements Exception {
+   StoreError(this.code, [this.message = '']);
+   final String code, message;
+@@ -245,6 +257,14 @@ final class PriceStore {
+   /// An in-memory store (tests).
+   static PriceStore memory() => PriceStore._(sqlite3.openInMemory()).._prepare(wal: false);
+ 
++  /// An in-memory store at an older schema [version] (migration tests); [migrate] brings it up.
++  static PriceStore memoryAt(int version) {
++    final s = PriceStore._(sqlite3.openInMemory());
++    s.db.execute('PRAGMA foreign_keys = ON');
++    s.migrate(upTo: version);
++    return s;
++  }
++
+   void _prepare({required bool wal}) {
+     db.execute('PRAGMA busy_timeout = 5000');
+     db.execute('PRAGMA foreign_keys = ON');
+@@ -269,16 +289,17 @@ final class PriceStore {
+ 
+   /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
+   /// database made by a newer build (it would not know its tables).
+-  void migrate() {
++  void migrate({int? upTo}) {
+     // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
+     // new database at once must not both see version 0 and both run step 1.
+     while (true) {
+       final done = transaction(() {
+         final v = db.userVersion;
+         if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
+-        if (v == _migrations.length) return true;
++        if (v == (upTo ?? _migrations.length)) return true;
+         db.execute(_migrations[v]);
+         if (v == 0) _seed();
++        if (v == 2) _legacyTimesToUtc();
+         db.userVersion = v + 1;
+         return false;
+       });
+@@ -286,6 +307,43 @@ final class PriceStore {
+     }
+   }
+ 
++  /// The moments step 1 stored, as columns.
++  static const _momentColumns = {
++    'watches': ['snoozed_until', 'created_at', 'updated_at', 'last_check_at'],
++    'offers': ['last_checked_at'],
++    'runs': ['started_at', 'finished_at'],
++    'samples': ['at'],
++    'alert_events': ['at'],
++    'http_cache': ['fetched_at'],
++    'robots': ['fetched_at'],
++  };
++
++  /// Step 1 stored local times without an offset. Migration 3 converts them once, in the time
++  /// zone of this moment (the one they were most likely written in; an hour repeated by a DST
++  /// change can't be told apart), and records that zone in meta `legacy_times_zone`. From then
++  /// on every moment is UTC, so moving to another time zone never shifts a stored one.
++  void _legacyTimesToUtc() {
++    var converted = 0;
++    for (final MapEntry(key: table, value: columns) in _momentColumns.entries) {
++      for (final column in columns) {
++        for (final r in db.select('SELECT rowid AS id, $column AS v FROM $table WHERE $column IS NOT NULL')) {
++          final v = r['v'];
++          final t = v is String ? DateTime.tryParse(v) : null;
++          if (t == null || t.isUtc) continue;
++          db.execute('UPDATE $table SET $column = ? WHERE rowid = ?', [stamp(t), r['id']]);
++          converted++;
++        }
++      }
++    }
++    if (converted > 0) {
++      final now = DateTime.now();
++      final offset = now.timeZoneOffset;
++      final sign = offset.isNegative ? '-' : '+';
++      final hhmm = '${offset.inHours.abs().toString().padLeft(2, '0')}:${(offset.inMinutes.abs() % 60).toString().padLeft(2, '0')}';
++      setMeta('legacy_times_zone', '${now.timeZoneName} (UTC$sign$hhmm), $converted values');
++    }
++  }
++
+   void _seed() {
+     for (var i = 0; i < defaultAreas.length; i++) {
+       final a = defaultAreas[i];
+@@ -770,7 +828,7 @@ final class PriceStore {
+ 
+   void putCachedPage(String url, {String? etag, String? lastModified, required String contentType, required String finalUrl, required List<int> body, required DateTime at}) => db.execute(
+     'INSERT OR REPLACE INTO http_cache (url, etag, last_modified, content_type, final_url, body, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+-    [url, etag, lastModified, contentType, finalUrl, body, at.toIso8601String()],
++    [url, etag, lastModified, contentType, finalUrl, body, stamp(at)],
+   );
+ 
+   Row? robotsRow(String host) {
+@@ -779,7 +837,7 @@ final class PriceStore {
+   }
+ 
+   void putRobots(String host, int status, String body, DateTime at) =>
+-      db.execute('INSERT OR REPLACE INTO robots (host, fetched_at, status, body) VALUES (?, ?, ?, ?)', [host, at.toIso8601String(), status, body]);
++      db.execute('INSERT OR REPLACE INTO robots (host, fetched_at, status, body) VALUES (?, ?, ?, ?)', [host, stamp(at), status, body]);
+ 
+   // --- runs and batches ------------------------------------------------------------------
+ 
+@@ -840,29 +898,37 @@ final class PriceStore {
+ 
+   // --- drops ------------------------------------------------------------------------------
+ 
+-  /// The lowest compared price of run [runId] among the samples that may raise an alert:
+-  /// (minor, currency, offer id), or null.
+-  (int, String, int)? alertBest(int runId) {
++  static AlertPrice _alertPrice(Row r) => AlertPrice(
++    compared: r['compared_minor'] as int,
++    comparedCurrency: r['compared_currency'] as String,
++    offerId: r['offer_id'] as int,
++    shopTotal: (r['price_minor'] as int) + ((r['shipping_minor'] as int?) ?? 0),
++    shopCurrency: r['currency'] as String,
++  );
++
++  /// The lowest compared price of run [runId] among the samples that may raise an alert, or null.
++  AlertPrice? alertBest(int runId) {
+     final r = db.select(
+-      '''SELECT compared_minor, compared_currency, offer_id FROM samples
++      '''SELECT compared_minor, compared_currency, offer_id, price_minor, shipping_minor, currency FROM samples
+          WHERE run_id = ? AND alertable = 1 AND compared_minor IS NOT NULL AND compared_currency IS NOT NULL
+          ORDER BY compared_minor, id LIMIT 1''',
+       [runId],
+     );
+-    return r.isEmpty ? null : (r.first['compared_minor'] as int, r.first['compared_currency'] as String, r.first['offer_id'] as int);
++    return r.isEmpty ? null : _alertPrice(r.first);
+   }
+ 
+   /// What a drop is compared with: the best alertable price of [watchId]'s newest successful
+   /// run (ok or partial) before [runId] that had one. Null: no baseline yet.
+-  (int, String, int)? previousAlertBest(int watchId, int runId) {
++  AlertPrice? previousAlertBest(int watchId, int runId) {
+     final r = db.select(
+-      '''SELECT s.compared_minor, s.compared_currency, s.offer_id FROM samples s JOIN runs r ON r.id = s.run_id
++      '''SELECT s.compared_minor, s.compared_currency, s.offer_id, s.price_minor, s.shipping_minor, s.currency
++         FROM samples s JOIN runs r ON r.id = s.run_id
+          WHERE s.watch_id = ? AND s.run_id < ? AND s.alertable = 1 AND s.compared_minor IS NOT NULL
+            AND s.compared_currency IS NOT NULL AND r.status IN ('ok', 'partial')
+          ORDER BY s.run_id DESC, s.compared_minor, s.id LIMIT 1''',
+       [watchId, runId],
+     );
+-    return r.isEmpty ? null : (r.first['compared_minor'] as int, r.first['compared_currency'] as String, r.first['offer_id'] as int);
++    return r.isEmpty ? null : _alertPrice(r.first);
+   }
+ 
+   AlertEvent addAlert(AlertEvent e) {
+@@ -905,6 +971,31 @@ final class PriceStore {
+     }
+   });
+ 
++  /// The notification queue: drops neither muted, nor notified, nor given up, oldest first.
++  List<AlertEvent> pendingAlerts() => [
++    for (final r in db.select('SELECT * FROM alert_events WHERE muted = 0 AND notified = 0 AND gave_up = 0 ORDER BY id')) _alert(r),
++  ];
++
++  /// A delivery attempt that failed.
++  void recordAttempts(Iterable<int> ids, DateTime at) => transaction(() {
++    for (final id in ids) {
++      db.execute('UPDATE alert_events SET attempts = attempts + 1, last_attempt_at = ? WHERE id = ?', [stamp(at), id]);
++    }
++  });
++
++  void giveUp(Iterable<int> ids) => transaction(() {
++    for (final id in ids) {
++      db.execute('UPDATE alert_events SET gave_up = 1 WHERE id = ?', [id]);
++    }
++  });
++
++  /// Muted after the fact (the watch was snoozed or its alerts turned off before delivery).
++  void mute(Iterable<int> ids) => transaction(() {
++    for (final id in ids) {
++      db.execute('UPDATE alert_events SET muted = 1 WHERE id = ?', [id]);
++    }
++  });
++
+   static AlertEvent _alert(Row r) => AlertEvent(
+     id: r['id'] as int,
+     watchId: r['watch_id'] as int,
+@@ -922,6 +1013,9 @@ final class PriceStore {
+     muted: r['muted'] == 1,
+     notified: r['notified'] == 1,
+     seen: r['seen'] == 1,
++    attempts: r['attempts'] as int,
++    lastAttemptAt: _date(r['last_attempt_at']),
++    gaveUp: r['gave_up'] == 1,
+   );
+ 
+   /// Alerts of these watches muted until [until] (null: not snoozed); checks go on.
+@@ -931,6 +1025,8 @@ final class PriceStore {
+     }
+   });
+ 
++  void removeBatch(int id) => db.execute('DELETE FROM batches WHERE id = ?', [id]);
++
+   /// Paused: no checks at all.
+   void setPaused(int id, bool paused) => db.execute('UPDATE watches SET paused = ? WHERE id = ?', [paused ? 1 : 0, id]);
+ 
+@@ -954,8 +1050,8 @@ final class PriceStore {
+     }
+   }
+ 
+-  /// Stored times: new ones in UTC (with a Z), step 1's in local time without an offset; read
+-  /// back as local times, so a change of time zone never moves a stored moment.
++  /// Stored times are UTC (with a Z; step 1's were converted by migration 3) and read back as
++  /// local times, so a change of time zone never moves a stored moment.
+   static DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
+ 
+   /// A moment as stored: UTC, ISO 8601 with a Z.
+diff --git a/packages/maprisma_price_watch_core/test/review2_test.dart b/packages/maprisma_price_watch_core/test/review2_test.dart
+new file mode 100644
+index 0000000..4a438d9
+--- /dev/null
++++ b/packages/maprisma_price_watch_core/test/review2_test.dart
+@@ -0,0 +1,231 @@
++// Codex's review of step 2 (docs/research/codex-review-step2.md): one group per finding.
++import 'dart:io';
++
++import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
++import 'dart:convert';
++
++import 'package:maprisma_price_watch_core/src/cli.dart';
++import 'package:test/test.dart';
++
++import 'support/fake_http.dart';
++
++const shopUrl = 'https://shop.example/p/cg182c';
++const otherUrl = 'https://other.example/p';
++const usUrl = 'https://us.example/p';
++
++String guitar(String price) => fixture('jsonld_graph.html').replaceAll('"949.00"', '"$price"');
++String bare(String price, {String currency = 'EUR'}) =>
++    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Thing",'
++    '"offers":{"@type":"Offer","price":"$price","priceCurrency":"$currency","availability":"https://schema.org/InStock"}}</script>';
++String ecb(String day, String usd) => fixture('ecb.xml').replaceAll("time='2026-11-13'", "time='$day'").replaceAll("rate='1.0800'", "rate='$usd'");
++
++final class FakeRunner {
++  FakeRunner([this.exitCode = 0]);
++  int exitCode;
++  final calls = <List<String>>[];
++  Future<ProcessResult> call(String exe, List<String> args) async {
++    calls.add(args);
++    return ProcessResult(0, exitCode, '', exitCode == 0 ? '' : 'no server');
++  }
++}
++
++void main() {
++  late PriceStore store;
++  late FakeTransport t;
++  late PriceWatchCore core;
++  late DateTime now;
++  late Directory dir;
++
++  setUp(() {
++    configureLanguage('en');
++    dir = Directory.systemTemp.createTempSync('pw-review2-');
++    store = PriceStore.memory();
++    now = DateTime(2026, 11, 15, 10);
++    t = FakeTransport({
++      shopUrl: Canned(200, body: guitar('949.00')),
++      otherUrl: Canned(200, body: bare('100.00')),
++      usUrl: Canned(200, body: bare('100.00', currency: 'USD')),
++      ecbDailyUrl: Canned(200, body: fixture('ecb.xml')),
++    });
++    core = PriceWatchCore(
++      store: store,
++      fetcher: Fetcher(transport: t, resolver: fakeResolver(), cache: StoreFetchCache(store), gap: Duration.zero),
++      lockPath: '${dir.path}/runner.lock',
++      clock: () => now,
++    );
++  });
++  tearDown(() {
++    store.close();
++    dir.deleteSync(recursive: true);
++  });
++
++  Watch add(String url, {int area = 1}) => store.addWatch(Watch(title: url, areaId: area, seedUrls: [url], intervalMinutes: 60, createdAt: DateTime(2026, 11, 1)), now: DateTime(2026, 11, 1));
++
++  group('2 notifications from a persistent queue', () {
++    test('a failed send is kept, retried later, and given up after a while', () async {
++      final w = add(shopUrl);
++      await core.check(w.id);
++      t.answers[shopUrl] = Canned(200, body: guitar('899.00'));
++      await core.check(w.id);
++      final fake = FakeRunner(1);
++      expect(await deliverPending(store, Notifier(run: fake.call), now), 'failed');
++      final e = store.alerts().single;
++      expect([e.notified, e.attempts, e.gaveUp], [false, 1, false]);
++      // too soon for a retry; then it goes out
++      fake.exitCode = 0;
++      expect(await deliverPending(store, Notifier(run: fake.call), now.add(const Duration(seconds: 30))), 'waiting');
++      expect(await deliverPending(store, Notifier(run: fake.call), now.add(const Duration(minutes: 1))), 'tray');
++      expect(store.alerts().single.notified, isTrue);
++      expect(await deliverPending(store, Notifier(run: fake.call), now.add(const Duration(minutes: 5))), 'none', reason: 'only once');
++    });
++
++    test('a drop whose batch never notified (killed) goes out with the next run; old ones are given up', () async {
++      final a = add(shopUrl);
++      await core.check(a.id);
++      t.answers[shopUrl] = Canned(200, body: guitar('899.00'));
++      await core.check(a.id); // as if the process was killed before notifying
++      final fake = FakeRunner();
++      expect(await deliverPending(store, Notifier(run: fake.call), now), 'tray');
++      expect(fake.calls.length, 1);
++      // a drop nobody could deliver for a day is not shown any more
++      t.answers[shopUrl] = Canned(200, body: guitar('850.00'));
++      await core.check(a.id);
++      expect(await deliverPending(store, Notifier(run: fake.call), now.add(const Duration(hours: 25))), 'none');
++      expect(store.alerts().first.gaveUp, isTrue);
++    });
++  });
++
++  test('2 the CLI: a notification that failed goes out with the next tick, also when nothing is due or paused', () async {
++    final paths = PricePaths(home: dir.path, config: '${dir.path}/config', state: '${dir.path}/state');
++    Future<Map<String, dynamic>> cli(List<String> args, FakeRunner fake) async {
++      final file = File('${dir.path}/out.json');
++      final sink = file.openWrite();
++      await runCli(args, paths: paths, fetcher: Fetcher(transport: t, resolver: fakeResolver(), gap: Duration.zero), out: sink, notifier: Notifier(run: fake.call), clock: () => now);
++      await sink.close();
++      return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
++    }
++
++    final down = FakeRunner(1), up = FakeRunner();
++    await cli(['watches', 'add', '--title', 'G', '--url', shopUrl, '--interval', '1h'], up);
++    await cli(['run', '--due'], up);
++    t.answers[shopUrl] = Canned(200, body: guitar('899.00'));
++    now = now.add(const Duration(hours: 1));
++    expect((await cli(['run', '--due'], down))['run']['notification'], 'failed');
++    expect((await cli(['status'], up))['status']['pending_notifications'], 1);
++    now = now.add(const Duration(minutes: 1));
++    expect((await cli(['run', '--due'], up))['run'], containsPair('status', 'empty'));
++    expect(up.calls.length, 1, reason: 'delivered by the tick with nothing due');
++    expect((await cli(['status'], up))['status']['pending_notifications'], 0);
++    // paused: still delivers the queue; `deliver` (the bar's retry) too
++    t.answers[shopUrl] = Canned(200, body: guitar('850.00'));
++    now = now.add(const Duration(hours: 1));
++    await cli(['run', '--due', '--no-notify'], up);
++    await cli(['pause-all', 'on'], up);
++    expect((await cli(['run', '--due'], up))['run'], {'status': 'paused', 'notification': 'tray'});
++    expect((await cli(['deliver'], up))['notification'], 'none');
++  });
++
++  group('3 a watch deleted or failing during a batch', () {
++    test('a queued watch deleted meanwhile is skipped; the batch goes on', () async {
++      final a = add(shopUrl);
++      final b = add(otherUrl);
++      final c = add('https://third.example/p');
++      t.answers['https://third.example/p'] = Canned(200, body: bare('5.00'));
++      t.answers[shopUrl] = (Map<String, String> _) {
++        store.removeWatch(b.id);
++        return Canned(200, body: guitar('949.00'));
++      };
++      final r = await core.runDue();
++      expect(r.reports.map((x) => x.watchId), [a.id, c.id]);
++      expect(store.batches().single.watches, 2);
++    });
++
++    test('one watch failing doesn\'t stop the others', () async {
++      final a = add(shopUrl);
++      final b = add(otherUrl);
++      t.answers[shopUrl] = (Map<String, String> _) => throw StateError('boom');
++      final r = await core.checkAll();
++      expect(r.reports.map((x) => (x.watchId, x.status)), [(a.id, 'failed'), (b.id, 'ok')]);
++      expect(store.batches().single.status, 'partial');
++    });
++  });
++
++  group('4 settings changed during a run count', () {
++    test('paused while queued: not checked; snoozed during its own check: the drop is muted', () async {
++      final a = add(shopUrl);
++      final b = add(otherUrl);
++      await core.checkAll();
++      now = now.add(const Duration(hours: 2));
++      t.answers[shopUrl] = (Map<String, String> _) {
++        store.setPaused(b.id, true);
++        store.setSnoozed([a.id], now.add(const Duration(days: 1)));
++        return Canned(200, body: guitar('899.00'));
++      };
++      final r = await core.runDue();
++      expect(r.reports.map((x) => x.watchId), [a.id]);
++      expect(r.drops.single.muted, isTrue);
++    });
++
++    test('snoozed or alerts turned off after the drop, before delivery: no notification', () async {
++      final a = add(shopUrl);
++      await core.check(a.id);
++      t.answers[shopUrl] = Canned(200, body: guitar('899.00'));
++      expect((await core.check(a.id)).drop!.muted, isFalse);
++      store.updateWatch(store.watch(a.id)!.copyWith(notify: false));
++      final fake = FakeRunner();
++      expect(await deliverPending(store, Notifier(run: fake.call), now), 'none');
++      expect(fake.calls, isEmpty);
++      expect(store.alerts().single.muted, isTrue);
++    });
++  });
++
++  group('5 exchange rates', () {
++    test('a USD price unchanged while the euro gets stronger is no drop; a real USD drop is', () async {
++      final w = add(usUrl, area: 2); // EU, EUR
++      await core.check(w.id); // $100 at 1.08
++      now = now.add(const Duration(days: 1));
++      t.answers[ecbDailyUrl] = Canned(200, body: ecb('2026-11-14', '1.2000')); // $100 is fewer euros now
++      final r = await core.check(w.id);
++      expect(store.bestPrice(w.id)!.change, isNegative, reason: 'the converted price did fall');
++      expect(r.drop, isNull);
++      expect(store.alerts(), isEmpty);
++      t.answers[usUrl] = Canned(200, body: bare('90.00', currency: 'USD'));
++      final drop = (await core.check(w.id)).drop!;
++      // both sides at today's rate: €83.33 → €75.00
++      expect([drop.oldMinor, drop.newMinor, drop.percent], [8333, 7500, 10]);
++    });
++  });
++
++  group('6 and 7 the upgrade from step 1', () {
++    PriceStore v2() {
++      final s = PriceStore.memoryAt(2);
++      s.db.execute("INSERT INTO watches (title, area_id, seed_urls, created_at, updated_at, last_check_at) VALUES ('Old', 1, '[\"$shopUrl\"]', '2026-11-01T08:00:00.000', '2026-11-01T08:00:00.000', '2026-11-15T09:00:00.000')");
++      s.db.execute("INSERT INTO offers (watch_id, url, domain, status) VALUES (1, '$shopUrl', 'shop.example', 'ok')");
++      s.db.execute("INSERT INTO runs (watch_id, started_at, finished_at, status) VALUES (1, '2026-11-15T09:00:00.000', '2026-11-15T09:00:05.000', 'ok')");
++      s.db.execute("INSERT INTO samples (offer_id, watch_id, run_id, at, price_minor, currency, compared_minor, compared_currency, eligible) VALUES (1, 1, 1, '2026-11-15T09:00:00.000', 8000, 'EUR', 8000, 'EUR', 1)");
++      return s;
++    }
++
++    test('old samples are no baseline for alerts', () {
++      final s = v2();
++      addTearDown(s.close);
++      s.migrate();
++      expect(s.db.userVersion, schemaVersion);
++      expect(s.samples(1).single.alertable, isFalse);
++      expect(s.samples(1).single.eligible, isTrue);
++    });
++
++    test('old local times become UTC once, in the zone of the upgrade, which is recorded', () {
++      final s = v2();
++      addTearDown(s.close);
++      s.migrate();
++      String raw(String sql) => s.db.select(sql).first.values.first as String;
++      expect(raw('SELECT last_check_at FROM watches'), DateTime(2026, 11, 15, 9).toUtc().toIso8601String());
++      expect(raw('SELECT created_at FROM watches'), endsWith('Z'));
++      expect(raw('SELECT finished_at FROM runs'), DateTime(2026, 11, 15, 9, 0, 5).toUtc().toIso8601String());
++      expect(raw('SELECT at FROM samples'), endsWith('Z'));
++      expect(s.meta('legacy_times_zone'), contains(DateTime.now().timeZoneName));
++      expect(s.watch(1)!.lastCheckAt, DateTime(2026, 11, 15, 9));
++    });
++  });
++}
+diff --git a/packages/maprisma_price_watch_core/test/review_test.dart b/packages/maprisma_price_watch_core/test/review_test.dart
+index 9724a4f..22133ad 100644
+--- a/packages/maprisma_price_watch_core/test/review_test.dart
++++ b/packages/maprisma_price_watch_core/test/review_test.dart
+@@ -242,7 +242,9 @@ void main() {
+     test('an unexpected error still closes the run row', () async {
+       final w = store.addWatch(Watch(title: 'x', areaId: 1, seedUrls: ['https://shop.example/boom']));
+       pages['https://shop.example/boom'] = (Map<String, String> _) => throw StateError('boom');
+-      await expectLater(core.check(w.id), throwsStateError);
++      // step 2: one watch's failure is its own (the batch goes on), and the run row is closed
++      final r = await core.check(w.id);
++      expect([r.status, r.error], ['failed', contains('boom')]);
+       expect(store.runs(watchId: w.id).single['status'], 'failed');
+     });
+   });
+diff --git a/packages/maprisma_price_watch_core/test/step2_test.dart b/packages/maprisma_price_watch_core/test/step2_test.dart
+index 3209121..37b799d 100644
+--- a/packages/maprisma_price_watch_core/test/step2_test.dart
++++ b/packages/maprisma_price_watch_core/test/step2_test.dart
+@@ -234,14 +234,14 @@ void main() {
+       final r = await core.runDue();
+       expect(r.reports.single.drop!.muted, isTrue);
+       final fake = FakeRunner();
+-      expect(await notifyDrops(store, r.drops, Notifier(run: fake.call)), 'none');
++      expect(await deliverPending(store, Notifier(run: fake.call), now), 'none');
+       expect(fake.calls, isEmpty);
+       // the snooze is over: the next drop notifies
+       now = now.add(const Duration(days: 1));
+       t.answers[shopUrl] = Canned(200, body: guitar('850.00'));
+       final r2 = await core.runDue();
+       expect(r2.drops.single.muted, isFalse);
+-      expect(await notifyDrops(store, r2.drops, Notifier(run: fake.call)), 'tray');
++      expect(await deliverPending(store, Notifier(run: fake.call), now), 'tray');
+       expect(store.alert(r2.drops.single.id)!.notified, isTrue);
+       // paused
+       store.setPaused(w.id, true);
+
+exec
+/usr/bin/bash -lc 'rg --files -g AGENTS.md' in /mnt/Data/Projects/maprisma-price-watch
+ exited 1 in 0ms:
+exec
+/usr/bin/bash -lc 'git status --short; git diff d81836b''^ d81836b -- packages/maprisma_price_watch_core/lib/src/cli.dart packages/maprisma_price_watch_core/lib/src/service.dart flutter_app/lib/app.dart' in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+?? docs/research/codex-review-step1-round2.log
+?? docs/research/codex-review-step1.log
+?? docs/research/codex-review-step2-round2.log
+?? docs/research/codex-review-step2.log
+diff --git a/flutter_app/lib/app.dart b/flutter_app/lib/app.dart
+index 24eb3e2..f11c9cf 100644
+--- a/flutter_app/lib/app.dart
++++ b/flutter_app/lib/app.dart
+@@ -94,7 +94,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
+       _relook = Timer.periodic(every, (_) => _reloadLook());
+       _windowStyle = WindowStyleWatcher();
+       // the timer's runs, the tray's Check all now and the CLI write the database too
+-      _poll = Timer.periodic(const Duration(seconds: 3), (_) => model.pollExternal());
++      _poll = Timer.periodic(const Duration(seconds: 3), (_) => pollExternal());
+     }
+     if (widget.words.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => openWords(widget.words));
+     _titlebar();
+@@ -157,6 +157,21 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
+     AppWindow.titlebar(theme(platform, 12).brightness == Brightness.dark);
+   }
+ 
++  /// What other processes changed: the database (the timer's run, the CLI) and settings.json
++  /// (the bar's Pause all, the CLI's background on/off): read again, and the timer's state with
++  /// the settings.
++  void pollExternal() {
++    model.pollExternal();
++    final fresh = widget.services.settings.read();
++    if (jsonEncode(fresh) == jsonEncode(settings)) return;
++    final language = fresh['language'] != settings['language'];
++    setState(() {
++      settings = fresh;
++      if (language) configureLanguage(settings['language'] as String?);
++    });
++    unawaited(model.refreshTimer());
++  }
++
+   /// `--show-watch <id>` (a notification's Open) or `--page <name>`: the window shows it.
+   void openWords(List<String> words) {
+     model.pollExternal();
+diff --git a/packages/maprisma_price_watch_core/lib/src/cli.dart b/packages/maprisma_price_watch_core/lib/src/cli.dart
+index f95a110..1c84f87 100644
+--- a/packages/maprisma_price_watch_core/lib/src/cli.dart
++++ b/packages/maprisma_price_watch_core/lib/src/cli.dart
+@@ -10,6 +10,7 @@
+ ///           | edit <vendor-id> [same] | remove <vendor-id> | move <vendor-id> <position>
+ ///   params list | add --name N [watch parameter flags] [--default] | edit <id> [...] | remove <id> | default <id>
+ ///   run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
++///   deliver                 (the notification queue: drops not shown yet)
+ ///   status
+ ///   background on | off | status
+ ///   alerts list [--unread] [--watch <id>] | read [--watch <id>]
+@@ -37,6 +38,7 @@ import 'money.dart';
+ import 'models.dart';
+ import 'notify.dart';
+ import 'paths.dart';
++import 'runner_lock.dart';
+ import 'service.dart';
+ import 'settings.dart';
+ import 'status.dart';
+@@ -202,6 +204,18 @@ Future<int> runCli(
+   }
+ }
+ 
++/// The notification queue under the runner lock, so two processes never show the same drop
++/// twice; when a run holds the lock it delivers itself ('busy').
++Future<String> _deliver(PriceStore store, _Context ctx) async {
++  final lock = RunnerLock.tryAcquire(ctx.paths.runnerLock);
++  if (lock == null) return 'busy';
++  try {
++    return await deliverPending(store, ctx.notifier, ctx.clock());
++  } finally {
++    lock.release();
++  }
++}
++
+ final class _Context {
+   _Context(this.paths, this.settings, this.notifier, this.background, this.clock);
+   final PricePaths paths;
+@@ -260,17 +274,24 @@ Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore c
+       RunSummary r;
+       if (a.has('due')) {
+         // Pause all: the timer does nothing (Check all now still works when asked)
+-        if (ctx.settings.read()['checks_paused'] == true) return {'run': {'status': 'paused'}};
++        if (ctx.settings.read()['checks_paused'] == true) {
++          // nothing is checked, but drops still waiting for their notification go out
++          final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
++          return {'run': {'status': 'paused', 'notification': notified}};
++        }
+         r = await core.runDue(trigger: trigger);
+       } else if (a.has('all')) {
+         r = await core.checkAll(trigger: trigger);
+       } else {
+         final watchId = id(1, 'watch id (or --due, --all)');
+         if (store.watch(watchId) == null) throw StoreError('not_found', 'watch');
+-        r = await core.runWatches(() => [?store.watch(watchId)], trigger: trigger);
++        r = await core.runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
+       }
+-      final notified = a.has('no-notify') || r.drops.isEmpty ? 'none' : await notifyDrops(store, r.drops, ctx.notifier);
++      // the queue: this run's drops and any an earlier run couldn't deliver
++      final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+       return {'run': {...r.toJson(), 'notification': notified}};
++    case 'deliver':
++      return {'notification': await _deliver(store, ctx)};
+     case 'status':
+       return {'status': statusOf(store, lockPath: ctx.paths.runnerLock, settings: ctx.settings.read(), now: ctx.clock())};
+     case 'background':
+diff --git a/packages/maprisma_price_watch_core/lib/src/service.dart b/packages/maprisma_price_watch_core/lib/src/service.dart
+index aa34b25..063679f 100644
+--- a/packages/maprisma_price_watch_core/lib/src/service.dart
++++ b/packages/maprisma_price_watch_core/lib/src/service.dart
+@@ -88,9 +88,12 @@ final class Preview {
+ 
+ /// A check's result.
+ final class CheckReport {
+-  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0});
++  CheckReport({required this.watchId, required this.status, this.runId, this.offers = const [], this.samples = 0, this.best, this.drop, this.errors = 0, this.blocked = 0, this.error = ''});
+   final int watchId;
+ 
++  /// What went wrong when the check itself failed (not a page).
++  final String error;
++
+   /// The drop this check found (null: none, or the baseline).
+   final AlertEvent? drop;
+ 
+@@ -241,43 +244,59 @@ final class PriceWatchCore {
+   Future<CheckReport> check(int watchId, {String trigger = 'manual'}) async {
+     final w = store.watch(watchId);
+     if (w == null) return CheckReport(watchId: watchId, status: 'not_found');
+-    final r = await runWatches(() => [?store.watch(watchId)], trigger: trigger);
++    final r = await runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
+     if (r.status == 'busy') return CheckReport(watchId: watchId, status: 'busy');
+     return r.reports.firstOrNull ?? CheckReport(watchId: watchId, status: 'not_found');
+   }
+ 
+   /// Checks the watches [pick] names (asked for once the lock is held, so two runs never check
+-  /// the same due watch), one after the other, as one batch. [onWatch]: a watch's check starts
+-  /// (the window shows it busy). Another run holding the lock: status busy, nothing written.
+-  Future<RunSummary> runWatches(List<Watch> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch}) async {
++  /// the same due watch), one after the other, as one batch. Each watch is read again right
++  /// before its check: deleted ones are skipped, and [still] decides again whether it is to be
++  /// checked (pause, period, pages, due), so a change made in the window during a long batch
++  /// counts. One watch's failure never stops the others. [onWatch]: a watch's check starts (the
++  /// window shows it busy). Another run holding the lock: status busy, nothing written.
++  Future<RunSummary> runWatches(List<int> Function() pick, {String trigger = 'manual', void Function(int watchId)? onWatch, required bool Function(Watch w, DateTime now) still}) async {
+     final lock = lockPath == null ? null : RunnerLock.tryAcquire(lockPath!);
+     if (lockPath != null && lock == null) return RunSummary.busy();
+     try {
+-      final watches = pick();
+-      if (watches.isEmpty) return RunSummary(status: 'empty');
++      final ids = pick();
++      if (ids.isEmpty) return RunSummary(status: 'empty');
+       final batchId = store.startBatch(trigger: trigger, at: _clock());
+       final reports = <CheckReport>[];
+       try {
+-        for (final w in watches) {
+-          onWatch?.call(w.id);
+-          reports.add(await _check(w, trigger, batchId));
++        for (final id in ids) {
++          final w = store.watch(id);
++          if (w == null || !still(w, _clock())) continue;
++          onWatch?.call(id);
++          try {
++            reports.add(await _check(w, trigger, batchId));
++          } on Object catch (e) {
++            // the run row is closed as failed by _check; the batch goes on
++            reports.add(CheckReport(watchId: id, status: 'failed', error: '$e'));
++          }
+         }
+       } finally {
+-        final checked = reports.where((r) => r.status != 'deleted').toList();
+-        final failed = checked.where((r) => r.status == 'failed').length;
+-        final status = checked.isEmpty || failed == checked.length
+-            ? 'failed'
+-            : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
+-        store.finishBatch(
+-          batchId,
+-          reports.length < watches.length ? 'failed' : status,
+-          watches: checked.length,
+-          drops: reports.where((r) => r.drop != null).length,
+-          errors: reports.fold<int>(0, (n, r) => n + r.errors),
+-          blocked: reports.fold<int>(0, (n, r) => n + r.blocked),
+-          at: _clock(),
+-        );
++        if (reports.isEmpty) {
++          // every picked watch went away or stopped being due meanwhile: no batch to show
++          store.removeBatch(batchId);
++        } else {
++          final checked = reports.where((r) => r.status != 'deleted').toList();
++          final failed = checked.where((r) => r.status == 'failed').length;
++          final status = checked.isEmpty || failed == checked.length
++              ? 'failed'
++              : (failed == 0 && checked.every((r) => r.status == 'ok') ? 'ok' : 'partial');
++          store.finishBatch(
++            batchId,
++            status,
++            watches: checked.length,
++            drops: reports.where((r) => r.drop != null).length,
++            errors: reports.fold<int>(0, (n, r) => n + r.errors),
++            blocked: reports.fold<int>(0, (n, r) => n + r.blocked),
++            at: _clock(),
++          );
++        }
+       }
++      if (reports.isEmpty) return RunSummary(status: 'empty');
+       return RunSummary(status: store.batch(batchId)!.status, batchId: batchId, reports: reports);
+     } finally {
+       lock?.release();
+@@ -285,7 +304,8 @@ final class PriceWatchCore {
+   }
+ 
+   /// The timer's tick: every watch that is due now (schedule.dart), each checked once.
+-  Future<RunSummary> runDue({String trigger = 'timer'}) => runWatches(() => dueWatches(store.watches(), _clock()), trigger: trigger);
++  Future<RunSummary> runDue({String trigger = 'timer'}) =>
++      runWatches(() => [for (final w in dueWatches(store.watches(), _clock())) w.id], trigger: trigger, still: isDue);
+ 
+   String _shopName(String host, VendorList? list, List<VendorList> all) =>
+       list?.vendorFor(host)?.name ?? all.map((l) => l.vendorFor(host)?.name).nonNulls.firstOrNull ?? host.replaceFirst(RegExp(r'^www\.'), '');
+@@ -303,7 +323,10 @@ final class PriceWatchCore {
+     final area = store.area(w.areaId)!;
+     final list = w.vendorListId == null ? null : store.vendorList(w.vendorListId!);
+     final allLists = store.vendorLists();
+-    final runId = store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId);
++    // the watch may have gone since it was read: then no run row (its foreign key would fail)
++    final started = store.transaction(() => store.watch(w.id) == null ? null : store.startRun(w.id, trigger: trigger, at: _clock(), batchId: batchId));
++    if (started == null) return CheckReport(watchId: w.id, status: 'deleted');
++    final runId = started;
+     var finished = false;
+     var samples = 0, failed = 0, blocked = 0;
+     // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
+@@ -379,11 +402,12 @@ final class PriceWatchCore {
+       }
+       final status = urls.isEmpty ? 'failed' : (failed == 0 ? 'ok' : (failed == urls.length ? 'failed' : 'partial'));
+       final drop = store.transaction(() {
+-        if (store.watch(w.id) == null) return null;
++        final current = store.watch(w.id);
++        if (current == null) return null;
+         store.pruneOffers(w.id, w.seedUrls);
+         store.setLastCheck(w.id, _clock(), status);
+         finish(status, '$samples samples, $failed failed');
+-        return status == 'failed' ? null : _drop(w, runId, batchId);
++        return status == 'failed' ? null : _drop(current, runId, batchId, fx);
+       });
+       finish(status, '$samples samples, $failed failed');
+       return CheckReport(
+@@ -405,15 +429,23 @@ final class PriceWatchCore {
+ 
+   /// After a successful check: its best alertable price against the previous successful
+   /// check's, by the watch's rule; a drop becomes an alert event (muted while snoozed or with
+-  /// the watch's alerts off: kept and shown, but no notification).
+-  AlertEvent? _drop(Watch w, int runId, int? batchId) {
++  /// the watch's alerts off — read again here, at commit time, so a change made during the
++  /// check counts: kept and shown, but no notification).
++  ///
++  /// Exchange rates: the earlier best is taken as its shop asked for it and converted at
++  /// today's rate, so both sides are compared at one rate. A change that only comes from the
++  /// rate is not a drop; an earlier price that can't be converted today starts a new baseline.
++  AlertEvent? _drop(Watch w, int runId, int? batchId, FxRates? fx) {
+     final now = store.alertBest(runId);
+     if (now == null) return null;
+     final before = store.previousAlertBest(w.id, runId);
+-    // another currency (the area changed): this check is the new baseline
+-    final old = before != null && before.$2 == now.$2 ? before.$1 : null;
+-    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.$1) != DropOutcome.drop) return null;
+-    final offer = store.offers(w.id).where((o) => o.id == now.$3).firstOrNull;
++    int? old;
++    // another area currency (the area changed): this check is the new baseline
++    if (before != null && before.comparedCurrency == now.comparedCurrency) {
++      old = before.shopCurrency == now.comparedCurrency ? before.shopTotal : fx?.convert(before.shopTotal, before.shopCurrency, now.comparedCurrency);
++    }
++    if (decideDrop(w.dropRule, oldMinor: old, newMinor: now.compared) != DropOutcome.drop) return null;
++    final offer = store.offers(w.id).where((o) => o.id == now.offerId).firstOrNull;
+     final at = _clock();
+     return store.addAlert(AlertEvent(
+       watchId: w.id,
+@@ -421,9 +453,9 @@ final class PriceWatchCore {
+       batchId: batchId,
+       at: at,
+       oldMinor: old,
+-      newMinor: now.$1,
+-      currency: now.$2,
+-      offerId: now.$3,
++      newMinor: now.compared,
++      currency: now.comparedCurrency,
++      offerId: now.offerId,
+       shop: offer == null ? '' : (offer.shopName.isEmpty ? offer.domain : offer.shopName),
+       url: offer == null ? '' : (offer.finalUrl.isEmpty ? offer.url : offer.finalUrl),
+       rule: w.dropRule.kind,
+@@ -539,8 +571,8 @@ final class PriceWatchCore {
+ 
+   /// Check all now: every watch that is neither paused nor over (due or not), one batch.
+   Future<RunSummary> checkAll({String trigger = 'manual', void Function(int watchId)? onWatch}) {
+-    final now = _clock();
+-    return runWatches(() => [for (final w in store.watches()) if (!w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty) w], trigger: trigger, onWatch: onWatch);
++    bool active(Watch w, DateTime now) => !w.paused && w.started(now) && !w.ended(now) && w.seedUrls.isNotEmpty;
++    return runWatches(() => [for (final w in store.watches()) if (active(w, _clock())) w.id], trigger: trigger, onWatch: onWatch, still: active);
+   }
+ }
+ 
+
+exec
+/usr/bin/bash -lc "nl -ba packages/maprisma_price_watch_core/lib/src/store.dart | sed -n '145,320p'; nl -ba packages/maprisma_price_watch_core/lib/src/cli.dart | sed -n '230,440p'; nl -ba bar/src/relay.rs | sed -n '100,310p'" in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+   145	    url TEXT PRIMARY KEY,
+   146	    etag TEXT,
+   147	    last_modified TEXT,
+   148	    content_type TEXT,
+   149	    final_url TEXT,
+   150	    body BLOB NOT NULL,
+   151	    fetched_at TEXT NOT NULL
+   152	  );
+   153	  CREATE TABLE robots (
+   154	    host TEXT PRIMARY KEY,
+   155	    fetched_at TEXT NOT NULL,
+   156	    status INTEGER NOT NULL,
+   157	    body TEXT NOT NULL DEFAULT ''
+   158	  );
+   159	  CREATE TABLE param_sets (
+   160	    id INTEGER PRIMARY KEY,
+   161	    name TEXT NOT NULL,
+   162	    is_default INTEGER NOT NULL DEFAULT 0,
+   163	    params TEXT NOT NULL DEFAULT '{}',
+   164	    position INTEGER NOT NULL DEFAULT 0
+   165	  );
+   166	  CREATE TABLE meta (
+   167	    key TEXT PRIMARY KEY,
+   168	    value TEXT NOT NULL
+   169	  );
+   170	  ''',
+   171	  // 2: whether a shop delivers to the area, and where a product page led (Codex review).
+   172	  '''
+   173	  ALTER TABLE offers ADD COLUMN ships INTEGER;
+   174	  ALTER TABLE offers ADD COLUMN final_url TEXT NOT NULL DEFAULT '';
+   175	  ''',
+   176	  // 3 (step 2): runs grouped into batches (one per timer tick, Check all now or Check now),
+   177	  // samples that may raise an alert, and alert events with the shop that dropped.
+   178	  '''
+   179	  CREATE TABLE batches (
+   180	    id INTEGER PRIMARY KEY,
+   181	    started_at TEXT NOT NULL,
+   182	    finished_at TEXT,
+   183	    trigger TEXT NOT NULL DEFAULT 'manual',
+   184	    status TEXT NOT NULL DEFAULT 'running',
+   185	    watches INTEGER NOT NULL DEFAULT 0,
+   186	    drops INTEGER NOT NULL DEFAULT 0,
+   187	    errors INTEGER NOT NULL DEFAULT 0,
+   188	    blocked INTEGER NOT NULL DEFAULT 0,
+   189	    note TEXT NOT NULL DEFAULT ''
+   190	  );
+   191	  ALTER TABLE runs ADD COLUMN batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
+   192	  ALTER TABLE runs ADD COLUMN errors INTEGER NOT NULL DEFAULT 0;
+   193	  ALTER TABLE runs ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
+   194	  CREATE INDEX runs_batch ON runs(batch_id);
+   195	  CREATE INDEX runs_watch ON runs(watch_id, id);
+   196	  ALTER TABLE samples ADD COLUMN alertable INTEGER NOT NULL DEFAULT 0;
+   197	  -- step 1's samples stay not alertable: it counted flagged unknowns as eligible, so they can't
+   198	  -- be a baseline for alerts; the first check after the upgrade sets a fresh one
+   199	  CREATE INDEX samples_run ON samples(run_id);
+   200	  ALTER TABLE alert_events ADD COLUMN offer_id INTEGER REFERENCES offers(id) ON DELETE SET NULL;
+   201	  ALTER TABLE alert_events ADD COLUMN shop TEXT NOT NULL DEFAULT '';
+   202	  ALTER TABLE alert_events ADD COLUMN url TEXT NOT NULL DEFAULT '';
+   203	  ALTER TABLE alert_events ADD COLUMN rule TEXT NOT NULL DEFAULT '';
+   204	  ALTER TABLE alert_events ADD COLUMN batch_id INTEGER REFERENCES batches(id) ON DELETE SET NULL;
+   205	  ALTER TABLE alert_events ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+   206	  ALTER TABLE alert_events ADD COLUMN notified INTEGER NOT NULL DEFAULT 0;
+   207	  ALTER TABLE alert_events ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+   208	  ALTER TABLE alert_events ADD COLUMN last_attempt_at TEXT;
+   209	  ALTER TABLE alert_events ADD COLUMN gave_up INTEGER NOT NULL DEFAULT 0;
+   210	  CREATE INDEX alert_events_watch ON alert_events(watch_id, seen);
+   211	  ''',
+   212	];
+   213	
+   214	/// The newest schema this build knows.
+   215	int get schemaVersion => _migrations.length;
+   216	
+   217	/// A store problem the CLI and the window can name: not_found, newer_schema, invalid.
+   218	/// A best price as a drop is judged: in the area's currency ([compared], at that check's rate)
+   219	/// and as the shop asked for it ([shopTotal] = item + known shipping, in [shopCurrency]).
+   220	final class AlertPrice {
+   221	  AlertPrice({required this.compared, required this.comparedCurrency, required this.offerId, required this.shopTotal, required this.shopCurrency});
+   222	  final int compared, offerId, shopTotal;
+   223	  final String comparedCurrency, shopCurrency;
+   224	}
+   225	
+   226	final class StoreError implements Exception {
+   227	  StoreError(this.code, [this.message = '']);
+   228	  final String code, message;
+   229	  @override
+   230	  String toString() => 'StoreError($code${message.isEmpty ? '' : ': $message'})';
+   231	}
+   232	
+   233	final class PriceStore {
+   234	  PriceStore._(this.db);
+   235	
+   236	  final Database db;
+   237	
+   238	  /// Opens (or creates) the database at [path] and migrates it. The folder must be ours and is
+   239	  /// made 0700, the database ours and 0600 (also when they existed with other modes); a link
+   240	  /// or someone else's file is refused (StoreError not_private).
+   241	  static PriceStore open(String path) {
+   242	    final dir = Directory(p.dirname(path));
+   243	    if (!dir.existsSync()) dir.createSync(recursive: true);
+   244	    try {
+   245	      ensurePrivateDir(dir.path);
+   246	      ensurePrivateFile(path);
+   247	      for (final side in ['$path-wal', '$path-shm']) {
+   248	        if (FileSystemEntity.typeSync(side, followLinks: false) != FileSystemEntityType.notFound) ensurePrivateFile(side);
+   249	      }
+   250	    } on PrivacyError catch (e) {
+   251	      throw StoreError(e.code == 'chmod_failed' ? 'chmod_failed' : 'not_private', e.path);
+   252	    }
+   253	    final db = sqlite3.open(path);
+   254	    return PriceStore._(db).._prepare(wal: true);
+   255	  }
+   256	
+   257	  /// An in-memory store (tests).
+   258	  static PriceStore memory() => PriceStore._(sqlite3.openInMemory()).._prepare(wal: false);
+   259	
+   260	  /// An in-memory store at an older schema [version] (migration tests); [migrate] brings it up.
+   261	  static PriceStore memoryAt(int version) {
+   262	    final s = PriceStore._(sqlite3.openInMemory());
+   263	    s.db.execute('PRAGMA foreign_keys = ON');
+   264	    s.migrate(upTo: version);
+   265	    return s;
+   266	  }
+   267	
+   268	  void _prepare({required bool wal}) {
+   269	    db.execute('PRAGMA busy_timeout = 5000');
+   270	    db.execute('PRAGMA foreign_keys = ON');
+   271	    // Switching to WAL and a lock upgrade between two first openers can answer SQLITE_BUSY at
+   272	    // once (no busy handler for a would-be deadlock): wait a little and try again.
+   273	    _retryBusy(() {
+   274	      if (wal) db.execute('PRAGMA journal_mode = WAL');
+   275	      migrate();
+   276	    });
+   277	  }
+   278	
+   279	  static void _retryBusy(void Function() body) {
+   280	    for (var attempt = 0;; attempt++) {
+   281	      try {
+   282	        return body();
+   283	      } on SqliteException catch (e) {
+   284	        if ((e.extendedResultCode & 0xff) != 5 || attempt >= 100) rethrow;
+   285	        sleep(const Duration(milliseconds: 50));
+   286	      }
+   287	    }
+   288	  }
+   289	
+   290	  /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
+   291	  /// database made by a newer build (it would not know its tables).
+   292	  void migrate({int? upTo}) {
+   293	    // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
+   294	    // new database at once must not both see version 0 and both run step 1.
+   295	    while (true) {
+   296	      final done = transaction(() {
+   297	        final v = db.userVersion;
+   298	        if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
+   299	        if (v == (upTo ?? _migrations.length)) return true;
+   300	        db.execute(_migrations[v]);
+   301	        if (v == 0) _seed();
+   302	        if (v == 2) _legacyTimesToUtc();
+   303	        db.userVersion = v + 1;
+   304	        return false;
+   305	      });
+   306	      if (done) return;
+   307	    }
+   308	  }
+   309	
+   310	  /// The moments step 1 stored, as columns.
+   311	  static const _momentColumns = {
+   312	    'watches': ['snoozed_until', 'created_at', 'updated_at', 'last_check_at'],
+   313	    'offers': ['last_checked_at'],
+   314	    'runs': ['started_at', 'finished_at'],
+   315	    'samples': ['at'],
+   316	    'alert_events': ['at'],
+   317	    'http_cache': ['fetched_at'],
+   318	    'robots': ['fetched_at'],
+   319	  };
+   320	
+   230	
+   231	Future<Map<String, Object?>> _command(Args a, PriceStore store, PriceWatchCore core, _Context ctx) async {
+   232	  final w = a.words;
+   233	  String sub() => w.length > 1 ? w[1] : 'list';
+   234	  int id(int at, String what) => w.length > at ? intArg(w[at], what) : throw UsageError('missing $what');
+   235	  switch (w.first) {
+   236	    case 'watches':
+   237	      switch (sub()) {
+   238	        case 'list':
+   239	          return {'watches': [for (final x in store.watches()) _watchOut(store, x)]};
+   240	        case 'add':
+   241	          final set = a.has('params') ? store.paramSet(intArg(a.one('params'), '--params')) : store.defaultParamSet();
+   242	          if (set == null) throw StoreError('not_found', 'parameter set');
+   243	          var base = set.applyTo(Watch(title: '', areaId: set.areaId));
+   244	          final area = store.area(a.has('area') ? intArg(a.one('area'), '--area') : base.areaId);
+   245	          final watch = Watch.fromJson(watchFlags(a, currency: area?.currency ?? 'EUR'), base: base);
+   246	          return {'watch': _watchOut(store, store.addWatch(watch))};
+   247	        case 'edit':
+   248	          final old = store.watch(id(2, 'watch id'));
+   249	          if (old == null) throw StoreError('not_found', 'watch');
+   250	          var base = old;
+   251	          if (a.has('params')) {
+   252	            final set = store.paramSet(intArg(a.one('params'), '--params'));
+   253	            if (set == null) throw StoreError('not_found', 'parameter set');
+   254	            base = set.applyTo(old);
+   255	          }
+   256	          final area = store.area(a.has('area') ? intArg(a.one('area'), '--area') : base.areaId);
+   257	          return {'watch': _watchOut(store, store.updateWatch(Watch.fromJson(watchFlags(a, currency: area?.currency ?? 'EUR'), base: base)))};
+   258	        case 'remove':
+   259	          store.removeWatch(id(2, 'watch id'));
+   260	          return {};
+   261	      }
+   262	    case 'preview':
+   263	      if (w.length < 2) throw UsageError('preview <url>');
+   264	      final p = await core.preview(w[1]);
+   265	      return {'preview': p.toJson()};
+   266	    case 'check':
+   267	      final r = await core.check(id(1, 'watch id'));
+   268	      if (r.status == 'not_found') throw StoreError('not_found', 'watch');
+   269	      if (r.status == 'busy') throw StoreError('busy', 'another check is running');
+   270	      return {'check': r.toJson()};
+   271	    case 'run':
+   272	      final trigger = a.one('trigger') ?? (a.has('due') ? 'timer' : 'cli');
+   273	      if (!const {'timer', 'tray', 'cli', 'manual'}.contains(trigger)) throw UsageError('--trigger timer|tray|cli');
+   274	      RunSummary r;
+   275	      if (a.has('due')) {
+   276	        // Pause all: the timer does nothing (Check all now still works when asked)
+   277	        if (ctx.settings.read()['checks_paused'] == true) {
+   278	          // nothing is checked, but drops still waiting for their notification go out
+   279	          final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+   280	          return {'run': {'status': 'paused', 'notification': notified}};
+   281	        }
+   282	        r = await core.runDue(trigger: trigger);
+   283	      } else if (a.has('all')) {
+   284	        r = await core.checkAll(trigger: trigger);
+   285	      } else {
+   286	        final watchId = id(1, 'watch id (or --due, --all)');
+   287	        if (store.watch(watchId) == null) throw StoreError('not_found', 'watch');
+   288	        r = await core.runWatches(() => [watchId], trigger: trigger, still: (_, _) => true);
+   289	      }
+   290	      // the queue: this run's drops and any an earlier run couldn't deliver
+   291	      final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+   292	      return {'run': {...r.toJson(), 'notification': notified}};
+   293	    case 'deliver':
+   294	      return {'notification': await _deliver(store, ctx)};
+   295	    case 'status':
+   296	      return {'status': statusOf(store, lockPath: ctx.paths.runnerLock, settings: ctx.settings.read(), now: ctx.clock())};
+   297	    case 'background':
+   298	      switch (sub() == 'list' ? 'status' : sub()) {
+   299	        case 'status':
+   300	          return {'background': ctx.settings.read()['background_checks'] == true, 'timer': (await ctx.background.status()).toJson()};
+   301	        case 'on' || 'off':
+   302	          final on = sub() == 'on';
+   303	          final t = await ctx.background.set(on);
+   304	          if (t.error.isNotEmpty) throw StoreError('systemctl', t.error);
+   305	          if (!t.installed) throw StoreError('not_installed', 'the timer is not installed: run tools/install-local');
+   306	          ctx.settings.set('background_checks', on);
+   307	          return {'background': on, 'timer': t.toJson()};
+   308	      }
+   309	    case 'alerts':
+   310	      final watchId = a.has('watch') ? intArg(a.one('watch'), '--watch') : null;
+   311	      switch (sub()) {
+   312	        case 'list':
+   313	          return {'alerts': [for (final e in store.alerts(watchId: watchId, unreadOnly: a.has('unread'))) e.toJson()]};
+   314	        case 'read':
+   315	          return {'marked': store.markRead(watchId: watchId)};
+   316	      }
+   317	    case 'snooze':
+   318	      final ids = [for (final x in w.skip(1)) intArg(x, 'watch id')];
+   319	      if (ids.isEmpty) throw UsageError('snooze <watch-id>… [--for 1d|off]');
+   320	      for (final i in ids) {
+   321	        if (store.watch(i) == null) throw StoreError('not_found', 'watch $i');
+   322	      }
+   323	      final span = a.one('for') ?? '1d';
+   324	      final until = span == 'off' ? null : ctx.clock().add(parseSpan(span));
+   325	      store.setSnoozed(ids, until);
+   326	      return {'snoozed': ids, 'until': until?.toUtc().toIso8601String()};
+   327	    case 'pause-all':
+   328	      if (w.length < 2) throw UsageError('pause-all on|off');
+   329	      ctx.settings.set('checks_paused', onOff(w[1], 'pause-all'));
+   330	      return {'paused': ctx.settings.read()['checks_paused']};
+   331	    case 'areas':
+   332	      List<String> countries() => [for (final c in (a.one('countries') ?? '').split(RegExp(r'[,\s]+'))) if (c.isNotEmpty) c.toUpperCase()];
+   333	      switch (sub()) {
+   334	        case 'list':
+   335	          return {'areas': [for (final x in store.areas()) x.toJson()]};
+   336	        case 'add':
+   337	          return {'area': store.addArea(Area(name: a.one('name') ?? '', countries: countries(), currency: (a.one('currency') ?? '').toUpperCase())).toJson()};
+   338	        case 'edit':
+   339	          final old = store.area(id(2, 'area id'));
+   340	          if (old == null) throw StoreError('not_found', 'area');
+   341	          return {
+   342	            'area': store.updateArea(old.copyWith(name: a.one('name'), countries: a.has('countries') ? countries() : null, currency: a.one('currency')?.toUpperCase())).toJson(),
+   343	          };
+   344	        case 'remove':
+   345	          store.removeArea(id(2, 'area id'));
+   346	          return {};
+   347	      }
+   348	    case 'vendors':
+   349	      switch (sub()) {
+   350	        case 'list':
+   351	          return {'vendor_lists': [for (final l in store.vendorLists()) l.toJson()]};
+   352	        case 'add-list':
+   353	          return {'vendor_list': store.addVendorList(a.one('name') ?? '', mode: a.one('mode') ?? 'prefer').toJson()};
+   354	        case 'edit-list':
+   355	          return {'vendor_list': store.updateVendorList(id(2, 'list id'), name: a.one('name'), mode: a.one('mode')).toJson()};
+   356	        case 'remove-list':
+   357	          store.removeVendorList(id(2, 'list id'));
+   358	          return {};
+   359	        case 'add':
+   360	          return {
+   361	            'vendor': store.addVendor(id(2, 'list id'), Vendor(name: a.one('name') ?? '', domains: a.all('domain'), note: a.one('note') ?? '', linkOnly: a.has('link-only'))).toJson(),
+   362	          };
+   363	        case 'edit':
+   364	          final vid = id(2, 'vendor id');
+   365	          final old = store.vendorLists().expand((l) => l.vendors).where((v) => v.id == vid).firstOrNull;
+   366	          if (old == null) throw StoreError('not_found', 'vendor');
+   367	          return {
+   368	            'vendor': store.updateVendor(old.copyWith(name: a.one('name'), domains: a.has('domain') ? a.all('domain') : null, note: a.one('note'), linkOnly: a.has('link-only') ? true : (a.has('no-link-only') ? false : null))).toJson(),
+   369	          };
+   370	        case 'remove':
+   371	          store.removeVendor(id(2, 'vendor id'));
+   372	          return {};
+   373	        case 'move':
+   374	          store.moveVendor(id(2, 'vendor id'), id(3, 'position'));
+   375	          return {};
+   376	      }
+   377	    case 'params':
+   378	      switch (sub()) {
+   379	        case 'list':
+   380	          return {'param_sets': [for (final s in store.paramSets()) s.toJson()]};
+   381	        case 'add' || 'edit':
+   382	          final editing = sub() == 'edit';
+   383	          final old = editing ? store.paramSet(id(2, 'set id')) : store.defaultParamSet();
+   384	          if (old == null) throw StoreError('not_found', 'parameter set');
+   385	          final area = store.area(a.has('area') ? intArg(a.one('area'), '--area') : old.areaId);
+   386	          final w = Watch.fromJson(watchFlags(a, currency: area?.currency ?? 'EUR'), base: old.applyTo(Watch(title: old.name, areaId: old.areaId)));
+   387	          final set = ParamSet.fromWatch(w, id: editing ? old.id : 0, name: a.one('name') ?? (editing ? old.name : ''), isDefault: a.has('default') || (editing && old.isDefault));
+   388	          return {'param_set': (editing ? store.updateParamSet(set) : store.addParamSet(set)).toJson()};
+   389	        case 'remove':
+   390	          store.removeParamSet(id(2, 'set id'));
+   391	          return {};
+   392	        case 'default':
+   393	          store.setDefaultParamSet(id(2, 'set id'));
+   394	          return {};
+   395	      }
+   396	  }
+   397	  throw UsageError('unknown command: ${w.join(' ')}');
+   398	}
+   100	    pub open: i64,
+   101	    pub server: String,
+   102	}
+   103	
+   104	/// Whether a signal from [sender] may act on [pending]: it must come from the server that showed it.
+   105	pub fn from_its_server(sender: Option<&str>, pending: &Pending) -> bool {
+   106	    sender.is_some_and(|s| !s.is_empty() && s == pending.server)
+   107	}
+   108	
+   109	/// Who may hand the relay a notification: a process of this user that is the installed core,
+   110	/// or `gdbus` started by it (the core sends with `gdbus call`).
+   111	#[derive(Clone, Debug, PartialEq, Eq)]
+   112	pub struct Policy {
+   113	    pub uid: u32,
+   114	    /// The core's program, resolved (links followed).
+   115	    pub cores: Vec<std::path::PathBuf>,
+   116	}
+   117	
+   118	/// The program a pid runs (`/proc/<pid>/exe`, " (deleted)" cut off: an install replaced it).
+   119	pub fn exe_of(pid: u32) -> Option<std::path::PathBuf> {
+   120	    let link = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+   121	    let text = link.to_string_lossy();
+   122	    Some(std::path::PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text)))
+   123	}
+   124	
+   125	/// A pid's parent (`/proc/<pid>/stat`, the field after the state).
+   126	pub fn parent_of(pid: u32) -> Option<u32> {
+   127	    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+   128	    stat.rsplit_once(") ")?.1.split_whitespace().nth(1)?.parse().ok()
+   129	}
+   130	
+   131	/// [program] as a resolved path: as given when it has a slash, else found on PATH.
+   132	pub fn resolve(program: &std::path::Path) -> Option<std::path::PathBuf> {
+   133	    if program.components().count() > 1 {
+   134	        return std::fs::canonicalize(program).ok();
+   135	    }
+   136	    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file()).and_then(|p| std::fs::canonicalize(p).ok())
+   137	}
+   138	
+   139	impl Policy {
+   140	    /// This user and the core the bar starts; `MAPRISMA_PRICE_WATCH_RELAY_CALLER` names one more
+   141	    /// allowed program (tests on a private bus).
+   142	    pub fn session(programs: &Programs) -> Self {
+   143	        let mut cores: Vec<_> = resolve(&programs.core).into_iter().collect();
+   144	        if let Some(extra) = std::env::var_os("MAPRISMA_PRICE_WATCH_RELAY_CALLER").and_then(|p| std::fs::canonicalize(p).ok()) {
+   145	            cores.push(extra);
+   146	        }
+   147	        Policy { uid: unsafe { libc::getuid() }, cores }
+   148	    }
+   149	
+   150	    /// The decision, from the caller's uid, program and its parent's program.
+   151	    pub fn allows(&self, uid: u32, exe: Option<&std::path::Path>, parent: Option<&std::path::Path>) -> bool {
+   152	        let ours = |p: Option<&std::path::Path>| p.is_some_and(|p| self.cores.iter().any(|c| c == p));
+   153	        uid == self.uid && (ours(exe) || (exe.and_then(|e| e.file_name()).is_some_and(|n| n == "gdbus") && ours(parent)))
+   154	    }
+   155	}
+   156	
+   157	/// The command a click on [key] starts (None: not ours to act on).
+   158	pub fn action_command(key: &str, pending: &Pending, programs: &Programs) -> Option<Command> {
+   159	    match key {
+   160	        "default" | "open" => Some(programs.show_watch(pending.open)),
+   161	        "snooze" if !pending.watches.is_empty() => Some(programs.snooze(&pending.watches)),
+   162	        _ => None,
+   163	    }
+   164	}
+   165	
+   166	/// Notifications shown and not closed yet (id → what their buttons act on); at most [KEEP].
+   167	pub type Shown = Arc<Mutex<HashMap<u32, Pending>>>;
+   168	const KEEP: usize = 64;
+   169	
+   170	/// org.freedesktop.Notifications.Notify's arguments for [p].
+   171	pub fn notify_args(p: &Payload) -> (String, u32, String, String, String, Vec<String>, HashMap<&'static str, Value<'static>>, i32) {
+   172	    let actions = p.actions.iter().flat_map(|(k, l)| [k.clone(), l.clone()]).collect();
+   173	    let mut hints = HashMap::new();
+   174	    hints.insert("desktop-entry", Value::from(p.desktop_entry.clone()));
+   175	    hints.insert("category", Value::from("x-maprisma.price-drop"));
+   176	    hints.insert("urgency", Value::U8(1));
+   177	    (p.app_name.clone(), 0, p.icon.clone(), p.summary.clone(), p.body.clone(), actions, hints, -1)
+   178	}
+   179	
+   180	struct Relay {
+   181	    shown: Shown,
+   182	    policy: Policy,
+   183	}
+   184	
+   185	/// The caller of a method: its uid and pid from the bus daemon.
+   186	async fn caller(connection: &Connection, sender: &str) -> Option<(u32, u32)> {
+   187	    let dbus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+   188	    let name = zbus::names::BusName::try_from(sender).ok()?;
+   189	    let uid = dbus.get_connection_unix_user(name.clone()).await.ok()?;
+   190	    let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
+   191	    Some((uid, pid))
+   192	}
+   193	
+   194	#[zbus::interface(name = "com.maprisma.PriceWatch.Tray")]
+   195	impl Relay {
+   196	    /// Shows the core's notification with its buttons; returns the notification server's id.
+   197	    async fn notify(&self, #[zbus(connection)] connection: &Connection, #[zbus(header)] header: zbus::message::Header<'_>, payload: String) -> zbus::fdo::Result<u32> {
+   198	        // only the core (or the gdbus it started), as this user
+   199	        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
+   200	        let allowed = match caller(connection, &sender).await {
+   201	            Some((uid, pid)) => {
+   202	                let exe = exe_of(pid);
+   203	                let parent = parent_of(pid).and_then(exe_of);
+   204	                self.policy.allows(uid, exe.as_deref(), parent.as_deref())
+   205	            }
+   206	            None => false,
+   207	        };
+   208	        if !allowed {
+   209	            return Err(zbus::fdo::Error::AccessDenied("only maprisma-price-watch-core may send Price Watch notifications".into()));
+   210	        }
+   211	        let p = parse_payload(&payload).ok_or_else(|| zbus::fdo::Error::InvalidArgs("not a Price Watch notification".into()))?;
+   212	        let reply = connection
+   213	            .call_method(Some(NOTIFICATIONS), NOTIFICATIONS_PATH, Some(NOTIFICATIONS), "Notify", &notify_args(&p))
+   214	            .await
+   215	            .map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+   216	        let id: u32 = reply.body().deserialize().map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+   217	        // the server that answered: only its ActionInvoked counts for this id
+   218	        let server = reply.header().sender().map(|s| s.to_string()).unwrap_or_default();
+   219	        let mut shown = self.shown.lock().unwrap();
+   220	        if shown.len() >= KEEP {
+   221	            shown.clear();
+   222	        }
+   223	        shown.insert(id, Pending { watches: p.watches, open: p.open, server });
+   224	        Ok(id)
+   225	    }
+   226	}
+   227	
+   228	/// Puts the relay on [connection] and claims its name. Ok(false): another bar process has it.
+   229	pub async fn serve(connection: &Connection, shown: Shown, policy: Policy) -> zbus::Result<bool> {
+   230	    connection.object_server().at(PATH, Relay { shown, policy }).await?;
+   231	    match connection.request_name_with_flags(NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into()).await {
+   232	        Ok(_) => Ok(true),
+   233	        Err(zbus::Error::NameTaken) => Ok(false),
+   234	        Err(e) => Err(e),
+   235	    }
+   236	}
+   237	
+   238	/// A notification event: (id, Some(action key)) for ActionInvoked, (id, None) for NotificationClosed.
+   239	pub fn decode(message: &zbus::Message) -> Option<(u32, Option<String>)> {
+   240	    let header = message.header();
+   241	    match header.member()?.as_str() {
+   242	        "ActionInvoked" => message.body().deserialize::<(u32, String)>().ok().map(|(id, key)| (id, Some(key))),
+   243	        "NotificationClosed" => message.body().deserialize::<(u32, u32)>().ok().map(|(id, _)| (id, None)),
+   244	        _ => None,
+   245	    }
+   246	}
+   247	
+   248	/// Acts on the clicks of the notifications this relay showed: only signals from the server
+   249	/// that showed them count (anyone on the bus can send a signal); when the notification server
+   250	/// changes owner (a restart), every pending notification is forgotten, as its ids may be
+   251	/// reused. Returns only when the bus fails.
+   252	pub async fn listen(connection: &Connection, shown: Shown, programs: Programs, spawn: impl Fn(Command)) -> zbus::Result<()> {
+   253	    use zbus::{MatchRule, MessageStream, message::Type};
+   254	    let mut streams = vec![];
+   255	    for member in ["ActionInvoked", "NotificationClosed"] {
+   256	        let rule = MatchRule::builder().msg_type(Type::Signal).interface(NOTIFICATIONS)?.path(NOTIFICATIONS_PATH)?.member(member)?.build();
+   257	        streams.push(MessageStream::for_match_rule(rule, connection, Some(32)).await?);
+   258	    }
+   259	    let owner_rule = MatchRule::builder()
+   260	        .msg_type(Type::Signal)
+   261	        .sender("org.freedesktop.DBus")?
+   262	        .interface("org.freedesktop.DBus")?
+   263	        .member("NameOwnerChanged")?
+   264	        .add_arg(NOTIFICATIONS)?
+   265	        .build();
+   266	    streams.push(MessageStream::for_match_rule(owner_rule, connection, Some(8)).await?);
+   267	    let mut messages = futures_util::stream::select_all(streams);
+   268	    while let Some(message) = messages.next().await {
+   269	        let message = message?;
+   270	        let header = message.header();
+   271	        if header.member().is_some_and(|m| m.as_str() == "NameOwnerChanged") {
+   272	            shown.lock().unwrap().clear();
+   273	            continue;
+   274	        }
+   275	        let sender = header.sender().map(|s| s.to_string());
+   276	        let Some((id, key)) = decode(&message) else { continue };
+   277	        let pending = shown.lock().unwrap().get(&id).cloned();
+   278	        let Some(pending) = pending else { continue };
+   279	        if !from_its_server(sender.as_deref(), &pending) {
+   280	            continue;
+   281	        }
+   282	        match key {
+   283	            // a button: act once; the server closes the notification itself
+   284	            Some(key) => {
+   285	                if let Some(command) = action_command(&key, &pending, &programs) {
+   286	                    shown.lock().unwrap().remove(&id);
+   287	                    spawn(command);
+   288	                }
+   289	            }
+   290	            None => {
+   291	                shown.lock().unwrap().remove(&id);
+   292	            }
+   293	        }
+   294	    }
+   295	    Ok(())
+   296	}
+   297	
+   298	/// Starts [c], or says why not.
+   299	pub fn spawn_logged(c: Command) {
+   300	    if let Err(e) = c.spawn() {
+   301	        eprintln!("maprisma-price-watch: could not start {}: {e}", c.program.display());
+   302	    }
+   303	}
+   304	
+   305	#[cfg(test)]
+   306	mod tests {
+   307	    use super::*;
+   308	
+   309	    const PAYLOAD: &str = r#"{"app_name":"Maprisma Price Watch","icon":"com.maprisma.PriceWatch","desktop_entry":"com.maprisma.PriceWatch",
+   310	        "summary":"Guitar now €249.00 (−14 %) at Thomann","body":"Before: €289.00","watches":[4,2],"open":4,
+
+exec
+/usr/bin/bash -lc "nl -ba packages/maprisma_price_watch_core/lib/src/notify.dart | tail -160; nl -ba packages/maprisma_price_watch_core/lib/src/runner_lock.dart; nl -ba packages/maprisma_price_watch_core/lib/src/store.dart | sed -n '210,315p'; rg -n 'compile|dart run|core' tools/install-local bin/* bar/src/programs.rs" in /mnt/Data/Projects/maprisma-price-watch
+ exited 2 in 0ms:
+    46	  final int openWatch;
+    47	
+    48	  Map<String, Object?> toJson() => {
+    49	    'app_name': appName,
+    50	    'icon': notificationIcon,
+    51	    'desktop_entry': desktopEntry,
+    52	    'summary': summary,
+    53	    'body': body,
+    54	    'watches': watchIds,
+    55	    'open': openWatch,
+    56	    'actions': [
+    57	      ['default', tr('Open')],
+    58	      ['open', tr('Open')],
+    59	      ['snooze', tr('Snooze 1 day')],
+    60	    ],
+    61	  };
+    62	}
+    63	
+    64	String _price(int minor, String currency) => formatMoney(minor, currency, language: currentLanguage);
+    65	
+    66	/// "−14 %" (a real minus sign).
+    67	String percentText(int percent) => '−$percent %';
+    68	
+    69	/// One drop as a line: "`<product>` now €249.00 (−14 %) at `<shop>`".
+    70	String dropLine(NamedDrop d) {
+    71	  final e = d.event;
+    72	  final price = _price(e.newMinor!, e.currency);
+    73	  return e.shop.isEmpty
+    74	      ? trf('{0} now {1} ({2})', [d.title, price, percentText(e.percent)])
+    75	      : trf('{0} now {1} ({2}) at {3}', [d.title, price, percentText(e.percent), e.shop]);
+    76	}
+    77	
+    78	/// How many drops a grouped notification names before "and N more".
+    79	const groupTop = 3;
+    80	
+    81	/// The notification for [drops] (the muted ones are left out by the caller); null: none.
+    82	NotificationText? notificationFor(List<NamedDrop> drops) {
+    83	  if (drops.isEmpty) return null;
+    84	  final sorted = [...drops]..sort((a, b) {
+    85	    final r = b.event.percent.compareTo(a.event.percent);
+    86	    return r != 0 ? r : a.event.watchId.compareTo(b.event.watchId);
+    87	  });
+    88	  final watches = <int>[];
+    89	  for (final d in sorted) {
+    90	    if (!watches.contains(d.event.watchId)) watches.add(d.event.watchId);
+    91	  }
+    92	  if (sorted.length == 1) {
+    93	    final e = sorted.single.event;
+    94	    return NotificationText(
+    95	      summary: dropLine(sorted.single),
+    96	      body: e.oldMinor == null ? '' : trf('Before: {0}', [_price(e.oldMinor!, e.currency)]),
+    97	      watchIds: watches,
+    98	      openWatch: e.watchId,
+    99	    );
+   100	  }
+   101	  final lines = [for (final d in sorted.take(groupTop)) dropLine(d)];
+   102	  if (sorted.length > groupTop) lines.add(trf('and {0} more', [sorted.length - groupTop]));
+   103	  return NotificationText(
+   104	    summary: trf('{0} products dropped in price', [sorted.length]),
+   105	    body: lines.join('\n'),
+   106	    watchIds: watches,
+   107	    openWatch: sorted.first.event.watchId,
+   108	  );
+   109	}
+   110	
+   111	/// A string in GVariant's text form (what `gdbus call` reads): single quotes, with \ and '
+   112	/// escaped and control characters as \uXXXX.
+   113	String gvariantString(String s) {
+   114	  final out = StringBuffer("'");
+   115	  for (final rune in s.runes) {
+   116	    if (rune == 0x5c) {
+   117	      out.write(r'\\');
+   118	    } else if (rune == 0x27) {
+   119	      out.write(r"\'");
+   120	    } else if (rune < 0x20 || rune == 0x7f) {
+   121	      out.write('\\u${rune.toRadixString(16).padLeft(4, '0')}');
+   122	    } else {
+   123	      out.writeCharCode(rune);
+   124	    }
+   125	  }
+   126	  out.write("'");
+   127	  return out.toString();
+   128	}
+   129	
+   130	/// Runs a program (argv, no shell) and gives its result; tests fake it.
+   131	typedef ProcessRunner = Future<ProcessResult> Function(String executable, List<String> arguments);
+   132	
+   133	Future<ProcessResult> _run(String executable, List<String> arguments) => Process.run(executable, arguments);
+   134	
+   135	/// Sends notifications through the bar process or plainly (see the library comment).
+   136	final class Notifier {
+   137	  Notifier({ProcessRunner? run, this.gdbus = 'gdbus'}) : _runner = run ?? _run;
+   138	  final ProcessRunner _runner;
+   139	  final String gdbus;
+   140	
+   141	  /// The `gdbus call` arguments that hand [n] to the bar process.
+   142	  List<String> trayArgs(NotificationText n) => [
+   143	    'call', '--session', '--timeout', '5',
+   144	    '--dest', trayBusName, '--object-path', trayObjectPath,
+   145	    '--method', '$trayInterface.Notify', gvariantString(jsonEncode(n.toJson())),
+   146	  ];
+   147	
+   148	  /// The `gdbus call` arguments of a plain notification (no buttons: nobody would hear them).
+   149	  List<String> plainArgs(NotificationText n) => [
+   150	    'call', '--session', '--timeout', '5',
+   151	    '--dest', 'org.freedesktop.Notifications', '--object-path', '/org/freedesktop/Notifications',
+   152	    '--method', 'org.freedesktop.Notifications.Notify',
+   153	    gvariantString(appName), '0', gvariantString(notificationIcon), gvariantString(n.summary), gvariantString(n.body),
+   154	    '@as []',
+   155	    "{'desktop-entry': <${gvariantString(desktopEntry)}>, 'category': <'x-maprisma.price-drop'>, 'urgency': <byte 1>}",
+   156	    'int32 -1',
+   157	  ];
+   158	
+   159	  /// Shows [n]: 'tray' (with buttons), 'plain', or 'failed'.
+   160	  Future<String> send(NotificationText n) async {
+   161	    try {
+   162	      final viaTray = await _runner(gdbus, trayArgs(n));
+   163	      if (viaTray.exitCode == 0) return 'tray';
+   164	      final plain = await _runner(gdbus, plainArgs(n));
+   165	      return plain.exitCode == 0 ? 'plain' : 'failed';
+   166	    } on ProcessException {
+   167	      return 'failed';
+   168	    }
+   169	  }
+   170	}
+   171	
+   172	/// Delivery gives up on a drop after this many failed attempts or when it is this old.
+   173	const maxAttempts = 8;
+   174	const maxAge = Duration(hours: 24);
+   175	
+   176	/// When a drop that failed [attempts] times may be tried again: 1, 2, 4, … minutes, at most an hour.
+   177	Duration retryAfter(int attempts) => Duration(minutes: attempts <= 0 ? 0 : (1 << (attempts - 1)).clamp(1, 60));
+   178	
+   179	/// The notification queue: every drop that is neither muted, nor notified, nor given up
+   180	/// (from this run or an earlier one that failed or was killed) is shown in one notification.
+   181	/// Each watch is read again first: deleted → given up, snoozed or alerts off now → muted. A
+   182	/// failed send is recorded and retried later (retryAfter), given up after [maxAttempts] or
+   183	/// [maxAge]. Returns: none · tray · plain · failed · waiting (a retry isn't due yet).
+   184	Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now) async {
+   185	  final ready = <NamedDrop>[];
+   186	  var waiting = false;
+   187	  for (final d in store.pendingAlerts()) {
+   188	    final w = store.watch(d.watchId);
+   189	    if (w == null || d.newMinor == null || now.difference(d.at) > maxAge || d.attempts >= maxAttempts) {
+   190	      store.giveUp([d.id]);
+   191	    } else if (w.snoozed(now) || !w.notify) {
+   192	      store.mute([d.id]);
+   193	    } else if (d.lastAttemptAt != null && now.isBefore(d.lastAttemptAt!.add(retryAfter(d.attempts)))) {
+   194	      waiting = true;
+   195	    } else {
+   196	      ready.add(NamedDrop(d, w.title));
+   197	    }
+   198	  }
+   199	  final text = notificationFor(ready);
+   200	  if (text == null) return waiting ? 'waiting' : 'none';
+   201	  final ids = [for (final d in ready) d.event.id];
+   202	  final how = await notifier.send(text);
+   203	  how == 'failed' ? store.recordAttempts(ids, now) : store.markNotified(ids);
+   204	  return how;
+   205	}
+     1	/// One checking run at a time across processes (the window, the CLI, step 2's timer):
+     2	/// `flock(LOCK_EX | LOCK_NB)` on `~/.local/state/maprisma-price-watch/runner.lock`. The kernel
+     3	/// drops the lock when the process ends, so a crash never leaves it stuck.
+     4	///
+     5	/// The holder writes its pid into the file (emptied again on release), so the bar icon can tell
+     6	/// "a run is going on" without taking the lock itself: [RunnerLock.holder] reads that pid and
+     7	/// finds its flock in /proc/locks (a stale pid without a lock there counts as nobody).
+     8	library;
+     9	
+    10	import 'dart:convert';
+    11	import 'dart:ffi';
+    12	import 'dart:io';
+    13	
+    14	final _libc = DynamicLibrary.open('libc.so.6');
+    15	final _open = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Int32, Int32), int Function(Pointer<Uint8>, int, int)>('open');
+    16	final _flock = _libc.lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>('flock');
+    17	final _close = _libc.lookupFunction<Int32 Function(Int32), int Function(int)>('close');
+    18	final _malloc = _libc.lookupFunction<Pointer<Void> Function(IntPtr), Pointer<Void> Function(int)>('malloc');
+    19	final _free = _libc.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('free');
+    20	final _ftruncate = _libc.lookupFunction<Int32 Function(Int32, Int64), int Function(int, int)>('ftruncate');
+    21	final _pwrite = _libc.lookupFunction<IntPtr Function(Int32, Pointer<Uint8>, IntPtr, Int64), int Function(int, Pointer<Uint8>, int, int)>('pwrite');
+    22	
+    23	const _oRdwr = 2, _oCreat = 0x40, _oNofollow = 0x20000, _oCloexec = 0x80000;
+    24	const _lockEx = 2, _lockNb = 4;
+    25	
+    26	final class RunnerLock {
+    27	  RunnerLock._(this._fd, this.path);
+    28	  int _fd;
+    29	  final String path;
+    30	
+    31	  /// The lock, or null when another run holds it.
+    32	  static RunnerLock? tryAcquire(String path) {
+    33	    final dir = Directory(File(path).parent.path);
+    34	    if (!dir.existsSync()) dir.createSync(recursive: true);
+    35	    final bytes = utf8.encode(path);
+    36	    final name = _malloc(bytes.length + 32).cast<Uint8>();
+    37	    if (name.address == 0) throw StateError('out of memory');
+    38	    // the buffer also carries the pid written below (32 bytes more than the path)
+    39	    try {
+    40	      name.asTypedList(bytes.length + 1)
+    41	        ..setAll(0, bytes)
+    42	        ..[bytes.length] = 0;
+    43	      final fd = _open(name, _oRdwr | _oCreat | _oNofollow | _oCloexec, 384); // 0600
+    44	      if (fd < 0) throw FileSystemException('cannot open the runner lock', path);
+    45	      if (_flock(fd, _lockEx | _lockNb) != 0) {
+    46	        _close(fd);
+    47	        return null;
+    48	      }
+    49	      final mine = utf8.encode('$pid\n');
+    50	      name.asTypedList(mine.length).setAll(0, mine);
+    51	      _ftruncate(fd, 0);
+    52	      _pwrite(fd, name, mine.length, 0);
+    53	      return RunnerLock._(fd, path);
+    54	    } finally {
+    55	      _free(name.cast());
+    56	    }
+    57	  }
+    58	
+    59	  bool get held => _fd >= 0;
+    60	
+    61	  void release() {
+    62	    if (_fd < 0) return;
+    63	    _ftruncate(_fd, 0);
+    64	    _close(_fd);
+    65	    _fd = -1;
+    66	  }
+    67	
+    68	  /// The pid of the process holding the lock at [path], without touching the lock (null:
+    69	  /// nobody). [procLocks]: the text of /proc/locks (tests).
+    70	  static int? holder(String path, {String? procLocks}) {
+    71	    final int? who;
+    72	    try {
+    73	      who = int.tryParse(File(path).readAsStringSync().trim());
+    74	    } on FileSystemException {
+    75	      return null;
+    76	    }
+    77	    if (who == null) return null;
+    78	    String locks;
+    79	    try {
+    80	      locks = procLocks ?? File('/proc/locks').readAsStringSync();
+    81	    } on FileSystemException {
+    82	      return null;
+    83	    }
+    84	    return flockHeldBy(locks, who) ? who : null;
+    85	  }
+    86	}
+    87	
+    88	/// Whether /proc/locks lists an exclusive flock of [pid] ("1: FLOCK  ADVISORY  WRITE 1234 …").
+    89	bool flockHeldBy(String procLocks, int pid) {
+    90	  for (final line in procLocks.split('\n')) {
+    91	    final f = line.trim().split(RegExp(r'\s+'));
+    92	    // "1:" "FLOCK" "ADVISORY" "WRITE" "<pid>" "<dev:inode>" …; blocked waiters start with "->"
+    93	    if (f.length >= 6 && f[0] != '->' && f[1] == 'FLOCK' && f[3] == 'WRITE' && f[4] == '$pid') return true;
+    94	  }
+    95	  return false;
+    96	}
+   210	  CREATE INDEX alert_events_watch ON alert_events(watch_id, seen);
+   211	  ''',
+   212	];
+   213	
+   214	/// The newest schema this build knows.
+   215	int get schemaVersion => _migrations.length;
+   216	
+   217	/// A store problem the CLI and the window can name: not_found, newer_schema, invalid.
+   218	/// A best price as a drop is judged: in the area's currency ([compared], at that check's rate)
+   219	/// and as the shop asked for it ([shopTotal] = item + known shipping, in [shopCurrency]).
+   220	final class AlertPrice {
+   221	  AlertPrice({required this.compared, required this.comparedCurrency, required this.offerId, required this.shopTotal, required this.shopCurrency});
+   222	  final int compared, offerId, shopTotal;
+   223	  final String comparedCurrency, shopCurrency;
+   224	}
+   225	
+   226	final class StoreError implements Exception {
+   227	  StoreError(this.code, [this.message = '']);
+   228	  final String code, message;
+   229	  @override
+   230	  String toString() => 'StoreError($code${message.isEmpty ? '' : ': $message'})';
+   231	}
+   232	
+   233	final class PriceStore {
+   234	  PriceStore._(this.db);
+   235	
+   236	  final Database db;
+   237	
+   238	  /// Opens (or creates) the database at [path] and migrates it. The folder must be ours and is
+   239	  /// made 0700, the database ours and 0600 (also when they existed with other modes); a link
+   240	  /// or someone else's file is refused (StoreError not_private).
+   241	  static PriceStore open(String path) {
+   242	    final dir = Directory(p.dirname(path));
+   243	    if (!dir.existsSync()) dir.createSync(recursive: true);
+   244	    try {
+   245	      ensurePrivateDir(dir.path);
+   246	      ensurePrivateFile(path);
+   247	      for (final side in ['$path-wal', '$path-shm']) {
+   248	        if (FileSystemEntity.typeSync(side, followLinks: false) != FileSystemEntityType.notFound) ensurePrivateFile(side);
+   249	      }
+   250	    } on PrivacyError catch (e) {
+   251	      throw StoreError(e.code == 'chmod_failed' ? 'chmod_failed' : 'not_private', e.path);
+   252	    }
+   253	    final db = sqlite3.open(path);
+   254	    return PriceStore._(db).._prepare(wal: true);
+   255	  }
+   256	
+   257	  /// An in-memory store (tests).
+   258	  static PriceStore memory() => PriceStore._(sqlite3.openInMemory()).._prepare(wal: false);
+   259	
+   260	  /// An in-memory store at an older schema [version] (migration tests); [migrate] brings it up.
+   261	  static PriceStore memoryAt(int version) {
+   262	    final s = PriceStore._(sqlite3.openInMemory());
+   263	    s.db.execute('PRAGMA foreign_keys = ON');
+   264	    s.migrate(upTo: version);
+   265	    return s;
+   266	  }
+   267	
+   268	  void _prepare({required bool wal}) {
+   269	    db.execute('PRAGMA busy_timeout = 5000');
+   270	    db.execute('PRAGMA foreign_keys = ON');
+   271	    // Switching to WAL and a lock upgrade between two first openers can answer SQLITE_BUSY at
+   272	    // once (no busy handler for a would-be deadlock): wait a little and try again.
+   273	    _retryBusy(() {
+   274	      if (wal) db.execute('PRAGMA journal_mode = WAL');
+   275	      migrate();
+   276	    });
+   277	  }
+   278	
+   279	  static void _retryBusy(void Function() body) {
+   280	    for (var attempt = 0;; attempt++) {
+   281	      try {
+   282	        return body();
+   283	      } on SqliteException catch (e) {
+   284	        if ((e.extendedResultCode & 0xff) != 5 || attempt >= 100) rethrow;
+   285	        sleep(const Duration(milliseconds: 50));
+   286	      }
+   287	    }
+   288	  }
+   289	
+   290	  /// Brings the schema up to [schemaVersion], each step in its own transaction; refuses a
+   291	  /// database made by a newer build (it would not know its tables).
+   292	  void migrate({int? upTo}) {
+   293	    // The version is read inside the write lock (BEGIN IMMEDIATE): a window and a CLI opening a
+   294	    // new database at once must not both see version 0 and both run step 1.
+   295	    while (true) {
+   296	      final done = transaction(() {
+   297	        final v = db.userVersion;
+   298	        if (v > _migrations.length) throw StoreError('newer_schema', 'database version $v, this build knows ${_migrations.length}');
+   299	        if (v == (upTo ?? _migrations.length)) return true;
+   300	        db.execute(_migrations[v]);
+   301	        if (v == 0) _seed();
+   302	        if (v == 2) _legacyTimesToUtc();
+   303	        db.userVersion = v + 1;
+   304	        return false;
+   305	      });
+   306	      if (done) return;
+   307	    }
+   308	  }
+   309	
+   310	  /// The moments step 1 stored, as columns.
+   311	  static const _momentColumns = {
+   312	    'watches': ['snoozed_until', 'created_at', 'updated_at', 'last_check_at'],
+   313	    'offers': ['last_checked_at'],
+   314	    'runs': ['started_at', 'finished_at'],
+   315	    'samples': ['at'],
+rg: bin/*: No such file or directory (os error 2)
+bar/src/programs.rs:2://! start toggles it or hands it words such as `--show-watch 3`) and the core
+bar/src/programs.rs:3://! (`maprisma-price-watch-core`). Each is looked for next to the bar program (an install puts them
+bar/src/programs.rs:8:pub const CORE: &str = "maprisma-price-watch-core";
+bar/src/programs.rs:42:    pub core: PathBuf,
+bar/src/programs.rs:47:        Programs { window: program(WINDOW, exe, home), core: program(CORE, exe, home) }
+bar/src/programs.rs:58:    fn core_with(&self, args: Vec<String>) -> Command {
+bar/src/programs.rs:59:        Command { program: self.core.clone(), args }
+bar/src/programs.rs:83:        self.core_with(vec!["run".into(), "--all".into(), "--trigger".into(), "tray".into()])
+bar/src/programs.rs:88:        self.core_with(vec!["pause-all".into(), if on { "on" } else { "off" }.into()])
+bar/src/programs.rs:96:        self.core_with(args)
+bar/src/programs.rs:101:        self.core_with(vec!["deliver".into()])
+bar/src/programs.rs:105:        self.core_with(vec!["status".into()])
+bar/src/programs.rs:132:        let p = Programs { window: "w".into(), core: "c".into() };
+tools/install-local:6:# ~/.local/lib/maprisma-price-watch            the Flutter bundle, with bin/maprisma-price-watch-core
+tools/install-local:7:#                                              (the core's CLI, compiled with dart compile exe)
+tools/install-local:9:# ~/.local/bin/maprisma-price-watch-core       link
+tools/install-local:51:  (cd "$root/packages/maprisma_price_watch_core" && dart pub get >/dev/null &&
+tools/install-local:52:    dart compile exe bin/maprisma_price_watch_core.dart -o "$bundle/bin/maprisma-price-watch-core" >/dev/null)
+tools/install-local:56:for f in maprisma-price-watch lib/libapp.so data/flutter_assets/version.json bin/maprisma-price-watch-core; do
+tools/install-local:85:ln -sfn "$lib/bin/maprisma-price-watch-core" "$bin/maprisma-price-watch-core"
+tools/install-local:122:  if [[ $line == "ExecStart=maprisma-price-watch-core "* ]]; then
+tools/install-local:123:    printf 'ExecStart=%s %s\n' "$(systemd_quote "$bin/maprisma-price-watch-core")" "${line#ExecStart=maprisma-price-watch-core }"
+tools/install-local:132:  if "$bin/maprisma-price-watch-core" background status 2>/dev/null | grep -q '"background": true'; then
+
+codex
+Migration 3 was edited without a version bump, so existing version-3 databases will miss the new queue columns. I’m also checking delivery interruption windows and whether the caller policy verifies a stable process identity.
+exec
+/usr/bin/bash -lc "nl -ba packages/maprisma_price_watch_core/lib/src/store.dart | sed -n '318,353p'; rg -n 'deliverPending|notifyDrops|Notifier|no-notify' flutter_app packages/maprisma_price_watch_core/lib; git diff d81836b"'^ d81836b -- bar/src/state.rs; nl -ba packages/maprisma_price_watch_core/lib/src/service.dart | sed -n '"'330,365p'; rg -n 'FxRates|fx =|convert' packages/maprisma_price_watch_core/lib/src/service.dart" in /mnt/Data/Projects/maprisma-price-watch
+ succeeded in 0ms:
+   318	    'robots': ['fetched_at'],
+   319	  };
+   320	
+   321	  /// Step 1 stored local times without an offset. Migration 3 converts them once, in the time
+   322	  /// zone of this moment (the one they were most likely written in; an hour repeated by a DST
+   323	  /// change can't be told apart), and records that zone in meta `legacy_times_zone`. From then
+   324	  /// on every moment is UTC, so moving to another time zone never shifts a stored one.
+   325	  void _legacyTimesToUtc() {
+   326	    var converted = 0;
+   327	    for (final MapEntry(key: table, value: columns) in _momentColumns.entries) {
+   328	      for (final column in columns) {
+   329	        for (final r in db.select('SELECT rowid AS id, $column AS v FROM $table WHERE $column IS NOT NULL')) {
+   330	          final v = r['v'];
+   331	          final t = v is String ? DateTime.tryParse(v) : null;
+   332	          if (t == null || t.isUtc) continue;
+   333	          db.execute('UPDATE $table SET $column = ? WHERE rowid = ?', [stamp(t), r['id']]);
+   334	          converted++;
+   335	        }
+   336	      }
+   337	    }
+   338	    if (converted > 0) {
+   339	      final now = DateTime.now();
+   340	      final offset = now.timeZoneOffset;
+   341	      final sign = offset.isNegative ? '-' : '+';
+   342	      final hhmm = '${offset.inHours.abs().toString().padLeft(2, '0')}:${(offset.inMinutes.abs() % 60).toString().padLeft(2, '0')}';
+   343	      setMeta('legacy_times_zone', '${now.timeZoneName} (UTC$sign$hhmm), $converted values');
+   344	    }
+   345	  }
+   346	
+   347	  void _seed() {
+   348	    for (var i = 0; i < defaultAreas.length; i++) {
+   349	      final a = defaultAreas[i];
+   350	      db.execute('INSERT INTO areas (name, countries, currency, builtin, position) VALUES (?, ?, ?, 1, ?)', [a.name, jsonEncode(a.countries), a.currency, i]);
+   351	    }
+   352	    db.execute('INSERT INTO param_sets (name, is_default, params, position) VALUES (?, 1, ?, 0)', ['Standard', jsonEncode(ParamSet.standard.toJson()['params'])]);
+   353	  }
+packages/maprisma_price_watch_core/lib/src/notify.dart:10:///    desktop's own, or Maprisma Notifier).
+packages/maprisma_price_watch_core/lib/src/notify.dart:136:final class Notifier {
+packages/maprisma_price_watch_core/lib/src/notify.dart:137:  Notifier({ProcessRunner? run, this.gdbus = 'gdbus'}) : _runner = run ?? _run;
+packages/maprisma_price_watch_core/lib/src/notify.dart:184:Future<String> deliverPending(PriceStore store, Notifier notifier, DateTime now) async {
+packages/maprisma_price_watch_core/lib/src/cli.dart:12:///   run --due | --all | <watch-id> [--trigger timer|tray|cli] [--no-notify]
+packages/maprisma_price_watch_core/lib/src/cli.dart:65:          final takesNone = const {'link-only', 'default', 'due', 'all', 'unread', 'no-notify'}.contains(key);
+packages/maprisma_price_watch_core/lib/src/cli.dart:166:  Notifier? notifier,
+packages/maprisma_price_watch_core/lib/src/cli.dart:186:    final ctx = _Context(where, settingsStore, notifier ?? Notifier(), background ?? BackgroundControl(), clock ?? DateTime.now);
+packages/maprisma_price_watch_core/lib/src/cli.dart:213:    return await deliverPending(store, ctx.notifier, ctx.clock());
+packages/maprisma_price_watch_core/lib/src/cli.dart:223:  final Notifier notifier;
+packages/maprisma_price_watch_core/lib/src/cli.dart:279:          final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+packages/maprisma_price_watch_core/lib/src/cli.dart:291:      final notified = a.has('no-notify') ? 'none' : await _deliver(store, ctx);
+flutter_app/lib/window_style.dart:91:class WindowStyleWatcher extends ValueNotifier<double> {
+flutter_app/lib/services.dart:88:final class PriceModel extends ChangeNotifier {
+diff --git a/bar/src/state.rs b/bar/src/state.rs
+index 95fb01c..f454abe 100644
+--- a/bar/src/state.rs
++++ b/bar/src/state.rs
+@@ -18,6 +18,8 @@ pub struct Status {
+     pub paused: bool,
+     pub background: bool,
+     pub watches: u64,
++    /// Drops waiting for their notification.
++    pub pending: u64,
+ }
+ 
+ /// The JSON `maprisma-price-watch-core status` writes ({"ok": true, "status": {...}}).
+@@ -37,6 +39,7 @@ pub fn parse_status(text: &str) -> Option<Status> {
+         paused: flag("paused"),
+         background: flag("background"),
+         watches: count("watches"),
++        pending: count("pending_notifications"),
+     })
+ }
+ 
+@@ -132,6 +135,12 @@ pub fn status_lines(s: &Status) -> Vec<String> {
+     lines
+ }
+ 
++/// Whether the bar process runs `deliver` now: drops are waiting, no run goes on (it delivers
++/// itself), and the last time was at least a minute ago.
++pub fn should_deliver(s: &Status, last: Option<Instant>, now: Instant) -> bool {
++    s.known && s.pending > 0 && !s.running && last.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(60))
++}
++
+ /// Decides when to ask the core again: a watched file changed, or a minute went by.
+ pub struct Poller {
+     paths: Paths,
+@@ -189,7 +198,8 @@ mod tests {
+     #[test]
+     fn parsing() {
+         let s = parse_status(r#"{"ok": true, "status": {"running": false, "unread": 2, "attention": 1, "paused": true, "background": true, "watches": 4, "last_batch": null}}"#).unwrap();
+-        assert_eq!(s, Status { known: true, running: false, unread: 2, attention: 1, paused: true, background: true, watches: 4 });
++        assert_eq!(s, Status { known: true, running: false, unread: 2, attention: 1, paused: true, background: true, watches: 4, pending: 0 });
++        assert_eq!(parse_status(r#"{"ok": true, "status": {"pending_notifications": 2}}"#).unwrap().pending, 2);
+         assert!(parse_status(r#"{"ok": false, "error": "newer_schema"}"#).is_none());
+         assert!(parse_status("garbage").is_none());
+         assert_eq!(parse_status(r#"{"ok": true, "status": {}}"#).unwrap(), Status { known: true, ..Default::default() });
+@@ -218,6 +228,21 @@ mod tests {
+         assert!(ALL_ICONS.iter().all(|l| icon(*l).starts_with(crate::APP_ID) && icon(*l).ends_with("-symbolic")));
+     }
+ 
++    #[test]
++    fn delivering_the_queue() {
++        let t = Instant::now();
++        let waiting = status(|s| s.pending = 1);
++        assert!(should_deliver(&waiting, None, t));
++        assert!(!should_deliver(&waiting, Some(t), t + Duration::from_secs(30)));
++        assert!(should_deliver(&waiting, Some(t), t + Duration::from_secs(61)));
++        assert!(!should_deliver(&status(|_| {}), None, t), "nothing waits");
++        assert!(!should_deliver(&status(|s| {
++            s.pending = 1;
++            s.running = true
++        }), None, t), "the run delivers itself");
++        assert!(!should_deliver(&Status { pending: 1, ..Default::default() }, None, t), "no core");
++    }
++
+     #[test]
+     fn tooltip() {
+         crate::i18n::set_language("en");
+   330	    var finished = false;
+   331	    var samples = 0, failed = 0, blocked = 0;
+   332	    // The run row is closed on every way out: done, the watch deleted meanwhile, or an error.
+   333	    void finish(String status, String note) {
+   334	      if (finished) return;
+   335	      finished = true;
+   336	      store.finishRun(runId, status, note: note, at: _clock(), errors: failed - blocked, blocked: blocked);
+   337	    }
+   338	
+   339	    try {
+   340	      final fx = await rates();
+   341	      final urls = plannedUrls(w);
+   342	      for (final url in urls) {
+   343	        final uri = Uri.parse(url);
+   344	        final host = uri.host.toLowerCase();
+   345	        final shopName = _shopName(host, list, allLists);
+   346	        final at = _clock();
+   347	        Offer offer;
+   348	        if (linkOnlyHost(host, list, allLists)) {
+   349	          offer = Offer(watchId: w.id, url: url, domain: host, shopName: shopName, status: 'link_only', linkOnly: true, lastCheckedAt: at);
+   350	        } else {
+   351	          try {
+   352	            final page = await fetcher.fetch(url, automated: true, allow: (u) => _mayRead(u, list, allLists));
+   353	            // the offer belongs to the shop the page came from, after redirects
+   354	            final finalHost = page.url.host.toLowerCase();
+   355	            var name = _shopName(finalHost, list, allLists);
+   356	            final x = extractProducts(page.text, base: page.url);
+   357	            if (x.siteName.isNotEmpty && name == finalHost.replaceFirst(RegExp(r'^www\.'), '')) name = x.siteName;
+   358	            offer = _offerFrom(w, area, x, url: url, finalUrl: '${page.url}', host: finalHost, shopName: name, fx: fx, at: at);
+   359	          } on FetchError catch (e) {
+   360	            failed++;
+   361	            if (e.code == 'robots_disallowed' || e.code == 'redirect_refused') blocked++;
+   362	            offer = Offer(
+   363	              watchId: w.id,
+   364	              url: url,
+   365	              domain: host,
+174:  Future<FxRates?> rates() async {
+190:    return latest == null ? null : FxRates(latest.$1, latest.$2);
+340:      final fx = await rates();
+435:  /// Exchange rates: the earlier best is taken as its shop asked for it and converted at
+437:  /// rate is not a drop; an earlier price that can't be converted today starts a new baseline.
+438:  AlertEvent? _drop(Watch w, int runId, int? batchId, FxRates? fx) {
+445:      old = before.shopCurrency == now.comparedCurrency ? before.shopTotal : fx?.convert(before.shopTotal, before.shopCurrency, now.comparedCurrency);
+468:  /// the cheapest shipping option that reaches the area, each option converted first).
+469:  Offer _offerFrom(Watch w, Area area, Extraction x, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+507:  Offer _candidate(Watch w, Area area, ExtractedProduct product, ExtractedOffer o, {required String url, required String finalUrl, required String host, required String shopName, required FxRates? fx, required DateTime at}) {
+528:      final inOffer = s.currency == currency ? s.rateMinor : fx?.convert(s.rateMinor!, s.currency!, currency);
+536:    // a known rate that can't be converted (no exchange rate) is not free shipping: the
+538:    final unconvertible = ships != false && priced.isNotEmpty && shipping == null;
+540:    final compared = unconvertible ? null : (currency == area.currency ? total : fx?.convert(total, currency, area.currency));
+
+codex
+Read-only inspection of `d81836b`; no files changed or tests run. Paths below are repository-relative; `core/` abbreviates `packages/maprisma_price_watch_core/lib/src/`.
+
+1. **Not fully fixed — relay authentication.** Signal sender checks and payload validation are implemented (`bar/src/relay.rs:105,211,279`). Caller authorization still trusts executable path strings and independently sampled parent information (`:119–153,202–204`), leaving the identity races described below.
+
+2. **Fixed — persistent delivery queue**, with duplicate-delivery limitations below. Pending events survive interrupted batches; delivery uses a shared lock, backoff, eight-attempt limit and 24-hour expiry (`core/cli.dart:208–217`; `core/notify.dart:172–203`).
+
+3. **Fixed — deleted queued watch.** Watches are refreshed before checking, run insertion checks existence transactionally, and individual failures are caught (`core/service.dart:267–277,326–328`).
+
+4. **Fixed — stale mute/configuration.** Queued configuration is refreshed; mute settings are re-read at commit and delivery (`core/service.dart:268,405–410`; `core/notify.dart:188–192`).
+
+5. **Fixed — FX-only drop**, for the reported unchanged-price scenario. The historical shop total is converted using the current check’s rates (`core/service.dart:438–447`).
+
+6. **Fixed for upgrades from schema 2.** Historical samples remain non-alertable (`core/store.dart:196–198`). Already-migrated databases receive no correction; see below.
+
+7. **Not fully fixed — historical timezone ambiguity.** Conversion freezes timestamps using the **upgrade machine’s current timezone**, not their original timezone (`core/store.dart:321–343`). Berlin data first upgraded in Tokyo still shifts; recording the assumed timezone afterward does not recover the original instant.
+
+8. **Fixed — restarted notification-server IDs.** Pending entries carry the replying server’s unique name, signals must match, and owner changes clear entries (`bar/src/relay.rs:218–223,259–279`).
+
+9. **Fixed — stale global pause display.** Polling reloads settings and refreshes timer status (`flutter_app/lib/app.dart:97,163–177`).
+
+New bugs / remaining gaps exposed by the fixes:
+
+- **High — existing schema-3 databases break.** New columns were added inside migration 3 (`core/store.dart:207–209`), but migration exits immediately for version 3 (`:297–302`). Upgrading an existing step-2 installation leaves `gave_up`, `attempts`, and `last_attempt_at` absent; queue queries fail (`:975`). Historical baseline/time corrections also never execute. This needs a subsequent migration.
+
+- **Medium — interrupted delivery can duplicate alerts.** `core/notify.dart:202–203` sends before marking notified. Kill the process after the desktop shows the notification but before acknowledgement: the next delivery sends it again. The flock prevents concurrent CLI deliveries, but cannot close this crash window; interrupted attempts also consume no retry budget.
+
+- **Medium — caller identity is not stable.** `bar/src/relay.rs:190,202–204` obtains a PID, then separately reads executable, PPID and parent executable without checking process start times or pinning identity. Exit/PID reuse can make authorization inspect a replacement process; exec can likewise change the inspected image. This is a timing-dependent authentication gap, not a demonstrated exploit.
+
+- **Medium — oversized queues lose action buttons.** Delivery groups every ready watch (`core/notify.dart:199`), while the relay rejects more than 100 (`bar/src/relay.rs:49`). With 101 pending watches, relay delivery fails and plain fallback marks them delivered without Open/Snooze buttons (`core/notify.dart:164–165,203`).
+tokens used
+41,373
+Read-only inspection of `d81836b`; no files changed or tests run. Paths below are repository-relative; `core/` abbreviates `packages/maprisma_price_watch_core/lib/src/`.
+
+1. **Not fully fixed — relay authentication.** Signal sender checks and payload validation are implemented (`bar/src/relay.rs:105,211,279`). Caller authorization still trusts executable path strings and independently sampled parent information (`:119–153,202–204`), leaving the identity races described below.
+
+2. **Fixed — persistent delivery queue**, with duplicate-delivery limitations below. Pending events survive interrupted batches; delivery uses a shared lock, backoff, eight-attempt limit and 24-hour expiry (`core/cli.dart:208–217`; `core/notify.dart:172–203`).
+
+3. **Fixed — deleted queued watch.** Watches are refreshed before checking, run insertion checks existence transactionally, and individual failures are caught (`core/service.dart:267–277,326–328`).
+
+4. **Fixed — stale mute/configuration.** Queued configuration is refreshed; mute settings are re-read at commit and delivery (`core/service.dart:268,405–410`; `core/notify.dart:188–192`).
+
+5. **Fixed — FX-only drop**, for the reported unchanged-price scenario. The historical shop total is converted using the current check’s rates (`core/service.dart:438–447`).
+
+6. **Fixed for upgrades from schema 2.** Historical samples remain non-alertable (`core/store.dart:196–198`). Already-migrated databases receive no correction; see below.
+
+7. **Not fully fixed — historical timezone ambiguity.** Conversion freezes timestamps using the **upgrade machine’s current timezone**, not their original timezone (`core/store.dart:321–343`). Berlin data first upgraded in Tokyo still shifts; recording the assumed timezone afterward does not recover the original instant.
+
+8. **Fixed — restarted notification-server IDs.** Pending entries carry the replying server’s unique name, signals must match, and owner changes clear entries (`bar/src/relay.rs:218–223,259–279`).
+
+9. **Fixed — stale global pause display.** Polling reloads settings and refreshes timer status (`flutter_app/lib/app.dart:97,163–177`).
+
+New bugs / remaining gaps exposed by the fixes:
+
+- **High — existing schema-3 databases break.** New columns were added inside migration 3 (`core/store.dart:207–209`), but migration exits immediately for version 3 (`:297–302`). Upgrading an existing step-2 installation leaves `gave_up`, `attempts`, and `last_attempt_at` absent; queue queries fail (`:975`). Historical baseline/time corrections also never execute. This needs a subsequent migration.
+
+- **Medium — interrupted delivery can duplicate alerts.** `core/notify.dart:202–203` sends before marking notified. Kill the process after the desktop shows the notification but before acknowledgement: the next delivery sends it again. The flock prevents concurrent CLI deliveries, but cannot close this crash window; interrupted attempts also consume no retry budget.
+
+- **Medium — caller identity is not stable.** `bar/src/relay.rs:190,202–204` obtains a PID, then separately reads executable, PPID and parent executable without checking process start times or pinning identity. Exit/PID reuse can make authorization inspect a replacement process; exec can likewise change the inspected image. This is a timing-dependent authentication gap, not a demonstrated exploit.
+
+- **Medium — oversized queues lose action buttons.** Delivery groups every ready watch (`core/notify.dart:199`), while the relay rejects more than 100 (`bar/src/relay.rs:49`). With 101 pending watches, relay delivery fails and plain fallback marks them delivered without Open/Snooze buttons (`core/notify.dart:164–165,203`).
