@@ -17,6 +17,7 @@ const minWatchColumn = 260, maxWatchColumn = 900, defaultWatchColumn = 380;
 const settingDefaults = <String, Object?>{
   'language': 'auto',
   'corners': 'desktop',
+  'skin': 'native',
   'screenshot_key': true,
   'appearance': 'desktop',
   'sidebar_collapsed': false,
@@ -52,6 +53,7 @@ final class SettingsStore {
   static bool valid(String key, Object? v) => switch (key) {
     'language' => v is String && const {'auto', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl'}.contains(v),
     'corners' => v is String && const {'desktop', 'windows', 'slight', 'rounded', 'square'}.contains(v),
+    'skin' => v is String && const {'native', 'synthwave', 'cozy', 'terminal', 'disco', 'zen'}.contains(v),
     'appearance' => v is String && const {'desktop', 'light', 'dark'}.contains(v),
     'screenshot_key' || 'sidebar_collapsed' || 'vendors_collapsed' || 'background_checks' || 'checks_paused' || 'trust_checks' || 'ai_debug_log' => v is bool,
     'trust_refresh_days' => v is int && v >= 1 && v <= 90,
@@ -75,9 +77,15 @@ final class SettingsStore {
   }
 
   /// Sets [key] (refusing a value that is not valid for it) and writes the file.
+  /// Saving `'native'` for `'skin'` removes the key from disk so the default stays clean.
   void set(String key, Object? value) {
-    if (!valid(key, value)) throw ArgumentError.value(value, key);
-    final next = {..._raw(), key: value};
+    final Map<String, dynamic> next;
+    if (key == 'skin' && (value == null || value == 'native')) {
+      next = {..._raw()}..remove('skin');
+    } else {
+      if (!valid(key, value)) throw ArgumentError.value(value, key);
+      next = {..._raw(), key: value};
+    }
     final dir = Directory(p.dirname(file));
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final tmp = File('$file.tmp.$pid');

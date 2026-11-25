@@ -4,12 +4,16 @@
 // near-white tinted by it).
 import 'package:flutter/material.dart';
 
+import 'skin.dart';
 import 'theme.dart';
 
 const appearances = ['desktop', 'light', 'dark'];
 
-/// The theme for [appearance] over the desktop's [colors].
-ThemeData appearanceTheme(Brightness platform, Map colors, double radius, String appearance, {Map? fonts}) {
+/// The theme for [appearance] over the desktop's [colors], with optional App Skin override.
+ThemeData appearanceTheme(Brightness platform, Map colors, double radius, String appearance, {Map? fonts, String? skin}) {
+  if (skinStyle(skin) != null) {
+    return appTheme(Brightness.dark, colors, radius, fonts: fonts, skin: skin);
+  }
   final desktop = appTheme(platform, colors, radius, fonts: fonts);
   final want = switch (appearance) {
     'light' => Brightness.light,

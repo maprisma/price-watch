@@ -14,6 +14,7 @@ import 'appearance.dart';
 import 'esc_close.dart';
 import 'home.dart';
 import 'services.dart';
+import 'skin.dart';
 import 'theme.dart';
 import 'window.dart';
 import 'window_style.dart';
@@ -156,8 +157,14 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     }
   }
 
-  ThemeData theme(Brightness platform, double radius) =>
-      appearanceTheme(platform, look['colors'] as Map? ?? {}, radius, settings['appearance'] as String? ?? 'desktop', fonts: look['fonts'] as Map?);
+  ThemeData theme(Brightness platform, double radius) => appearanceTheme(
+    platform,
+    look['colors'] as Map? ?? {},
+    radius,
+    settings['appearance'] as String? ?? 'desktop',
+    fonts: look['fonts'] as Map?,
+    skin: settings[skinKey] as String?,
+  );
 
   void _titlebar() {
     final platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
@@ -172,10 +179,12 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     final fresh = widget.services.settings.read();
     if (jsonEncode(fresh) == jsonEncode(settings)) return;
     final language = fresh['language'] != settings['language'];
+    final themeChanged = fresh['appearance'] != settings['appearance'] || fresh[skinKey] != settings[skinKey];
     setState(() {
       settings = fresh;
       if (language) configureLanguage(settings['language'] as String?);
     });
+    if (themeChanged) _titlebar();
     unawaited(model.refreshTimer());
   }
 
@@ -198,7 +207,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
       if (key == 'language') configureLanguage(settings['language'] as String?);
       if (key == 'politeness_seconds') widget.services.core.fetcher.gap = Duration(seconds: settings['politeness_seconds'] as int);
     });
-    if (key == 'appearance') _titlebar();
+    if (key == 'appearance' || key == skinKey) _titlebar();
   }
 
   // --- F12 ----------------------------------------------------------------------------------

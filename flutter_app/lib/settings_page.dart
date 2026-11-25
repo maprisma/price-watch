@@ -7,6 +7,7 @@ import 'labels.dart';
 import 'runs_page.dart' show batchLine;
 import 'services.dart';
 import 'settings_widgets.dart';
+import 'skin.dart';
 import 'theme.dart';
 import 'watch_dialog.dart' show paramSummary;
 
@@ -95,6 +96,15 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
                 ('square', tr('Square')),
               ],
               onChanged: (v) => onSetting('corners', v),
+            ),
+            SettingsChoice<String>(
+              key: const ValueKey('settings-skin'),
+              title: tr('App skin'),
+              description: tr('Visual accent for cards and borders; Native keeps your desktop theme untouched.'),
+              value: normalizeSkin(settings[skinKey] as String?),
+              choices: [for (final id in appSkins) (id, skinLabel(id, tr))],
+              leading: skinSwatchDot,
+              onChanged: (v) => onSetting(skinKey, v),
             ),
             SettingsToggle(
               key: const ValueKey('settings-screenshot-key'),
