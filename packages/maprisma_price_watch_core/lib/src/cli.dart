@@ -41,6 +41,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:maprisma_core_kit/files.dart' show privateFilesMessageFormatter;
+
 import 'background.dart';
 import 'fetcher.dart';
 import 'i18n.dart';
@@ -249,6 +251,7 @@ Future<int> runCli(
     final settingsStore = SettingsStore(where.settingsFile);
     final settings = settingsStore.read();
     configureLanguage(settings['language'] as String?);
+    privateFilesMessageFormatter = trf;
     final f =
         fetcher ??
         Fetcher(

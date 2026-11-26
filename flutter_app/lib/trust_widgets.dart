@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
 
 import 'app_look.dart';
 import 'labels.dart';
 import 'services.dart';
-import 'settings_widgets.dart';
 import 'theme.dart';
 
 /// A level's colour and icon (Safe Browsing's security warning overrides both).

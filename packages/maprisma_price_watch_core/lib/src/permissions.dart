@@ -6,7 +6,7 @@ library;
 import 'dart:convert';
 import 'dart:ffi';
 
-import 'private_files.dart' show fileIdentity, fileOwnerUid;
+import 'package:maprisma_core_kit/files.dart' show fileIdentity, fileOwnerUid;
 
 final _libc = DynamicLibrary.open('libc.so.6');
 final _chmod = _libc.lookupFunction<Int32 Function(Pointer<Uint8>, Uint32), int Function(Pointer<Uint8>, int)>('chmod');
@@ -66,10 +66,12 @@ void ensurePrivateFile(String path, {int mode = 384 /* 0600 */}) {
   _ensure(path, id, _sIfreg, mode);
 }
 
-void _ensure(String path, ({int uid, int links, int mode, int inode, int size}) id, int type, int mode) {
+void _ensure(String path, ({int uid, int links, int mode, int inode, int device, int size}) id, int type, int mode) {
   if (id.uid != fileOwnerUid || (id.mode & _sIfmt) != type) throw PrivacyError('not_private', path);
   if ((id.mode & 0xfff) == mode) return;
   if (_withName(path, (p) => _chmod(p, mode)) != 0) throw PrivacyError('chmod_failed', path);
   final again = fileIdentity(path);
-  if (again == null || (again.mode & 0xfff) != mode || again.inode != id.inode) throw PrivacyError('chmod_failed', path);
+  if (again == null || (again.mode & 0xfff) != mode || again.inode != id.inode || again.device != id.device) {
+    throw PrivacyError('chmod_failed', path);
+  }
 }

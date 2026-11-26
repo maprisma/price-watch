@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
 
 import 'app_look.dart';
 import 'home.dart';
 import 'services.dart';
-import 'settings_widgets.dart';
 
 /// Currencies the ECB publishes rates for (and the euro): an area compares prices in one.
 const ecbCurrencies = ['EUR', 'USD', 'JPY', 'GBP', 'CHF', 'PLN', 'CZK', 'DKK', 'SEK', 'NOK', 'HUF', 'RON', 'BGN', 'ISK', 'TRY', 'AUD', 'CAD', 'NZD', 'CNY', 'HKD', 'SGD', 'KRW', 'INR', 'BRL', 'MXN', 'ZAR', 'ILS', 'IDR', 'MYR', 'PHP', 'THB'];

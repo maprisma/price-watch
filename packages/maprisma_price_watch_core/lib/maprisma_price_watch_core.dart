@@ -3,8 +3,12 @@
 /// languages, screenshots). Pure Dart: no Flutter.
 library;
 
+export 'package:maprisma_core_kit/ai.dart' show readSharedHelper, sharedAiSettingsFile;
+export 'package:maprisma_core_kit/desktop.dart';
+export 'package:maprisma_core_kit/files.dart';
+export 'package:maprisma_core_kit/screenshot.dart';
+
 export 'src/background.dart';
-export 'src/desktop_look.dart';
 export 'src/domains.dart';
 export 'src/psl_generated.dart' show pslVersion;
 export 'src/quick_prompt.dart';
@@ -22,13 +26,11 @@ export 'src/paths.dart';
 export 'src/robots.dart';
 export 'src/runner_lock.dart';
 export 'src/schedule.dart';
-export 'src/screenshot.dart';
 export 'src/search.dart';
 export 'src/search_service.dart';
 export 'src/search_store.dart';
 export 'src/ai/ask_ai.dart' show AskError, AskRunner, canSearchWeb;
 export 'src/ai/sanitize.dart' show clipLine, dropInvisible, frameTag;
-export 'src/ai/shared_ai.dart' show readSharedHelper, readSharedWebSearch, sharedAiSettingsFile;
 export 'src/service.dart';
 export 'src/settings.dart';
 export 'src/shop_search.dart';

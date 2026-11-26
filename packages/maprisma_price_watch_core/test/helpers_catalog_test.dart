@@ -1,7 +1,6 @@
 import 'dart:io';
 
-import 'package:maprisma_price_watch_core/src/ai/helpers_catalog.dart';
-import 'package:maprisma_price_watch_core/src/ai/helpers_shipped.g.dart';
+import 'package:maprisma_core_kit/ai.dart';
 import 'package:test/test.dart';
 
 void main() {

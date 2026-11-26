@@ -8,7 +8,7 @@ import 'dart:convert';
 
 import 'package:maprisma_price_watch/app.dart';
 import 'package:maprisma_price_watch/services.dart';
-import 'package:maprisma_price_watch/voice_input.dart';
+import 'package:maprisma_ui/voice.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_price_watch_core/testing.dart';
 

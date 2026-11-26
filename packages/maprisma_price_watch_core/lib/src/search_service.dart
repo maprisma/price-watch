@@ -17,20 +17,24 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:maprisma_core_kit/ai.dart';
+import 'package:maprisma_core_kit/files.dart';
 import 'package:path/path.dart' as p;
 
 import 'ai/ask_ai.dart';
 import 'ai/sanitize.dart';
-import 'ai/shared_ai.dart';
 import 'fx.dart';
 import 'i18n.dart';
 import 'models.dart';
-import 'private_files.dart';
 import 'search.dart';
 import 'search_store.dart';
 import 'service.dart';
 import 'store.dart';
 import 'trust.dart';
+
+/// Whether the shared helper may search the web (`web_search`, set in Maprisma Settings › AI;
+/// missing, broken or anything but true = no).
+bool readSharedWebSearch(String path) => readSharedObject(path)?['web_search'] == true;
 
 /// The helper a search uses, and whether it searches the web.
 typedef SearchHelper = ({String id, String name, bool web, bool webAllowed, bool webCapable});

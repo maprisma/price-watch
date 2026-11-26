@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
+import 'package:maprisma_ui/voice.dart';
 
 import 'app_look.dart';
 import 'home.dart' show askName, confirmDelete;
 import 'labels.dart';
-import 'mic_button.dart';
 import 'services.dart';
-import 'settings_widgets.dart';
 import 'theme.dart';
 import 'trust_widgets.dart';
 import 'watch_dialog.dart';

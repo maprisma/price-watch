@@ -7,7 +7,7 @@ import 'package:maprisma_price_watch/app.dart';
 import 'package:maprisma_price_watch/appearance.dart';
 import 'package:maprisma_price_watch/skin.dart';
 import 'package:maprisma_price_watch/theme.dart';
-import 'package:maprisma_price_watch/window_style.dart';
+import 'package:maprisma_ui/window_style.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 
 import 'helpers.dart';

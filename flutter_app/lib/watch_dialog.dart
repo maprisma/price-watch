@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
 
 import 'app_look.dart';
 import 'home.dart' show confirmDelete;
 import 'labels.dart';
 import 'services.dart';
-import 'settings_widgets.dart';
 
 const periodDayChoices = [7, 14, 30, 60, 90, 180, 365];
 const deliveryChoices = [1, 2, 3, 5, 7, 14];

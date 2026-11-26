@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
 
 import 'labels.dart';
 import 'runs_page.dart' show batchLine;
 import 'services.dart';
-import 'settings_widgets.dart';
 import 'skin.dart';
 import 'theme.dart';
 import 'watch_dialog.dart' show paramSummary;

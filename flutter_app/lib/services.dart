@@ -94,7 +94,7 @@ final class PriceServices {
       store: store,
       core: core,
       settings: settings,
-      readLook: () => desktopLook(LookContext()),
+      readLook: () => readDesktopLook(desktop: detectDesktop(Platform.environment, 'MAPRISMA_PRICE_WATCH_DESKTOP')),
       trust: trust,
       search: search,
     );

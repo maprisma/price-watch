@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/voice.dart';
 
 import 'app.dart';
 import 'services.dart';
 import 'window.dart';
-import 'window_size.dart';
 
 /// `maprisma-price-watch [--show-watch <id>] [--page settings|runs]`: the window (`--toggle`
 /// is the runner's). Check now runs in it; background checks are the systemd timer's
@@ -17,9 +18,13 @@ Future<void> main(List<String> args) async {
   final paths = PricePaths.fromEnvironment();
   final settings = SettingsStore(paths.settingsFile).read();
   configureLanguage(settings['language'] as String?);
+  privateFilesMessageFormatter = trf;
+  VoiceInput.formatMessage = trf;
   // Rule 5a: the window opens at the size the user left it, before the first frame shows it.
   final size = parseWindowSize(settings['window_size']);
   if (size != null) unawaited(AppWindow.resize(size.$1, size.$2));
-  final look = await desktopLook(LookContext()).catchError((_) => <String, dynamic>{});
+  final look = await readDesktopLook(
+    desktop: detectDesktop(Platform.environment, 'MAPRISMA_PRICE_WATCH_DESKTOP'),
+  ).catchError((_) => <String, dynamic>{});
   runApp(PriceWatchApp(services: PriceServices.start(paths: paths), look: look, words: args));
 }

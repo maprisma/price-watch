@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
 
 import 'home.dart';
 import 'services.dart';
-import 'settings_widgets.dart';
 import 'watch_dialog.dart';
 import 'watches_page.dart' show Badge2;
 

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/settings.dart';
 
 import 'labels.dart';
 import 'services.dart';
-import 'settings_widgets.dart';
 import 'theme.dart';
 
 /// The words for a batch's trigger.

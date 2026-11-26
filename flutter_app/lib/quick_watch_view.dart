@@ -5,10 +5,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/voice.dart';
 
 import 'app_look.dart';
 import 'labels.dart';
-import 'mic_button.dart';
 import 'services.dart';
 import 'theme.dart';
 import 'watch_dialog.dart';
