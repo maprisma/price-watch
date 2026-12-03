@@ -84,6 +84,10 @@ final class SearchJob {
   bool cancelled = false;
 }
 
+/// A local model server talked to over loopback (`llama:` / `ollama:` / `lmstudio:`); an AI agent
+/// (pi, Hermes, a CLI) never is.
+bool _isLocalServer(String id) => id.startsWith('llama:') || id.startsWith('ollama:') || id.startsWith('lmstudio:');
+
 final class PriceSearch {
   PriceSearch({
     required this.store,
@@ -152,14 +156,31 @@ final class PriceSearch {
   /// The shared helper as it can be used now, or why none. With web search off only helpers
   /// whose "no tools, no web" is set by our own argv ([enforcesNoWeb]) are used: a catalog-only
   /// helper runs as its catalog entry says and can't be held to it.
-  Future<SearchHelper> helper() async {
-    final states = await helperStates();
+  ///
+  /// [fresh]: the helpers are looked at again (a search does, so a helper signed out or removed
+  /// within the last minute is not used).
+  Future<SearchHelper> helper({bool fresh = false}) async {
+    final states = await helperStates(fresh: fresh);
     final ready = [for (final s in states) if (s['installed'] == true && s['signed_in'] == true) s];
     if (ready.isEmpty) throw SearchUnavailable(tr('No AI helper is installed and signed in (Maprisma Settings › AI).'), settings: true);
     final allowed = webSearchAllowed;
-    final choice = readSharedHelper(sharedSettingsFile);
-    final usable = [for (final s in ready) if (allowed || enforcesNoWeb('${s['id']}')) '${s['id']}'];
-    final chosen = choice.isNotEmpty && choice != sharedHelperAuto;
+    // Only a missing file, no helper or "auto" is Automatic: a settings file that can't be read,
+    // or a helper this version doesn't know, never turns into Automatic (that could send the
+    // request to an AI the user didn't choose).
+    final shared = readSharedObject(sharedSettingsFile);
+    if (shared == null) {
+      throw SearchUnavailable(tr('The AI settings of Maprisma Settings can’t be read (~/.config/maprisma-ai/settings.json): nothing is sent to an AI until they can.'), settings: true);
+    }
+    final raw = shared['helper'];
+    if (raw != null && raw != '' && raw != sharedHelperAuto && !validSharedHelperId(raw)) {
+      throw SearchUnavailable(tr('The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.'), settings: true);
+    }
+    final choice = validSharedHelperId(raw) ? raw as String : sharedHelperAuto;
+    // Automatic: a local model server first (llama: / ollama: / lmstudio:; an AI agent never
+    // counts as local), as maprisma-kit 0.3.2 has it.
+    final fit = [for (final s in ready) if (allowed || enforcesNoWeb('${s['id']}')) '${s['id']}'];
+    final usable = [...fit.where(_isLocalServer), ...fit.where((id) => !_isLocalServer(id))];
+    final chosen = choice != sharedHelperAuto;
     // A chosen helper is used only while it is ready, never replaced by another one (that could
     // send the search to an AI the user didn't choose). Checked here, so it holds whichever
     // maprisma-kit resolves the choice.
@@ -250,7 +271,7 @@ final class PriceSearch {
     final reserved = _job = SearchJob(0, '');
     SearchHelper h;
     try {
-      h = await helper();
+      h = await helper(fresh: true);
     } finally {
       if (identical(_job, reserved)) _job = null;
     }

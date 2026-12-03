@@ -34,7 +34,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:maprisma_core_kit/ai.dart';
-import 'package:maprisma_core_kit/files.dart' show chmodPath;
+import 'package:maprisma_core_kit/files.dart' show createPrivateTempDirectory;
 import 'package:maprisma_core_kit/process.dart';
 import 'package:path/path.dart' as p;
 
@@ -379,7 +379,8 @@ Future<List<Map<String, dynamic>>> helperStates(String home, Map<String, String>
       'name': name,
       'installed': installed,
       'signed_in': installed && (signedIn || local),
-      'local': local,
+      // an AI agent is never local, whatever model it runs (it can switch to an online one)
+      'local': false,
       'login': h.login,
       'note': h.jail != null && !jail && found[h.argv.first] != null ? 'Needs bubblewrap (bwrap) to run jailed.' : h.note,
       'verified': h.verified,
@@ -392,9 +393,9 @@ Future<List<Map<String, dynamic>>> helperStates(String home, Map<String, String>
       'name': 'pi · ${m.model}',
       'installed': true,
       'signed_in': true,
-      'local': true,
+      'local': false, // pi is an AI agent, even on a model on this PC
       'login': '',
-      'note': trf("On this PC ({0}): no tokens, nothing leaves the computer.", [m.provider]),
+      'note': '',
       'verified': true,
     });
   }
@@ -947,8 +948,8 @@ final class AskRunner {
     // A catalog helper takes the prompt as one argument (unless its entry says stdin).
     final promptInArgv = catalog != null && !catalog.stdin;
     if (promptInArgv && utf8.encode(prompt).length > argvPromptMax) throw AskError(tr("the question is too long for this helper"));
-    final work = Directory.systemTemp.createTempSync('maprisma-price-watch-ask-').path;
-    chmodPath(work, 448);
+    // created 0700 at once (mkdtemp), no moment in which another account could enter it
+    final work = createPrivateTempDirectory(prefix: 'maprisma-price-watch-ask-').path;
     final answerFile = p.join(work, 'answer.txt');
     Process? process;
     try {

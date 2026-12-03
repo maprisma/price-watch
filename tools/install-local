@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build and install Maprisma Price Watch for this user (no sudo):
+# Build and install Maprisma Price Watch for this user (no administrator rights):
 #
 #   tools/install-local [--no-build]
 #
@@ -83,8 +83,10 @@ icons="$data/icons/hicolor"
 mkdir -p "$bin" "$data/applications" "$icons/scalable/apps" "$icons/symbolic/apps"
 ln -sfn "$lib/maprisma-price-watch" "$bin/maprisma-price-watch"
 ln -sfn "$lib/bin/maprisma-price-watch-core" "$bin/maprisma-price-watch-core"
-{ grep -v '^Exec=' "$root/packaging/com.maprisma.PriceWatch.desktop"; printf 'Exec=%s\n' "$(exec_of "$bin/maprisma-price-watch")"; } > "$data/applications/com.maprisma.PriceWatch.desktop.tmp.$$"
-mv -f "$data/applications/com.maprisma.PriceWatch.desktop.tmp.$$" "$data/applications/com.maprisma.PriceWatch.desktop"
+staged=$(mktemp "$data/applications/.com.maprisma.PriceWatch.desktop.XXXXXX")
+{ grep -v '^Exec=' "$root/packaging/com.maprisma.PriceWatch.desktop"; printf 'Exec=%s\n' "$(exec_of "$bin/maprisma-price-watch")"; } > "$staged"
+chmod 644 "$staged"
+mv -f "$staged" "$data/applications/com.maprisma.PriceWatch.desktop"
 install -m644 "$root/packaging/com.maprisma.PriceWatch.svg" "$icons/scalable/apps/com.maprisma.PriceWatch.svg"
 install -m644 "$root/packaging/com.maprisma.PriceWatch-symbolic.svg" "$icons/symbolic/apps/com.maprisma.PriceWatch-symbolic.svg"
 
@@ -98,12 +100,14 @@ for icon in "$root"/packaging/bar/*.svg; do
 done
 # Desktop Exec values have two escaping layers (exec_of); every other line is kept.
 entry() {
-  local source=$1 target=$2 program=$3 line
+  local source=$1 target=$2 program=$3 line staged
   mkdir -p "$(dirname "$target")"
+  staged=$(mktemp "$(dirname "$target")/.$(basename "$target").XXXXXX")
   while IFS= read -r line; do
     if [[ $line == Exec=* ]]; then printf 'Exec=%s\n' "$(exec_of "$bin/$program")"; else printf '%s\n' "$line"; fi
-  done < "$source" > "$target.tmp.$$"
-  mv -f "$target.tmp.$$" "$target"
+  done < "$source" > "$staged"
+  chmod 644 "$staged"
+  mv -f "$staged" "$target"
 }
 bar_id=io.github.ubruckhaus.CosmicMaprismaPriceWatch
 entry "$root/packaging/bar/$bar_id.desktop" "$data/applications/$bar_id.desktop" maprisma-price-watch-applet
@@ -118,14 +122,16 @@ systemd_quote() {
   x=${x//\\/\\\\}; x=${x//\"/\\\"}; x=${x//%/%%}; x=${x//\$/\$\$}
   printf '"%s"' "$x"
 }
+staged=$(mktemp "$units/.maprisma-price-watch.service.XXXXXX")
 while IFS= read -r line; do
   if [[ $line == "ExecStart=maprisma-price-watch-core "* ]]; then
     printf 'ExecStart=%s %s\n' "$(systemd_quote "$bin/maprisma-price-watch-core")" "${line#ExecStart=maprisma-price-watch-core }"
   else
     printf '%s\n' "$line"
   fi
-done < "$root/packaging/systemd/maprisma-price-watch.service" > "$units/maprisma-price-watch.service.tmp.$$"
-mv -f "$units/maprisma-price-watch.service.tmp.$$" "$units/maprisma-price-watch.service"
+done < "$root/packaging/systemd/maprisma-price-watch.service" > "$staged"
+chmod 644 "$staged"
+mv -f "$staged" "$units/maprisma-price-watch.service"
 install -m644 "$root/packaging/systemd/maprisma-price-watch.timer" "$units/maprisma-price-watch.timer"
 if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
   systemctl --user daemon-reload || true

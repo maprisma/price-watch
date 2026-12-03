@@ -356,7 +356,6 @@
   "Offers with unknown shipping, delivery or payment": "Aanbiedingen met onbekende verzending, levering of betaling",
   "Older, no longer current.": "Ouder, niet meer actueel.",
   "Older, not current": "Ouder, niet actueel",
-  "On this PC ({0}): no tokens, nothing leaves the computer.": "Op deze pc ({0}): geen tokens, niets verlaat de computer.",
   "On: every minute the timer checks the watches that are due, also while this window is closed.": "Aan: elke minuut controleert de timer de bewakingen die aan de beurt zijn, ook als dit venster dicht is.",
   "On: key ending in {0}": "Aan: sleutel eindigt op {0}",
   "One address per line. Pages are read only as data; Amazon and other link-only shops are never read automatically.": "Eén adres per regel. Pagina’s worden alleen als gegevens gelezen; Amazon en andere winkels met ‘alleen link’ worden nooit automatisch gelezen.",
@@ -733,5 +732,7 @@
   "{0} · {1}": "{0} · {1}",
   "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} ligt ver onder de andere winkels (mediaan {2} van {3}).",
   "{0}…": "{0}…",
-  "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, de AI-helper die in Maprisma-instellingen › AI is gekozen, is niet beschikbaar."
+  "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, de AI-helper die in Maprisma-instellingen › AI is gekozen, is niet beschikbaar.",
+  "The AI settings of Maprisma Settings can’t be read (~/.config/maprisma-ai/settings.json): nothing is sent to an AI until they can.": "De AI-instellingen van Maprisma-instellingen zijn niet leesbaar (~/.config/maprisma-ai/settings.json): er gaat niets naar een AI tot ze dat wel zijn.",
+  "The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.": "Maprisma Price Watch kent de AI-helper die in Maprisma-instellingen › AI is gekozen niet: kies hem daar opnieuw."
 }

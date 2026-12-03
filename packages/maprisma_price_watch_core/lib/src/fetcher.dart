@@ -303,7 +303,14 @@ final class Fetcher {
       if (status >= 300 && status < 400 && status != 304) {
         final location = response.headers['location'];
         if (location == null || location.isEmpty) throw FetchError('http_status', 'redirect without a location', status);
-        final next = uri.resolve(location);
+        final ref = Uri.tryParse(location);
+        if (ref == null) throw FetchError('bad_url', location);
+        final Uri next;
+        try {
+          next = uri.resolveUri(ref);
+        } on FormatException {
+          throw FetchError('bad_url', location);
+        }
         if (next.scheme != 'https') throw FetchError('redirect_not_https', '$next');
         if (extraHeaders.isNotEmpty) throw FetchError('redirect_refused', '$next');
         if (hop == maxRedirects) throw FetchError('too_many_redirects', '$next');
@@ -505,6 +512,13 @@ final class IoTransport implements HttpTransport {
       };
     // the caller gave up: the connection is closed at once (no request left running)
     unawaited(abort?.then((_) => client.close(force: true)));
+    // one deadline for the whole request (not per chunk): a server that drips a byte now and
+    // then is cut off, and its socket closed, when the time is up
+    var expired = false;
+    final deadline = Timer(timeout, () {
+      expired = true;
+      client.close(force: true);
+    });
     try {
       final request = await client.openUrl(method, uri).timeout(timeout);
       request.followRedirects = false;
@@ -528,8 +542,13 @@ final class IoTransport implements HttpTransport {
       }
       final h = <String, String>{};
       response.headers.forEach((name, values) => h[name.toLowerCase()] = values.join(', '));
+      if (expired) throw TimeoutException('request deadline', timeout);
       return TransportResponse(response.statusCode, h, out.takeBytes(), truncated: truncated);
+    } on Object {
+      if (expired) throw TimeoutException('request deadline', timeout);
+      rethrow;
     } finally {
+      deadline.cancel();
       client.close(force: true);
     }
   }

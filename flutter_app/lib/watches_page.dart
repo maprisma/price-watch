@@ -1407,8 +1407,14 @@ class ProductPicture extends StatelessWidget {
         if (bytes == null) return placeholder;
         return ClipRRect(
           borderRadius: BorderRadius.circular(cornerSizes(context).control),
-          child: Image.memory(
-            bytes,
+          // decoded at about twice the shown size, never at the picture's full size
+          child: Image(
+            image: ResizeImage(
+              MemoryImage(bytes),
+              width: (side * 2 * MediaQuery.devicePixelRatioOf(context)).round(),
+              height: (side * 2 * MediaQuery.devicePixelRatioOf(context)).round(),
+              policy: ResizeImagePolicy.fit,
+            ),
             width: side,
             height: side,
             fit: BoxFit.cover,

@@ -71,13 +71,42 @@ String _price(int minor, String currency) => formatMoney(minor, currency, langua
 /// "−14 %" (a real minus sign).
 String percentText(int percent) => '−$percent %';
 
+/// [s] as plain notification text: notification servers read markup (`<b>`, `<a>`, `<img>`) and
+/// entities in a body, and a product's title or shop name comes from a web page. `<`, `>` and `&`
+/// become look-alikes that mean nothing to them, control characters spaces (newlines too unless
+/// [lines]), and it is cut to [max] characters.
+String plainText(String s, int max, {bool lines = false}) {
+  final out = StringBuffer();
+  var n = 0;
+  for (final rune in s.runes) {
+    if (n >= max) {
+      out.write('…');
+      break;
+    }
+    out.write(switch (rune) {
+      0x3c => '‹',
+      0x3e => '›',
+      0x26 => '＆',
+      0x0a when lines => '\n',
+      < 0x20 || 0x7f || >= 0x80 && < 0xa0 || 0x2028 || 0x2029 => ' ',
+      _ => String.fromCharCode(rune),
+    });
+    n++;
+  }
+  return out.toString();
+}
+
+/// Longest product title or shop name a notification names.
+const _nameMax = 120;
+
 /// One drop as a line: "`<product>` now €249.00 (−14 %) at `<shop>`".
 String dropLine(NamedDrop d) {
   final e = d.event;
   final price = _price(e.newMinor!, e.currency);
-  final line = e.shop.isEmpty
-      ? trf('{0} now {1} ({2})', [d.title, price, percentText(e.percent)])
-      : trf('{0} now {1} ({2}) at {3}', [d.title, price, percentText(e.percent), e.shop]);
+  final title = plainText(d.title, _nameMax), shop = plainText(e.shop, _nameMax);
+  final line = shop.isEmpty
+      ? trf('{0} now {1} ({2})', [title, price, percentText(e.percent)])
+      : trf('{0} now {1} ({2}) at {3}', [title, price, percentText(e.percent), shop]);
   final t = d.trust;
   if (!trustWorthMentioning(t)) return line;
   return '$line · ${t!.security != null ? tr('Security warning') : t.level.label}';
@@ -100,11 +129,11 @@ NotificationText? notificationFor(List<NamedDrop> drops) {
   if (sorted.length == 1) {
     final e = sorted.single.event;
     return NotificationText(
-      summary: dropLine(sorted.single),
-      body: [
+      summary: plainText(dropLine(sorted.single), 400),
+      body: plainText([
         if (e.oldMinor != null) trf('Before: {0}', [_price(e.oldMinor!, e.currency)]),
         if (trustWorthMentioning(sorted.single.trust)) trustNotice(sorted.single.trust),
-      ].join('\n'),
+      ].join('\n'), 1000, lines: true),
       watchIds: watches,
       openWatch: e.watchId,
     );
@@ -113,7 +142,7 @@ NotificationText? notificationFor(List<NamedDrop> drops) {
   if (sorted.length > groupTop) lines.add(trf('and {0} more', [sorted.length - groupTop]));
   return NotificationText(
     summary: trf('{0} products dropped in price', [sorted.length]),
-    body: lines.join('\n'),
+    body: plainText(lines.join('\n'), 1600, lines: true),
     watchIds: watches,
     openWatch: sorted.first.event.watchId,
   );

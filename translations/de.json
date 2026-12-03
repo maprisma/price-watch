@@ -356,7 +356,6 @@
   "Offers with unknown shipping, delivery or payment": "Angebote mit unbekanntem Versand, Lieferzeit oder Zahlung",
   "Older, no longer current.": "Älter, nicht mehr aktuell.",
   "Older, not current": "Älter, nicht aktuell",
-  "On this PC ({0}): no tokens, nothing leaves the computer.": "Auf diesem PC ({0}): keine Tokens, nichts verlässt den Computer.",
   "On: every minute the timer checks the watches that are due, also while this window is closed.": "An: Jede Minute prüft der Timer die fälligen Beobachtungen, auch wenn dieses Fenster geschlossen ist.",
   "On: key ending in {0}": "An: Schlüssel endet auf {0}",
   "One address per line. Pages are read only as data; Amazon and other link-only shops are never read automatically.": "Eine Adresse pro Zeile. Seiten werden nur als Daten gelesen; Amazon und andere Shops mit „Nur Link“ werden nie automatisch gelesen.",
@@ -733,5 +732,7 @@
   "{0} · {1}": "{0} · {1}",
   "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} liegt weit unter den anderen Shops (Median {2} von {3}).",
   "{0}…": "{0} …",
-  "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, der in den Maprisma-Einstellungen › KI gewählte KI-Helfer, ist nicht verfügbar."
+  "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, der in den Maprisma-Einstellungen › KI gewählte KI-Helfer, ist nicht verfügbar.",
+  "The AI settings of Maprisma Settings can’t be read (~/.config/maprisma-ai/settings.json): nothing is sent to an AI until they can.": "Die KI-Einstellungen von Maprisma-Einstellungen sind nicht lesbar (~/.config/maprisma-ai/settings.json): Bis sie es sind, wird nichts an eine KI gesendet.",
+  "The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.": "Den in den Maprisma-Einstellungen › KI gewählten KI-Helfer kennt Maprisma Price Watch nicht: Wähle ihn dort noch einmal."
 }

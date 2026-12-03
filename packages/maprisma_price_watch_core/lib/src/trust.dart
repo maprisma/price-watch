@@ -482,7 +482,14 @@ List<Uri> legalLinks(String document, Uri base, String domain, {int limit = 2}) 
     final href = (a.attributes['href'] ?? '').trim();
     final words = '${a.text} $href';
     if (!_legalWords.hasMatch(words)) continue;
-    final u = base.resolve(href).removeFragment();
+    final ref = Uri.tryParse(href);
+    if (ref == null) continue;
+    final Uri u;
+    try {
+      u = base.resolveUri(ref).removeFragment();
+    } on FormatException {
+      continue;
+    }
     if (u.scheme != 'https' || registrableDomain(u.host) != domain) continue;
     if (found.any((f) => f.$2 == u)) continue;
     final rank = RegExp(r'impressum|imprint|legal|anbieter|mentions|aviso|note|colofon', caseSensitive: false).hasMatch(words) ? 0 : 1;
@@ -670,7 +677,8 @@ final class ShopTrust {
     final boot = await bootstrap();
     final url = rdapQueryUrl(boot, shop.domain);
     if (url == null) return _signal(shop, 'rdap', 'unknown', {'reason': boot.isEmpty ? 'bootstrap' : 'no_server'}, 'IANA RDAP');
-    final source = Uri.parse(url).host;
+    final source = Uri.tryParse(url)?.host;
+    if (source == null) return _signal(shop, 'rdap', 'unknown', {'reason': 'no_server'}, 'IANA RDAP');
     try {
       final r = await fetcher.fetch(url, automated: false, maxBytes: 512 * 1024, accept: 'application/rdap+json, application/json;q=0.9', useCache: false);
       final reg = parseRdapRegistration(r.text);

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
@@ -157,21 +158,54 @@ final class PriceServices {
 
   final _images = <String, Future<Uint8List?>>{};
 
-  /// A product picture through the fetcher (https, public hosts, at most 2 MiB), kept for the
-  /// session.
-  Future<Uint8List?> image(String url) => _images[url] ??= () async {
-    try {
-      final r = await core.fetcher.fetch(
-        url,
-        automated: false,
-        maxBytes: 2 * 1024 * 1024,
-        accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
-      );
-      return r.truncated ? null : r.body;
-    } on FetchError {
-      return null;
-    }
-  }();
+  /// Pictures kept in memory at once (the oldest one goes first).
+  static const imagesKept = 100;
+
+  /// A product picture through the fetcher (https, public hosts, at most 2 MiB, not put in the
+  /// page cache), kept for the session (the newest [imagesKept]); null when it isn't a picture
+  /// whose size is checked to be sane ([pictureSizeOk]).
+  Future<Uint8List?> image(String url) {
+    final known = _images[url];
+    if (known != null) return known;
+    if (_images.length >= imagesKept) _images.remove(_images.keys.first);
+    return _images[url] = () async {
+      try {
+        final r = await core.fetcher.fetch(
+          url,
+          automated: false,
+          maxBytes: 2 * 1024 * 1024,
+          accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8',
+          useCache: false,
+        );
+        if (r.truncated || !await pictureSizeOk(r.body)) return null;
+        return r.body;
+      } on FetchError {
+        return null;
+      }
+    }();
+  }
+}
+
+/// Largest side and pixel count of a product picture that is decoded at all: a small file can
+/// claim a huge canvas (a decompression bomb), so the header is read first.
+const pictureMaxSide = 8192, pictureMaxPixels = 32 * 1000 * 1000;
+
+/// Whether [bytes] is a picture Flutter can read whose header claims at most [pictureMaxSide] per
+/// side and [pictureMaxPixels] (only the header is read, no pixels decoded).
+Future<bool> pictureSizeOk(Uint8List bytes) async {
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  try {
+    buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    final w = descriptor.width, h = descriptor.height;
+    return w > 0 && h > 0 && w <= pictureMaxSide && h <= pictureMaxSide && w * h <= pictureMaxPixels;
+  } on Object {
+    return false;
+  } finally {
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
 }
 
 /// The window's state over the store: lists, the selected watch, running checks.
