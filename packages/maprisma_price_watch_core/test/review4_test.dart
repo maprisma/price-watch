@@ -85,6 +85,22 @@ void main() {
     expect([enforcesNoWeb('claude'), enforcesNoWeb('codex'), enforcesNoWeb('pi:ollama/qwen'), enforcesNoWeb('hermes'), enforcesNoWeb('gemini'), enforcesNoWeb('grok')], [true, true, true, true, false, false]);
   });
 
+  test('3b: a chosen helper that is not ready is never replaced by another one', () async {
+    final w = World();
+    addTearDown(w.close);
+    final claude = ready('claude', 'Claude Code');
+    final codex = {'id': 'codex', 'name': 'Codex', 'installed': false, 'signed_in': false, 'local': false};
+    for (final chosen in ['codex', 'pi:ollama/gone']) {
+      await expectLater(
+        searchWith(w, [claude, codex], {'helper': chosen, 'web_search': true}).helper(),
+        throwsA(isA<SearchUnavailable>().having((e) => e.message, 'message', contains('is not available')).having((e) => e.settings, 'settings', isTrue)),
+      );
+    }
+    await expectLater(searchWith(w, [claude, codex], {'helper': 'codex', 'web_search': true}).helper(), throwsA(isA<SearchUnavailable>().having((e) => e.message, 'message', startsWith('Codex, '))));
+    expect((await searchWith(w, [claude, codex], {'helper': 'claude', 'web_search': true}).helper()).id, 'claude');
+    expect((await searchWith(w, [claude, codex], {'helper': 'auto', 'web_search': true}).helper()).id, 'claude');
+  });
+
   test('4: domains by exact domain or subdomain; a redirect to a comparison site is never followed', () async {
     expect(checkCandidateUrl('https://bing.com.attacker.example/p').reject, isNull);
     expect(checkCandidateUrl('https://amazon.attacker.example/p').linkOnly, isFalse);

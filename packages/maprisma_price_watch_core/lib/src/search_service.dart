@@ -159,11 +159,19 @@ final class PriceSearch {
     final allowed = webSearchAllowed;
     final choice = readSharedHelper(sharedSettingsFile);
     final usable = [for (final s in ready) if (allowed || enforcesNoWeb('${s['id']}')) '${s['id']}'];
-    final chosenReady = choice != sharedHelperAuto && ready.any((s) => s['id'] == choice);
-    if (usable.isEmpty || (chosenReady && !usable.contains(choice))) {
+    final chosen = choice.isNotEmpty && choice != sharedHelperAuto;
+    // A chosen helper is used only while it is ready, never replaced by another one (that could
+    // send the search to an AI the user didn't choose). Checked here, so it holds whichever
+    // maprisma-kit resolves the choice.
+    if (chosen && !ready.any((s) => s['id'] == choice)) {
+      final name = states.where((s) => s['id'] == choice).map((s) => '${s['name']}').firstOrNull ?? choice;
+      throw SearchUnavailable(trf('{0}, the AI helper chosen in Maprisma Settings › AI, is not available.', [name]), settings: true);
+    }
+    if (usable.isEmpty || (chosen && !usable.contains(choice))) {
       throw SearchUnavailable(tr('This helper can’t be limited to no web search: switch web search on in Maprisma Settings › AI, or choose another helper there.'), settings: true);
     }
-    final id = resolveSharedHelper(choice, usable)!;
+    final id = resolveSharedHelper(choice, usable);
+    if (id == null) throw SearchUnavailable(tr('No AI helper is installed and signed in (Maprisma Settings › AI).'), settings: true);
     final s = ready.firstWhere((x) => x['id'] == id);
     final capable = canSearchWeb(id);
     return (id: id, name: '${s['name']}', web: allowed && capable, webAllowed: allowed, webCapable: capable);

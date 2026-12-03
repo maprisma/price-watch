@@ -733,6 +733,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} Beobachtungen",
     "{0} with a checked price": "{0} mit geprüftem Preis",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, der in den Maprisma-Einstellungen › KI gewählte KI-Helfer, ist nicht verfügbar.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} liegt weit unter den anderen Shops (Median {2} von {3}).",
     "{0}…": "{0} …"
   },
@@ -1469,6 +1470,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} watches",
     "{0} with a checked price": "{0} with a checked price",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} is far below the other shops (median {2} of {3}).",
     "{0}…": "{0}…"
   },
@@ -2205,6 +2207,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} seguimientos",
     "{0} with a checked price": "{0} con precio comprobado",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, el asistente de IA elegido en Ajustes de Maprisma › IA, no está disponible.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} está muy por debajo de las demás tiendas (mediana {2} de {3}).",
     "{0}…": "{0}…"
   },
@@ -2941,6 +2944,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} surveillances",
     "{0} with a checked price": "{0} avec un prix vérifié",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, l'assistant IA choisi dans Paramètres Maprisma › IA, n'est pas disponible.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0} : {1} est bien en dessous des autres boutiques (médiane {2} sur {3}).",
     "{0}…": "{0}…"
   },
@@ -3677,6 +3681,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} monitoraggi",
     "{0} with a checked price": "{0} con prezzo verificato",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, l'assistente IA scelto in Impostazioni Maprisma › IA, non è disponibile.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} è molto sotto gli altri negozi (mediana {2} su {3}).",
     "{0}…": "{0}…"
   },
@@ -4413,6 +4418,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} bewakingen",
     "{0} with a checked price": "{0} met gecontroleerde prijs",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, de AI-helper die in Maprisma-instellingen › AI is gekozen, is niet beschikbaar.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} ligt ver onder de andere winkels (mediaan {2} van {3}).",
     "{0}…": "{0}…"
   },
@@ -5149,6 +5155,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "Obserwacje: {0}",
     "{0} with a checked price": "{0} ze sprawdzoną ceną",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, pomocnik AI wybrany w Ustawienia Maprisma › AI, jest niedostępny.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} to znacznie poniżej innych sklepów (mediana {2} z {3}).",
     "{0}…": "{0}…"
   },
@@ -5885,6 +5892,7 @@ const catalogs = <String, Map<String, String>>{
     "{0} watches": "{0} monitorizações",
     "{0} with a checked price": "{0} com preço verificado",
     "{0} · {1}": "{0} · {1}",
+    "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, o assistente de IA escolhido em Definições Maprisma › IA, não está disponível.",
     "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} está muito abaixo das outras lojas (mediana {2} de {3}).",
     "{0}…": "{0}…"
   }

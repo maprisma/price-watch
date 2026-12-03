@@ -732,5 +732,6 @@
   "{0} with a checked price": "{0} con prezzo verificato",
   "{0} · {1}": "{0} · {1}",
   "{0}: {1} is far below the other shops (median {2} of {3}).": "{0}: {1} è molto sotto gli altri negozi (mediana {2} su {3}).",
-  "{0}…": "{0}…"
+  "{0}…": "{0}…",
+  "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, l'assistente IA scelto in Impostazioni Maprisma › IA, non è disponibile."
 }
