@@ -340,7 +340,9 @@ String? which(String program, Map<String, String> environment) {
   }
   final path = environment['PATH'] ?? '/bin:/usr/bin';
   for (final dir in path.split(':')) {
-    final candidate = '${dir.isEmpty ? '.' : dir}/$program';
+    // an empty entry would be the current folder: never looked in
+    if (dir.isEmpty) continue;
+    final candidate = '$dir/$program';
     if (FileSystemEntity.typeSync(candidate) != FileSystemEntityType.notFound &&
         !FileSystemEntity.isDirectorySync(candidate) &&
         Posix.instance.executable(candidate)) {

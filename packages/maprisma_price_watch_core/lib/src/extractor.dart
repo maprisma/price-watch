@@ -166,9 +166,31 @@ final class Extraction {
 /// GTIN-8/12/13/14 compared without leading zeros.
 bool _sameGtin(String a, String b) => a.isNotEmpty && b.isNotEmpty && a.replaceFirst(RegExp('^0+'), '') == b.replaceFirst(RegExp('^0+'), '');
 
+/// Deepest element nesting kept when a fetched page is parsed ([parsePage]).
+const maxPageDepth = 256;
+
+/// [text] (a fetched page) parsed, with every element below [maxPageDepth] levels dropped: the
+/// parser copes with any depth, but walking the tree (its own querySelectorAll too) recurses, and
+/// a hostile page can nest far deeper than the call stack. No real page comes near the limit.
+dom.Document parsePage(String text) {
+  final doc = html.parse(text);
+  final stack = <(dom.Node, int)>[(doc, 0)];
+  while (stack.isNotEmpty) {
+    final (node, depth) = stack.removeLast();
+    if (depth >= maxPageDepth) {
+      node.nodes.clear();
+      continue;
+    }
+    for (final child in node.nodes) {
+      if (child.nodes.isNotEmpty) stack.add((child, depth + 1));
+    }
+  }
+  return doc;
+}
+
 /// Reads [page] (HTML text) fetched from [base].
 Extraction extractProducts(String page, {Uri? base}) {
-  final doc = html.parse(page);
+  final doc = parsePage(page);
   final site = _meta(doc, 'og:site_name') ?? '';
   final fromLd = _jsonLd(doc, base);
   if (fromLd.isNotEmpty) return Extraction(source: 'jsonld', products: fromLd, siteName: site);
@@ -255,11 +277,14 @@ bool _isType(Map n, String type) {
   return t is List ? t.any(one) : one(t);
 }
 
-String _str(Object? v) {
+/// A JSON-LD value as text; nested lists and objects are followed at most 8 deep (a page's JSON
+/// can nest far deeper than the call stack).
+String _str(Object? v, [int depth = 0]) {
   if (v is String) return v.trim();
   if (v is num) return '$v';
-  if (v is List && v.isNotEmpty) return _str(v.first);
-  if (v is Map) return _str(v['name'] ?? v['@value'] ?? v['url'] ?? v['contentUrl']);
+  if (depth >= 8) return '';
+  if (v is List && v.isNotEmpty) return _str(v.first, depth + 1);
+  if (v is Map) return _str(v['name'] ?? v['@value'] ?? v['url'] ?? v['contentUrl'], depth + 1);
   return '';
 }
 
@@ -457,28 +482,28 @@ bool _itemType(dom.Element e, String type) {
 /// An item scope's properties: name → values (a String, or a nested Map for an itemscope).
 Map<String, List<Object>> _scope(dom.Element root, Uri? base, int depth) {
   final props = <String, List<Object>>{};
-  void walk(dom.Element e) {
-    for (final child in e.children) {
-      final prop = child.attributes['itemprop'];
-      final nested = child.attributes.containsKey('itemscope');
-      if (prop != null) {
-        final value = nested && depth < 6
-            ? <String, Object>{
-                '@type': child.attributes['itemtype'] ?? '',
-                // a scope's global identifier (a seller's profile on a marketplace)
-                if (child.attributes['itemid'] case final id? when id.trim().isNotEmpty) '@id': [id.trim()],
-                ..._scope(child, base, depth + 1),
-              }
-            : _propValue(child, base);
-        for (final name in prop.split(RegExp(r'\s+')).where((n) => n.isNotEmpty)) {
-          (props[name] ??= []).add(value);
-        }
+  // an explicit stack in document order, not recursion: a page can nest elements far deeper
+  // than the call stack
+  final stack = [...root.children.reversed];
+  while (stack.isNotEmpty) {
+    final child = stack.removeLast();
+    final prop = child.attributes['itemprop'];
+    final nested = child.attributes.containsKey('itemscope');
+    if (prop != null) {
+      final value = nested && depth < 6
+          ? <String, Object>{
+              '@type': child.attributes['itemtype'] ?? '',
+              // a scope's global identifier (a seller's profile on a marketplace)
+              if (child.attributes['itemid'] case final id? when id.trim().isNotEmpty) '@id': [id.trim()],
+              ..._scope(child, base, depth + 1),
+            }
+          : _propValue(child, base);
+      for (final name in prop.split(RegExp(r'\s+')).where((n) => n.isNotEmpty)) {
+        (props[name] ??= []).add(value);
       }
-      if (!nested) walk(child);
     }
+    if (!nested) stack.addAll(child.children.reversed);
   }
-
-  walk(root);
   return props;
 }
 

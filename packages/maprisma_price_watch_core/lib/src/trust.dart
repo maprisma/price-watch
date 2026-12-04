@@ -21,9 +21,9 @@ library;
 import 'dart:convert';
 
 import 'package:html/dom.dart' as dom;
-import 'package:html/parser.dart' as html;
 
 import 'domains.dart';
+import 'extractor.dart' show parsePage;
 import 'fetcher.dart';
 import 'i18n.dart';
 import 'models.dart';
@@ -458,7 +458,7 @@ final _phone = RegExp(r'(?:Tel(?:efon)?|Phone|Fon|Telephone|Hotline|Téléphone|
 /// Whether [document] shows an Impressum: a postal address (street with number and postcode +
 /// town) and an e-mail address or a phone number (also as mailto:/tel: links).
 ImpressumFinding findImpressum(String document) {
-  final doc = html.parse(document);
+  final doc = parsePage(document);
   final links = doc.querySelectorAll('a[href]').map((a) => a.attributes['href'] ?? '').toList();
   final text = visibleText(doc);
   return ImpressumFinding(
@@ -469,14 +469,14 @@ ImpressumFinding findImpressum(String document) {
 }
 
 /// The length of the page's visible text (a page built only by JavaScript has almost none).
-int visibleLength(String document) => visibleText(html.parse(document)).trim().length;
+int visibleLength(String document) => visibleText(parsePage(document)).trim().length;
 
 final _legalWords = RegExp(r'impressum|imprint|legal[\s_\-]?notice|anbieterkennzeichnung|mentions[\s_\-]?l[ée]gales|aviso[\s_\-]?legal|note[\s_\-]?legali|colofon|kontakt|contact', caseSensitive: false);
 
 /// Links on the home page to its Impressum or contact page, on the shop's own domain (https),
 /// Impressum/imprint before contact pages; at most [limit].
 List<Uri> legalLinks(String document, Uri base, String domain, {int limit = 2}) {
-  final doc = html.parse(document);
+  final doc = parsePage(document);
   final found = <(int, Uri)>[];
   for (final a in doc.querySelectorAll('a[href]')) {
     final href = (a.attributes['href'] ?? '').trim();

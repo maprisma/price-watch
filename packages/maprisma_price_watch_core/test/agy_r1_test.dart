@@ -1,4 +1,5 @@
-// agy's first review (0a2f4b2): one regression test per finding that has one here.
+// agy's first and second reviews (0a2f4b2, 22fe0f7): one regression test per finding that has
+// one here.
 import 'dart:io';
 
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
@@ -78,4 +79,41 @@ void main() {
     final links = legalLinks('<a href="http://[bad">Impressum</a><a href="/impressum">Impressum</a>', Uri.parse('https://shop.example/'), 'shop.example');
     expect(links, [Uri.parse('https://shop.example/impressum')]);
   });
+
+  test('round 2: deeply nested JSON-LD or HTML in a product page never overflows the stack', () {
+    final base = Uri.parse('https://shop.example/p');
+    const n = 100000;
+    final jsonLd = '{"@type":"Product","name":${'[' * n}"Deep"${']' * n},"offers":{"@type":"Offer","price":"10.00","priceCurrency":"EUR"}}';
+    expect(() => extractProducts('<html><head><script type="application/ld+json">$jsonLd</script></head><body></body></html>', base: base), returnsNormally);
+    const d = 20000;
+    final microdata = '<html><body><div itemscope itemtype="https://schema.org/Product">${'<div>' * d}<span itemprop="name">Deep guitar</span>${'</div>' * d}'
+        '<div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><meta itemprop="price" content="12.50"><meta itemprop="priceCurrency" content="EUR"></div></div></body></html>';
+    expect(() => extractProducts(microdata, base: base), returnsNormally);
+    // a real page's depth is kept
+    final shallow = microdata.replaceAll('<div>' * d, '<div>' * 20).replaceAll('</div>' * d, '</div>' * 20);
+    expect(extractProducts(shallow, base: base).products.map((p) => p.name), contains('Deep guitar'));
+    final deepPage = '<html><body>${'<div>' * d}<a href="/impressum">Impressum</a>${'</div>' * d}</body></html>';
+    expect(() => visibleLength(deepPage), returnsNormally);
+    expect(() => legalLinks(deepPage, Uri.parse('https://shop.example/'), 'shop.example'), returnsNormally);
+  });
+
+  test('round 2: settings are written 0600 under a lock, never read through a link', () {
+    final dir = Directory.systemTemp.createTempSync('pw-settings-r2-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = '${dir.path}/c/settings.json';
+    final s = SettingsStore(file);
+    s.set('language', 'de');
+    expect(File(file).statSync().modeString(), 'rw-------');
+    expect(Directory('${dir.path}/c').statSync().modeString(), 'rwx------');
+    final real = File('${dir.path}/real.json')..writeAsStringSync('{"language": "fr"}');
+    File(file).deleteSync();
+    Link(file).createSync(real.path);
+    expect(s.read()['language'], 'auto', reason: 'a link is not followed');
+    final paths = PricePaths.fromEnvironment({'HOME': dir.path});
+    Directory(paths.config).createSync(recursive: true);
+    Process.runSync('chmod', ['755', paths.config]);
+    paths.ensure();
+    expect(Directory(paths.config).statSync().modeString(), 'rwx------');
+  });
 }
+

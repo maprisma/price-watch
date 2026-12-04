@@ -21,6 +21,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 
 import 'domains.dart';
+import 'extractor.dart' show parsePage;
 import 'fetcher.dart';
 import 'models.dart';
 import 'search.dart' show checkCandidateUrl;
@@ -210,7 +211,7 @@ String? resultTarget(String? href) {
 /// skipped; deduplicated by address.
 List<WebResult> parseDdg(String? page) {
   final text = page ?? '';
-  final doc = html.parse(text.length > maxSearchPageChars ? text.substring(0, maxSearchPageChars) : text);
+  final doc = parsePage(text.length > maxSearchPageChars ? text.substring(0, maxSearchPageChars) : text);
   final out = <WebResult>[];
   final seen = <String>{};
   for (final block in doc.querySelectorAll('.result')) {

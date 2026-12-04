@@ -4,8 +4,8 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:maprisma_core_kit/files.dart' show atomicPrivateWrite, makePrivateFolder, readRegularBytes, withFileLock;
 import 'package:path/path.dart' as p;
 
 /// The intervals a watch can have, in minutes (1 h, 3 h, 6 h, 12 h, daily, weekly).
@@ -65,11 +65,13 @@ final class SettingsStore {
     _ => true,
   };
 
+  /// The file as it is (bounded, never through a link, a FIFO can't block it); {} when missing or
+  /// unreadable.
   Map<String, dynamic> _raw() {
     try {
-      final f = File(file);
-      if (!f.existsSync() || f.lengthSync() > 256 * 1024) return {};
-      final v = jsonDecode(f.readAsStringSync());
+      final bytes = readRegularBytes(file, maxBytes: 256 * 1024, follow: false);
+      if (bytes == null) return {};
+      final v = jsonDecode(utf8.decode(bytes));
       return v is Map ? Map<String, dynamic>.from(v) : {};
     } on Object {
       return {};
@@ -79,17 +81,19 @@ final class SettingsStore {
   /// Sets [key] (refusing a value that is not valid for it) and writes the file.
   /// Saving `'native'` for `'skin'` removes the key from disk so the default stays clean.
   void set(String key, Object? value) {
-    final Map<String, dynamic> next;
-    if (key == 'skin' && (value == null || value == 'native')) {
-      next = {..._raw()}..remove('skin');
-    } else {
-      if (!valid(key, value)) throw ArgumentError.value(value, key);
-      next = {..._raw(), key: value};
-    }
-    final dir = Directory(p.dirname(file));
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    final tmp = File('$file.tmp.$pid');
-    tmp.writeAsStringSync('${const JsonEncoder.withIndent('  ').convert(next)}\n', flush: true);
-    tmp.renameSync(file);
+    if (!(key == 'skin' && (value == null || value == 'native')) && !valid(key, value)) throw ArgumentError.value(value, key);
+    final dir = p.dirname(file);
+    makePrivateFolder(dir);
+    // locked: the window and the tray's "pause all" never write over each other's change; the
+    // file is written 0600 through an exclusive, never-followed temporary file and renamed
+    withFileLock(p.join(dir, '.settings.lock'), () {
+      final Map<String, dynamic> next;
+      if (key == 'skin' && (value == null || value == 'native')) {
+        next = {..._raw()}..remove('skin');
+      } else {
+        next = {..._raw(), key: value};
+      }
+      atomicPrivateWrite(file, '${const JsonEncoder.withIndent('  ').convert(next)}\n');
+    });
   }
 }

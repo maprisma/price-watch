@@ -163,7 +163,6 @@ final class PriceSearch {
     final states = await helperStates(fresh: fresh);
     final ready = [for (final s in states) if (s['installed'] == true && s['signed_in'] == true) s];
     if (ready.isEmpty) throw SearchUnavailable(tr('No AI helper is installed and signed in (Maprisma Settings › AI).'), settings: true);
-    final allowed = webSearchAllowed;
     // Only a missing file, no helper or "auto" is Automatic: a settings file that can't be read,
     // or a helper this version doesn't know, never turns into Automatic (that could send the
     // request to an AI the user didn't choose).
@@ -171,6 +170,8 @@ final class PriceSearch {
     if (shared == null) {
       throw SearchUnavailable(tr('The AI settings of Maprisma Settings can’t be read (~/.config/maprisma-ai/settings.json): nothing is sent to an AI until they can.'), settings: true);
     }
+    // web search and the helper from the same reading of the file
+    final allowed = shared['web_search'] == true;
     final raw = shared['helper'];
     if (raw != null && raw != '' && raw != sharedHelperAuto && !validSharedHelperId(raw)) {
       throw SearchUnavailable(tr('The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.'), settings: true);

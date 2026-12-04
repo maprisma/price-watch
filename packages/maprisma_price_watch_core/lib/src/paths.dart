@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:maprisma_core_kit/files.dart' show chmodPath, makePrivateFolder;
 import 'package:path/path.dart' as p;
 
 /// Where Maprisma Price Watch keeps its things:
@@ -32,14 +33,11 @@ final class PricePaths {
   String get database => p.join(state, 'watch.db');
   String get runnerLock => p.join(state, 'runner.lock');
 
-  /// Creates both folders privately (0700) when missing.
+  /// Creates both folders privately (0700), and makes existing ones private again.
   void ensure() {
     for (final dir in [config, state]) {
-      final d = Directory(dir);
-      if (!d.existsSync()) {
-        d.createSync(recursive: true);
-        Process.runSync('chmod', ['700', dir]);
-      }
+      makePrivateFolder(dir);
+      chmodPath(dir, 0x1c0);
     }
   }
 }
