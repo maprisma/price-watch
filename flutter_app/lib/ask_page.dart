@@ -56,7 +56,7 @@ final class ReadingEdits {
   bool listTouched = false;
 }
 
-class AskPageState extends State<AskPage> {
+class AskPageState extends State<AskPage> with WidgetsBindingObserver {
   final focus = FocusNode();
   final edits = ReadingEdits();
 
@@ -75,31 +75,71 @@ class AskPageState extends State<AskPage> {
   /// The helper a search would use now, named before Search (null: not known, or none).
   SearchHelper? helperNow;
 
+  /// The exact destination named on the page for [helperNow] (checked before sending).
+  String? helperDestination;
+
+  bool _checkingHelper = false;
+  bool _recheckHelper = false;
+  bool _recheckFresh = false;
+  DateTime _lastFreshCheck = DateTime.fromMillisecondsSinceEpoch(0);
+
+  bool get _canSend =>
+      search != null && helperNow != null && helperDestination != null;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.request.addListener(_typed);
-    unawaited(_checkHelper());
+    unawaited(_checkHelper(fresh: true));
   }
 
-  Future<void> _checkHelper() async {
+  Future<void> _checkHelper({bool fresh = false}) async {
     final s = search;
     if (s == null) return;
+    if (_checkingHelper) {
+      _recheckHelper = true;
+      _recheckFresh = _recheckFresh || fresh;
+      return;
+    }
+    _checkingHelper = true;
+    var wantFresh = fresh;
     try {
-      final h = await s.helper();
-      if (mounted) {
-        setState(() {
-          helperIssue = null;
-          helperNow = h;
-        });
+      while (true) {
+        _recheckHelper = false;
+        _recheckFresh = false;
+        if (wantFresh) _lastFreshCheck = DateTime.now();
+        try {
+          final h = await s.helper(fresh: wantFresh);
+          final dest = s.destinationOf(h);
+          if (mounted) {
+            setState(() {
+              helperIssue = null;
+              helperNow = h;
+              helperDestination = dest;
+            });
+          }
+        } on SearchUnavailable catch (e) {
+          if (mounted) {
+            setState(() {
+              helperIssue = e.message;
+              helperNow = null;
+              helperDestination = null;
+            });
+          }
+        }
+        if (!mounted || !_recheckHelper) break;
+        wantFresh = _recheckFresh;
       }
-    } on SearchUnavailable catch (e) {
-      if (mounted) {
-        setState(() {
-          helperIssue = e.message;
-          helperNow = null;
-        });
-      }
+    } finally {
+      _checkingHelper = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_checkHelper(fresh: true));
     }
   }
 
@@ -110,11 +150,15 @@ class AskPageState extends State<AskPage> {
       oldWidget.request.removeListener(_typed);
       widget.request.addListener(_typed);
     }
-    if (oldWidget.sessionId != widget.sessionId) again = null;
+    if (oldWidget.sessionId != widget.sessionId) {
+      again = null;
+      if (search?.job == null) unawaited(_checkHelper(fresh: true));
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.request.removeListener(_typed);
     focus.dispose();
     for (final c in _paste.values) {
@@ -125,8 +169,12 @@ class AskPageState extends State<AskPage> {
 
   void _typed() {
     setState(() {});
-    // the helper named above Search follows Maprisma Settings (its states are cached a minute)
-    unawaited(_checkHelper());
+    // the helper named above Search follows Maprisma Settings (its states are cached a minute;
+    // when no helper was usable, probe fresh at most every few seconds so a newly signed-in one shows up)
+    final fresh =
+        helperNow == null &&
+        DateTime.now().difference(_lastFreshCheck) >= const Duration(seconds: 3);
+    unawaited(_checkHelper(fresh: fresh));
   }
 
   Area get _defaultArea =>
@@ -166,7 +214,9 @@ class AskPageState extends State<AskPage> {
 
   Future<void> _run(String query, SearchConstraints c) async {
     final s = search;
-    if (s == null) return;
+    final h = helperNow;
+    final dest = helperDestination;
+    if (s == null || h == null || dest == null) return;
     try {
       await s.search(
         query,
@@ -174,10 +224,12 @@ class AskPageState extends State<AskPage> {
         onSession: (id) {
           if (mounted) widget.onSession(id);
         },
-        // only the helper named on the page: one that changed since is not asked
-        expectedHelper: helperNow?.id,
+        // only the helper and destination named on the page: one that changed since is not asked
+        expectedHelper: h.id,
+        expectedDestination: dest,
       );
     } on SearchUnavailable catch (e) {
+      unawaited(_checkHelper(fresh: true));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -195,7 +247,7 @@ class AskPageState extends State<AskPage> {
 
   void startSearch() {
     final text = widget.request.text.trim();
-    if (text.isEmpty || search?.job != null) return;
+    if (text.isEmpty || search?.job != null || !_canSend) return;
     unawaited(_run(text, reading()));
   }
 
@@ -310,7 +362,7 @@ class AskPageState extends State<AskPage> {
                 onPressed:
                     running ||
                         widget.request.text.trim().isEmpty ||
-                        search == null
+                        !_canSend
                     ? null
                     : startSearch,
                 icon: running
@@ -396,8 +448,8 @@ class AskPageState extends State<AskPage> {
     if (j != null && j.helperName.isNotEmpty) {
       return trf('Asking {0}…', [j.helperName]);
     }
-    final h = helperNow, s = search;
-    if (h != null && s != null) return trf('Sent to {0}.', [s.destinationOf(h)]);
+    final d = helperDestination;
+    if (helperNow != null && d != null) return trf('Sent to {0}.', [d]);
     return tr('The AI helper of Maprisma Settings › AI');
   }
 
@@ -436,7 +488,7 @@ class AskPageState extends State<AskPage> {
         if (search != null) AiPill(search: search!),
         OutlinedButton.icon(
           key: const ValueKey('ask-again'),
-          onPressed: j != null || search == null
+          onPressed: j != null || !_canSend
               ? null
               : () => unawaited(_run(s.query, c)),
           icon: const Icon(Icons.refresh, size: 18),
@@ -462,7 +514,7 @@ class AskPageState extends State<AskPage> {
             // Search again: where it goes, with the warning, before the click
             if (search != null) ...[
               Text(
-                search!.sendNote(helperNow),
+                search!.sendNote(helperNow, destination: helperDestination),
                 key: const ValueKey('session-destination'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -490,6 +542,17 @@ class AskPageState extends State<AskPage> {
             ),
           ],
         ),
+        if (helperIssue != null)
+          NoteCard(
+            key: const ValueKey('ask-helper-issue'),
+            level: NoteLevel.warning,
+            title: tr('The AI helper can’t be used'),
+            text: helperIssue!,
+            action: TextButton(
+              onPressed: () => unawaited(model.services.openAi()),
+              child: Text(tr('Open Maprisma Settings')),
+            ),
+          ),
         if (mine) _progress(context, j),
         ..._status(context, s, mine),
         for (final p in s.sorted) _product(context, s, p),

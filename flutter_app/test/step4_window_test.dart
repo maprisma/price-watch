@@ -1,6 +1,8 @@
 // Ask AI (step 4) in the window: prompt → list → Define watch → the list stays → Back; with a
 // fake helper and fake shops (no network, no real helper).
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -220,5 +222,125 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai-log-close')));
     await settle(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Search and Enter stay disabled while no helper is named; resume refreshes', (tester) async {
+    final gate = Completer<void>();
+    var states = <Map<String, dynamic>>[];
+    final w = await openWindow(
+      tester,
+      size: const Size(1280, 1200),
+      helperStatesOverride: () async {
+        await gate.future;
+        return states;
+      },
+    );
+    await openAskPage(tester);
+    await tester.enterText(find.byKey(const ValueKey('ask-request')), 'nylon guitar around 1000 euro');
+    await tester.pump();
+    // probe still running: no destination named, Search disabled, Enter refused
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('ask-search'))).onPressed, isNull);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    expect(w.asked, isEmpty);
+
+    // probe completes with no ready helper: stays disabled
+    gate.complete();
+    await settle(tester);
+    expect(find.byKey(const ValueKey('ask-helper-issue')), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('ask-search'))).onPressed, isNull);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester);
+    expect(w.asked, isEmpty);
+
+    // helper becomes ready and user returns from Maprisma Settings: refreshed and enabled
+    states = [
+      {'id': 'claude', 'name': 'Claude Code', 'installed': true, 'signed_in': true, 'local': false},
+    ];
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('ask-helper-issue')), findsNothing);
+    expect(find.descendant(of: find.byKey(const ValueKey('ask-destination')), matching: find.text('Sent to Claude Code.')), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('ask-search'))).onPressed, isNotNull);
+  });
+
+  testWidgets('destination/helper change fails closed, refreshes display, and recovers on Prompt and Search again', (tester) async {
+    final w = await openWindow(
+      tester,
+      size: const Size(1280, 1400),
+      helper: 'pi',
+      helperStates: [
+        {'id': 'pi', 'name': 'pi · gemma', 'installed': true, 'signed_in': true, 'local': false},
+        {'id': 'codex', 'name': 'Codex', 'installed': true, 'signed_in': true, 'local': false},
+      ],
+    );
+    void writePi(String baseUrl) {
+      File('${w.dir.path}/.pi/agent/settings.json')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({'defaultProvider': 'llama-local', 'defaultModel': 'gemma'}));
+      File('${w.dir.path}/.pi/agent/models.json')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({
+          'providers': {
+            'llama-local': {
+              'baseUrl': baseUrl,
+              'models': [
+                {'id': 'gemma'},
+              ],
+            },
+          },
+        }));
+    }
+
+    writePi('http://127.0.0.1:8080/v1');
+    await openAskPage(tester);
+    await settle(tester);
+    await tester.enterText(find.byKey(const ValueKey('ask-request')), 'nylon guitar around 1000 euro');
+    await settle(tester);
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('ask-destination')), matching: find.text('Sent to pi · gemma, with the model server at 127.0.0.1:8080.')),
+      findsOneWidget,
+    );
+
+    // port changes behind AskPage's back without typing: fails closed and refreshes destination
+    writePi('http://127.0.0.1:9090/v1');
+    await tester.tap(find.byKey(const ValueKey('ask-search')));
+    await settle(tester);
+    expect(w.asked, isEmpty);
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('ask-destination')), matching: find.text('Sent to pi · gemma, with the model server at 127.0.0.1:9090.')),
+      findsOneWidget,
+    );
+
+    // now the user sees 9090 and searches again: succeeds
+    await tester.tap(find.byKey(const ValueKey('ask-search')));
+    await tester.pump();
+    await searchDone(tester, w);
+    expect(w.asked, hasLength(1));
+    expect(w.asked.single.$1, 'pi');
+    expect(find.byKey(const ValueKey('session-destination')), findsOneWidget);
+    expect(find.textContaining('Sent to pi · gemma, with the model server at 127.0.0.1:9090.'), findsOneWidget);
+
+    // on the session view, Maprisma Settings switches to Codex: Search again fails closed and refreshes
+    File(w.search.sharedSettingsFile).writeAsStringSync(jsonEncode({'helper': 'codex', 'web_search': true}));
+    await tester.tap(find.byKey(const ValueKey('ask-again')));
+    await settle(tester);
+    expect(w.asked, hasLength(1));
+    expect(find.textContaining('Sent to Codex.'), findsOneWidget);
+
+    // second click on Search again succeeds with Codex
+    await tester.tap(find.byKey(const ValueKey('ask-again')));
+    await tester.pump();
+    await searchDone(tester, w);
+    expect(w.asked, hasLength(2));
+    expect(w.asked.last.$1, 'codex');
+
+    // helper becomes unavailable on the session view: Search again fails closed and becomes disabled
+    File(w.search.sharedSettingsFile).writeAsStringSync('not json');
+    await tester.tap(find.byKey(const ValueKey('ask-again')));
+    await settle(tester);
+    expect(w.asked, hasLength(2));
+    expect(find.byKey(const ValueKey('ask-helper-issue')), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(find.byKey(const ValueKey('ask-again'))).onPressed, isNull);
   });
 }

@@ -145,8 +145,8 @@ final class PriceSearch {
 
   /// `Sent to <destination>.` and the [forwardingWarning]; only the warning while no helper is
   /// known.
-  String sendNote(SearchHelper? h) =>
-      h == null ? forwardingWarning() : '${trf('Sent to {0}.', [destinationOf(h)])} ${forwardingWarning(h.name)}';
+  String sendNote(SearchHelper? h, {String? destination}) =>
+      h == null ? forwardingWarning() : '${trf('Sent to {0}.', [destination ?? destinationOf(h)])} ${forwardingWarning(h.name)}';
 
   /// Pages read at once (each shop still one request at a time, politely spaced).
   final int workers;
@@ -289,13 +289,15 @@ final class PriceSearch {
   /// session's id at once (the window shows it while it runs). Throws [SearchUnavailable] before
   /// a session exists; afterwards every failure is recorded in the session.
   ///
-  /// [expectedHelper]: the helper id the window named before Search; when the helper resolves to
-  /// another one now (Maprisma Settings changed meanwhile), nothing is sent and the search says so.
+  /// [expectedHelper] and [expectedDestination]: the helper id and [destinationOf] the window
+  /// named before Search; when either changed meanwhile (Maprisma Settings or a helper's model
+  /// config), nothing is sent and the search says so.
   Future<SearchSession> search(
     String query,
     SearchConstraints constraints, {
     void Function(int sessionId)? onSession,
     String? expectedHelper,
+    String? expectedDestination,
   }) async {
     if (_job != null) throw SearchUnavailable(tr('Another search is still running.'));
     final q = clipLine(query, 600);
@@ -309,10 +311,11 @@ final class PriceSearch {
       if (identical(_job, reserved)) _job = null;
     }
     if (reserved.cancelled) throw SearchUnavailable(tr('Cancelled.'));
-    if (expectedHelper != null && h.id != expectedHelper) {
-      throw SearchUnavailable(trf('The AI helper is now {0}: check where the request goes, then search again.', [h.name]));
+    final destination = destinationOf(h);
+    if ((expectedHelper != null && h.id != expectedHelper) || (expectedDestination != null && destination != expectedDestination)) {
+      throw SearchUnavailable(trf('The AI helper is now {0}: check where the request goes, then search again.', [destination]));
     }
-    onSend?.call(sendNote(h));
+    onSend?.call(sendNote(h, destination: destination));
     final mode = h.web ? 'web' : 'suggest';
     final id = store.createSession(q, constraints, mode: mode, helper: h.id, helperName: h.name, now: _clock());
     final j = _begin(id, h.name);

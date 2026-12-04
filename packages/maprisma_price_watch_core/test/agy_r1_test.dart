@@ -197,11 +197,82 @@ void main() {
         s.search('guitar', c, expectedHelper: 'claude'),
         throwsA(isA<SearchUnavailable>().having((e) => e.message, 'message', contains('now Codex'))),
       );
+      await expectLater(
+        s.search('guitar', c, expectedHelper: ''),
+        throwsA(isA<SearchUnavailable>()),
+        reason: 'empty expectedHelper fails closed',
+      );
       expect(asked, 0);
       expect(notes, isEmpty);
-      await s.search('guitar', c, expectedHelper: 'codex');
+      await s.search('guitar', c, expectedHelper: 'codex', expectedDestination: 'Codex');
       expect(asked, 1);
       expect(notes.single, startsWith('Sent to Codex. Codex may pass your request on'));
+    });
+
+    test('expectedDestination catches pi/Hermes config and port changes with the same helper id', () async {
+      final notes = <String>[];
+      var asked = 0;
+      void writePi(String baseUrl) {
+        File('${w.dir.path}/.pi/agent/settings.json')
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(jsonEncode({'defaultProvider': 'llama-local', 'defaultModel': 'gemma'}));
+        File('${w.dir.path}/.pi/agent/models.json')
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(jsonEncode({
+            'providers': {
+              'llama-local': {
+                'baseUrl': baseUrl,
+                'models': [
+                  {'id': 'gemma'},
+                ],
+              },
+            },
+          }));
+      }
+
+      writePi('http://127.0.0.1:8080/v1');
+      final s = PriceSearch(
+        store: w.store,
+        core: w.core,
+        home: w.dir.path,
+        environment: {'HOME': w.dir.path},
+        sharedSettingsFile: w.shared,
+        stateDir: '${w.dir.path}/state',
+        statesOverride: () async => [ready('pi', 'pi · gemma')],
+        askOverride: (id, prompt, web) async {
+          asked++;
+          return '{"products": []}';
+        },
+        onSend: notes.add,
+      );
+      File(w.shared).writeAsStringSync(jsonEncode({'helper': 'pi', 'web_search': false}));
+      final h = await s.helper();
+      final before = s.destinationOf(h);
+      expect(before, 'pi · gemma, with the model server at 127.0.0.1:8080');
+      final c = SearchConstraints(category: 'guitar', areaId: w.store.areas().first.id);
+
+      // port changes while helper id stays "pi"
+      writePi('http://127.0.0.1:9090/v1');
+      await expectLater(
+        s.search('guitar', c, expectedHelper: h.id, expectedDestination: before),
+        throwsA(isA<SearchUnavailable>().having((e) => e.message, 'message', contains('127.0.0.1:9090'))),
+      );
+      expect(asked, 0);
+      expect(notes, isEmpty);
+
+      // switching from loopback to an online provider also fails closed
+      writePi('https://api.example/v1');
+      await expectLater(
+        s.search('guitar', c, expectedHelper: h.id, expectedDestination: before),
+        throwsA(isA<SearchUnavailable>().having((e) => e.message, 'message', contains('now pi · gemma:'))),
+      );
+      expect(asked, 0);
+      expect(notes, isEmpty);
+
+      // matches once the caller passes the refreshed destination
+      await s.search('guitar', c, expectedHelper: h.id, expectedDestination: s.destinationOf(h));
+      expect(asked, 1);
+      expect(notes.single, startsWith('Sent to pi · gemma.'));
     });
   });
 
@@ -220,6 +291,10 @@ void main() {
     await expectLater(
       runner.ensureLocalServer((provider: 'other', model: 'x', host: '127.0.0.1', port: 1), wait: Duration.zero),
       throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at 127.0.0.1:1 is not running')),
+    );
+    await expectLater(
+      runner.ensureLocalServer((provider: 'other', model: 'x', host: '::1', port: 1), wait: Duration.zero),
+      throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at [::1]:1 is not running')),
     );
     expect(calls.existsSync(), isFalse);
   });

@@ -211,6 +211,7 @@ Future<TestWindow> openWindow(
   Completer<void>? askGate,
   String helper = 'claude',
   List<Map<String, dynamic>>? helperStates,
+  Future<List<Map<String, dynamic>>> Function()? helperStatesOverride,
 }) async {
   configureLanguage('en');
   // no real voice service in tests: the mic button stays hidden
@@ -246,7 +247,19 @@ Future<TestWindow> openWindow(
     sharedSettingsFile: shared,
     stateDir: '${dir.path}/state',
     clock: () => testNow,
-    statesOverride: () async => helperStates ?? [{'id': 'claude', 'name': 'Claude Code', 'installed': true, 'signed_in': true, 'local': false}],
+    statesOverride:
+        helperStatesOverride ??
+        () async =>
+            helperStates ??
+            [
+              {
+                'id': 'claude',
+                'name': 'Claude Code',
+                'installed': true,
+                'signed_in': true,
+                'local': false,
+              },
+            ],
     askOverride: (id, prompt, web) async {
       asked.add((id, prompt, web));
       if (askGate != null) await askGate.future;

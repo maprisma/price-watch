@@ -930,7 +930,10 @@ final class AskRunner {
     if (m.port == ollamaPort || m.provider.toLowerCase().contains('ollama')) throw AskError(tr("Ollama is not running"));
     final unit = localUnits[m.port];
     final systemctl = which('systemctl', environment);
-    if (unit == null || systemctl == null) throw AskError(trf("the model server at {0} is not running", ['${m.host}:${m.port}']));
+    if (unit == null || systemctl == null) {
+      final host = m.host.contains(':') ? '[${m.host}]' : m.host;
+      throw AskError(trf("the model server at {0} is not running", ['$host:${m.port}']));
+    }
     final (code, _) = await runBounded(
       [systemctl, '--user', 'start', '--no-block', unit],
       timeout: const Duration(seconds: 10),
