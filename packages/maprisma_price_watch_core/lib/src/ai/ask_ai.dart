@@ -16,8 +16,11 @@
 /// - Local models (pi's loopback providers, Hermes's local default): run with
 ///   `--offline`; their port is used only when every listening socket on it
 ///   belongs to this user or a system service (asked from the kernel over
-///   netlink sock_diag, as `ss` does); their user unit is started when they do
-///   not answer; a model an Ask loaded is unloaded again on request.
+///   netlink sock_diag, as `ss` does); llama-server's user unit is started when
+///   it does not answer, Ollama never ("Ollama is not running": no Maprisma app
+///   starts it for a question, and it does not count as local, since it can
+///   forward a question to a cloud model); a model an Ask loaded is unloaded
+///   again on request.
 /// - Every other agent of Maprisma's helpers catalog (helpers_catalog.dart) that
 ///   is installed: run by the catalog's `ask` argv (one answer on stdout, no
 ///   tools or read-only), the same private folder and limits; its sign-in is
@@ -247,7 +250,12 @@ Helper? helperFor(String id) {
 typedef LocalModel = ({String provider, String model, String host, int port});
 
 const localHosts = {'127.0.0.1', 'localhost', '::1'};
-const localUnits = {8080: 'llama-server.service', 11434: 'ollama.service'};
+/// Ollama's port: its server is never started for a question ([AskRunner.ensureLocalServer]).
+const ollamaPort = 11434;
+
+/// The user units started for a question when their model server does not answer (llama-server
+/// only; never Ollama).
+const localUnits = {8080: 'llama-server.service'};
 final _name = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$');
 final _notChat = RegExp(
   r'tts|whisper|embed|rerank|tokenizer|mmproj|clip|vae|diffusion|flux|sdxl|stable-?diffusion|speech|asr|vision-encoder',
@@ -911,12 +919,14 @@ final class AskRunner {
   }
 
   /// The model's server answers and is the user's (or a system service's),
-  /// or its user unit is started and waited for (up to a minute).
+  /// or its user unit (llama-server only, never Ollama) is started and waited
+  /// for (up to a minute).
   Future<void> ensureLocalServer(LocalModel m, {Duration wait = const Duration(seconds: 60)}) async {
     if (await _portOpen(m.host, m.port)) {
       if (portIsTrusted(m.port) != true) throw AskError(trf("port {0} is not your model server: not used", [m.port]));
       return;
     }
+    if (m.port == ollamaPort) throw AskError(tr("Ollama is not running"));
     final unit = localUnits[m.port];
     final systemctl = which('systemctl', environment);
     if (unit == null || systemctl == null) throw AskError(trf("the local model server ({0}) is not running", [m.provider]));

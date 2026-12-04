@@ -2,7 +2,9 @@
 // one here.
 import 'dart:io';
 
+import 'package:maprisma_core_kit/ai.dart' show isLocalServerHelperId;
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_price_watch_core/src/ai/ask_ai.dart' show localUnits, ollamaPort;
 import 'package:test/test.dart';
 
 import 'review4_test.dart' show ready, searchWith;
@@ -45,10 +47,18 @@ void main() {
       expect((await s2.helper()).id, 'claude');
     });
 
-    test('Automatic takes a local model server first; agents are not local', () async {
+    test('Automatic: llama.cpp / LM Studio first, then Ollama (not local), agents last', () async {
       final states = [ready('claude', 'Claude Code'), ready('pi', 'pi · qwen'), ready('ollama:qwen', 'Ollama · qwen')];
+      final withLlama = [...states, ready('llama:gemma', 'llama.cpp · gemma')];
+      expect((await searchWith(w, withLlama, {'helper': 'auto', 'web_search': true}).helper()).id, 'llama:gemma');
       expect((await searchWith(w, states, {'helper': 'auto', 'web_search': true}).helper()).id, 'ollama:qwen');
       expect((await searchWith(w, states.take(2).toList(), {'helper': 'auto', 'web_search': true}).helper()).id, 'claude');
+      expect(isLocalServerHelperId('ollama:qwen'), isFalse, reason: 'Ollama can forward to a cloud model');
+      // a chosen Ollama model that is not ready is an error, never llama.cpp or an agent
+      await expectLater(
+        searchWith(w, [ready('claude', 'Claude Code'), ready('llama:gemma', 'llama.cpp · gemma')], {'helper': 'ollama:qwen', 'web_search': true}).helper(),
+        throwsA(isA<SearchUnavailable>()),
+      );
     });
   });
 
@@ -129,6 +139,28 @@ void main() {
     expect([real.address, real.email, real.phone], [true, true, true]);
     final obfuscated = findImpressum('<html><body>Kontakt: info [at] muster [dot] de</body></html>');
     expect(obfuscated.email, isTrue);
+  });
+
+  test('Ollama that is not running is never started for a question ("Ollama is not running")', () async {
+    final dir = Directory.systemTemp.createTempSync('price-watch-ollama-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    try {
+      (await Socket.connect('::1', ollamaPort, timeout: const Duration(milliseconds: 500))).destroy();
+      markTestSkipped('something listens on [::1]:$ollamaPort');
+      return;
+    } on Object {
+      // not running: the case under test
+    }
+    final calls = File('${dir.path}/calls');
+    final systemctl = File('${dir.path}/systemctl')..writeAsStringSync('#!/bin/sh\necho "\$@" >> "${calls.path}"\n');
+    Process.runSync('/bin/chmod', ['700', systemctl.path]);
+    final runner = AskRunner(home: dir.path, environment: {'HOME': dir.path, 'PATH': dir.path});
+    await expectLater(
+      runner.ensureLocalServer((provider: 'ollama', model: 'qwen3:8b', host: '::1', port: ollamaPort), wait: Duration.zero),
+      throwsA(isA<AskError>().having((e) => '$e', 'message', contains('Ollama is not running'))),
+    );
+    expect(calls.existsSync(), isFalse, reason: 'systemctl is never asked to start ollama.service');
+    expect(localUnits.values, isNot(contains('ollama.service')));
   });
 }
 

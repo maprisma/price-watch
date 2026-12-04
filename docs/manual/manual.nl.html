@@ -433,7 +433,7 @@
     <li><b>Zoeken op het web staat aan:</b> de hulp zoekt productpagina's; Price Watch leest ze allemaal.</li>
     <li><b>Zoeken op het web staat uit:</b> de hulp stelt alleen modellen en zoektermen voor. Jij zoekt ze in de browser
       en plakt de productpagina's.</li>
-    <li><b>Welke hulp:</b> is de daar gekozen hulp niet klaar (of zijn de instellingen niet leesbaar), dan zegt AI vragen dat en verstuurt niets — het neemt nooit een andere. Automatisch neemt eerst een lokale modelserver; een AI-agent zoals pi of Hermes telt nooit als lokaal, welk model hij ook gebruikt.</li>
+    <li><b>Welke hulp:</b> is de daar gekozen hulp niet klaar (of zijn de instellingen niet leesbaar), dan zegt AI vragen dat en verstuurt niets — het neemt nooit een andere. Automatisch neemt eerst een lokale modelserver (llama.cpp, LM Studio), dan Ollama, AI-agents als laatste. Ollama telt niet als lokaal: het kan een vraag doorsturen naar een cloudmodel, dus Maprisma Price Watch belooft niet dat een verzoek eraan op deze pc blijft. Een AI-agent zoals pi of Hermes telt nooit als lokaal, welk model hij ook gebruikt.</li>
   </ul>
 
   <h2 id="ask-page">De pagina AI vragen</h2>

@@ -433,7 +433,7 @@
     <li><b>Wyszukiwanie w sieci włączone:</b> asystent szuka stron produktów; Price Watch odczytuje każdą z nich.</li>
     <li><b>Wyszukiwanie w sieci wyłączone:</b> asystent proponuje tylko modele i hasła. Szukasz ich sam w przeglądarce
       i wklejasz strony produktów.</li>
-    <li><b>Który asystent:</b> jeśli wybrany tam asystent nie jest gotowy (albo jego ustawień nie da się odczytać), Zapytaj AI to mówi i nic nie wysyła — nigdy nie używa innego. Automatycznie wybiera najpierw lokalny serwer modeli; agent AI, taki jak pi czy Hermes, nigdy nie liczy się jako lokalny, niezależnie od modelu.</li>
+    <li><b>Który asystent:</b> jeśli wybrany tam asystent nie jest gotowy (albo jego ustawień nie da się odczytać), Zapytaj AI to mówi i nic nie wysyła — nigdy nie używa innego. Automatycznie wybiera najpierw lokalny serwer modeli (llama.cpp, LM Studio), potem Ollamę, a agentów AI na końcu. Ollama nie liczy się jako lokalna: może przekazać pytanie do modelu w chmurze, więc Maprisma Price Watch nie obiecuje, że skierowane do niej zapytanie zostanie na tym komputerze. Agent AI, taki jak pi czy Hermes, nigdy nie liczy się jako lokalny, niezależnie od modelu.</li>
   </ul>
 
   <h2 id="ask-page">Strona Zapytaj AI</h2>

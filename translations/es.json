@@ -734,5 +734,6 @@
   "{0}…": "{0}…",
   "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, el asistente de IA elegido en Ajustes de Maprisma › IA, no está disponible.",
   "The AI settings of Maprisma Settings can’t be read (~/.config/maprisma-ai/settings.json): nothing is sent to an AI until they can.": "Los ajustes de IA de Ajustes de Maprisma no se pueden leer (~/.config/maprisma-ai/settings.json): no se envía nada a ninguna IA hasta que se puedan.",
-  "The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.": "Maprisma Price Watch no conoce el asistente de IA elegido en Ajustes de Maprisma › IA: vuelve a elegirlo allí."
+  "The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.": "Maprisma Price Watch no conoce el asistente de IA elegido en Ajustes de Maprisma › IA: vuelve a elegirlo allí.",
+  "Ollama is not running": "Ollama no se está ejecutando"
 }

@@ -434,7 +434,7 @@
     <li><b>Recherche web activée :</b> l'assistant cherche des pages produit ; Price Watch lit chacune d'elles.</li>
     <li><b>Recherche web désactivée :</b> l'assistant ne propose que des modèles et des termes de recherche. Tu les cherches dans le navigateur
       et tu colles les pages produit.</li>
-    <li><b>Quel assistant :</b> si l’assistant choisi là-bas n’est pas prêt (ou si ses réglages sont illisibles), Demander à l'IA le dit et n’envoie rien — il n’en utilise jamais un autre. Automatique prend d’abord un serveur de modèle local ; un agent IA comme pi ou Hermes ne compte jamais comme local, quel que soit son modèle.</li>
+    <li><b>Quel assistant :</b> si l’assistant choisi là-bas n’est pas prêt (ou si ses réglages sont illisibles), Demander à l'IA le dit et n’envoie rien — il n’en utilise jamais un autre. Automatique prend d’abord un serveur de modèle local (llama.cpp, LM Studio), puis Ollama, les agents IA en dernier. Ollama ne compte pas comme local : il peut transmettre une question à un modèle dans le cloud, Maprisma Price Watch ne promet donc pas qu’une requête qui lui est adressée reste sur ce PC. Un agent IA comme pi ou Hermes ne compte jamais comme local, quel que soit son modèle.</li>
   </ul>
 
   <h2 id="ask-page">La page Demander à l'IA</h2>

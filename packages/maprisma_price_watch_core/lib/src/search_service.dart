@@ -84,10 +84,6 @@ final class SearchJob {
   bool cancelled = false;
 }
 
-/// A local model server talked to over loopback (`llama:` / `ollama:` / `lmstudio:`); an AI agent
-/// (pi, Hermes, a CLI) never is.
-bool _isLocalServer(String id) => id.startsWith('llama:') || id.startsWith('ollama:') || id.startsWith('lmstudio:');
-
 final class PriceSearch {
   PriceSearch({
     required this.store,
@@ -177,10 +173,11 @@ final class PriceSearch {
       throw SearchUnavailable(tr('The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.'), settings: true);
     }
     final choice = validSharedHelperId(raw) ? raw as String : sharedHelperAuto;
-    // Automatic: a local model server first (llama: / ollama: / lmstudio:; an AI agent never
-    // counts as local), as maprisma-kit 0.3.2 has it.
+    // Automatic: maprisma-kit's order (orderSharedHelperIds): a local model server first
+    // (llama: / lmstudio:), then Ollama (ollama:, never counted as local: it can forward a
+    // request to a cloud model), AI agents last (never local, whatever model they run).
     final fit = [for (final s in ready) if (allowed || enforcesNoWeb('${s['id']}')) '${s['id']}'];
-    final usable = [...fit.where(_isLocalServer), ...fit.where((id) => !_isLocalServer(id))];
+    final usable = orderSharedHelperIds(fit);
     final chosen = choice != sharedHelperAuto;
     // A chosen helper is used only while it is ready, never replaced by another one (that could
     // send the search to an AI the user didn't choose). Checked here, so it holds whichever

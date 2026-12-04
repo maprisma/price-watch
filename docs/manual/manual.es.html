@@ -432,7 +432,7 @@
     <li><b>Búsqueda web activada:</b> el asistente busca páginas de producto; Price Watch lee cada una.</li>
     <li><b>Búsqueda web desactivada:</b> el asistente solo sugiere modelos y términos de búsqueda. Tú los buscas en el navegador
       y pegas las páginas de producto.</li>
-    <li><b>Qué asistente:</b> si el asistente elegido allí no está listo (o sus ajustes no se pueden leer), Preguntar a la IA lo dice y no envía nada; nunca usa otro. Automático toma primero un servidor de modelos local; un agente de IA como pi o Hermes nunca cuenta como local, sea cual sea su modelo.</li>
+    <li><b>Qué asistente:</b> si el asistente elegido allí no está listo (o sus ajustes no se pueden leer), Preguntar a la IA lo dice y no envía nada; nunca usa otro. Automático toma primero un servidor de modelos local (llama.cpp, LM Studio), luego Ollama y los agentes de IA al final. Ollama no cuenta como local: puede reenviar una pregunta a un modelo en la nube, así que Maprisma Price Watch no promete que una solicitud a él se quede en este PC. Un agente de IA como pi o Hermes nunca cuenta como local, sea cual sea su modelo.</li>
   </ul>
 
   <h2 id="ask-page">La página Preguntar a la IA</h2>
