@@ -433,7 +433,7 @@
     <li><b>Web search on:</b> the helper looks for product pages; Price Watch reads each one.</li>
     <li><b>Web search off:</b> the helper only suggests models and search terms. You search for them in the browser
       and paste the product pages.</li>
-    <li><b>Which helper:</b> if the helper chosen there is not ready (or its settings can’t be read), Ask AI says so and sends nothing — it never uses another one. Automatic prefers a llama.cpp or LM Studio model, then Ollama, AI agents last. Before you search, Ask AI names where the request goes (the helper, and for a model server its address) and always shows that the helper may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this, not even for a model server at 127.0.0.1.</li>
+    <li><b>Which helper:</b> if the helper chosen there is not ready (or its settings can’t be read), Ask AI says so and sends nothing — it never uses another one. Automatic prefers a llama.cpp or LM Studio model, then Ollama, AI agents last. Before you search, Ask AI names where the request goes (the helper, and for a model server its address) and always shows that the helper may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this, not even for a model server at 127.0.0.1. Price Watch never starts a model server on its own (neither llama-server nor Ollama).</li>
   </ul>
 
   <h2 id="ask-page">The Ask AI page</h2>

@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:maprisma_core_kit/ai.dart' show isLocalServerHelperId;
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
-import 'package:maprisma_price_watch_core/src/ai/ask_ai.dart' show localUnits, ollamaPort;
+import 'package:maprisma_price_watch_core/src/ai/ask_ai.dart' show ollamaPort;
 import 'package:test/test.dart';
 
 import 'review4_test.dart' show ready, searchWith;
@@ -276,27 +276,71 @@ void main() {
     });
   });
 
-  test('Ollama on another port (by its provider name) is never started either', () async {
-    final dir = Directory.systemTemp.createTempSync('price-watch-ollama-');
+  test('ensureLocalServer never invokes systemctl for llama-server, Ollama, or any other model server; brackets IPv6', () async {
+    final dir = Directory.systemTemp.createTempSync('price-watch-server-');
     addTearDown(() => dir.deleteSync(recursive: true));
     final calls = File('${dir.path}/calls');
     final systemctl = File('${dir.path}/systemctl')..writeAsStringSync('#!/bin/sh\necho "\$@" >> "${calls.path}"\n');
     Process.runSync('/bin/chmod', ['700', systemctl.path]);
     final runner = AskRunner(home: dir.path, environment: {'HOME': dir.path, 'PATH': dir.path});
-    // port 1 is never open
+
+    // Ollama by provider name (even on another port)
     await expectLater(
-      runner.ensureLocalServer((provider: 'ollama-local', model: 'qwen3:8b', host: '127.0.0.1', port: 1), wait: Duration.zero),
+      runner.ensureLocalServer((provider: 'ollama-local', model: 'qwen3:8b', host: '127.0.0.1', port: 1)),
       throwsA(isA<AskError>().having((e) => '$e', 'message', 'Ollama is not running')),
     );
+    // llama-server / other loopback servers: IPv4 and bracketed IPv6
     await expectLater(
-      runner.ensureLocalServer((provider: 'other', model: 'x', host: '127.0.0.1', port: 1), wait: Duration.zero),
+      runner.ensureLocalServer((provider: 'llama-local', model: 'gemma', host: '127.0.0.1', port: 1)),
       throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at 127.0.0.1:1 is not running')),
     );
     await expectLater(
-      runner.ensureLocalServer((provider: 'other', model: 'x', host: '::1', port: 1), wait: Duration.zero),
+      runner.ensureLocalServer((provider: 'llama-local', model: 'gemma', host: '::1', port: 1)),
       throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at [::1]:1 is not running')),
     );
-    expect(calls.existsSync(), isFalse);
+
+    // Ephemeral loopback server: passes while listening, fails cleanly once closed (never calls systemctl)
+    final srv = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final ephemeralPort = srv.port;
+    try {
+      await runner.ensureLocalServer((provider: 'llama-local', model: 'gemma', host: '127.0.0.1', port: ephemeralPort));
+    } finally {
+      await srv.close();
+    }
+    await expectLater(
+      runner.ensureLocalServer((provider: 'llama-local', model: 'gemma', host: '127.0.0.1', port: ephemeralPort)),
+      throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at 127.0.0.1:$ephemeralPort is not running')),
+    );
+
+    // Former llama-server default port 8080: never starts llama-server.service when down
+    var port8080Open = false;
+    try {
+      (await Socket.connect('127.0.0.1', 8080, timeout: const Duration(milliseconds: 200))).destroy();
+      port8080Open = true;
+    } on Object {
+      port8080Open = false;
+    }
+    if (!port8080Open) {
+      await expectLater(
+        runner.ensureLocalServer((provider: 'llama-local', model: 'gemma', host: '127.0.0.1', port: 8080)),
+        throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at 127.0.0.1:8080 is not running')),
+      );
+    }
+    var port8080V6Open = false;
+    try {
+      (await Socket.connect('::1', 8080, timeout: const Duration(milliseconds: 200))).destroy();
+      port8080V6Open = true;
+    } on Object {
+      port8080V6Open = false;
+    }
+    if (!port8080V6Open) {
+      await expectLater(
+        runner.ensureLocalServer((provider: 'llama-local', model: 'gemma', host: '::1', port: 8080)),
+        throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at [::1]:8080 is not running')),
+      );
+    }
+
+    expect(calls.existsSync(), isFalse, reason: 'systemctl is never called to start any model server');
   });
 
   test('Ollama that is not running is never started for a question ("Ollama is not running")', () async {
@@ -314,11 +358,10 @@ void main() {
     Process.runSync('/bin/chmod', ['700', systemctl.path]);
     final runner = AskRunner(home: dir.path, environment: {'HOME': dir.path, 'PATH': dir.path});
     await expectLater(
-      runner.ensureLocalServer((provider: 'ollama', model: 'qwen3:8b', host: '::1', port: ollamaPort), wait: Duration.zero),
+      runner.ensureLocalServer((provider: 'ollama', model: 'qwen3:8b', host: '::1', port: ollamaPort)),
       throwsA(isA<AskError>().having((e) => '$e', 'message', contains('Ollama is not running'))),
     );
     expect(calls.existsSync(), isFalse, reason: 'systemctl is never asked to start ollama.service');
-    expect(localUnits.values, isNot(contains('ollama.service')));
   });
 }
 

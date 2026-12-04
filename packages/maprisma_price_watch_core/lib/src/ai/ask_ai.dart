@@ -16,10 +16,9 @@
 /// - Local models (pi's loopback providers, Hermes's local default): run with
 ///   `--offline`; their port is used only when every listening socket on it
 ///   belongs to this user or a system service (asked from the kernel over
-///   netlink sock_diag, as `ss` does); llama-server's user unit is started when
-///   it does not answer, Ollama never ("Ollama is not running": no Maprisma app
-///   starts it for a question, and it does not count as local, since it can
-///   forward a question to a cloud model); a model an Ask loaded is unloaded
+///   netlink sock_diag, as `ss` does); no model server is ever started for a
+///   question (neither llama-server nor Ollama: when the port does not answer,
+///   Ask fails without running systemctl); a model an Ask loaded is unloaded
 ///   again on request.
 /// - Every other agent of Maprisma's helpers catalog (helpers_catalog.dart) that
 ///   is installed: run by the catalog's `ask` argv (one answer on stdout, no
@@ -250,12 +249,9 @@ Helper? helperFor(String id) {
 typedef LocalModel = ({String provider, String model, String host, int port});
 
 const localHosts = {'127.0.0.1', 'localhost', '::1'};
-/// Ollama's port: its server is never started for a question ([AskRunner.ensureLocalServer]).
+/// Ollama's default port (recognised by [AskRunner.ensureLocalServer] so it can
+/// report "Ollama is not running"; no model server is ever started for a question).
 const ollamaPort = 11434;
-
-/// The user units started for a question when their model server does not answer (llama-server
-/// only; never Ollama).
-const localUnits = {8080: 'llama-server.service'};
 final _name = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$');
 final _notChat = RegExp(
   r'tts|whisper|embed|rerank|tokenizer|mmproj|clip|vae|diffusion|flux|sdxl|stable-?diffusion|speech|asr|vision-encoder',
@@ -918,39 +914,17 @@ final class AskRunner {
     return job.then((_) => done, onError: (_) => done);
   }
 
-  /// The model's server answers and is the user's (or a system service's),
-  /// or its user unit (llama-server only, never Ollama) is started and waited
-  /// for (up to a minute).
-  Future<void> ensureLocalServer(LocalModel m, {Duration wait = const Duration(seconds: 60)}) async {
-    if (await _portOpen(m.host, m.port)) {
+  /// The model's server must already be answering on loopback and belong to this
+  /// user (or a system service). Maprisma Price Watch never starts any model
+  /// server (neither llama-server nor Ollama) for a question.
+  Future<void> ensureLocalServer(LocalModel m) async {
+    if (localHosts.contains(m.host) && await _portOpen(m.host, m.port)) {
       if (portIsTrusted(m.port) != true) throw AskError(trf("port {0} is not your model server: not used", [m.port]));
       return;
     }
-    // Ollama by its port or by the provider's name (also on another port): never started
     if (m.port == ollamaPort || m.provider.toLowerCase().contains('ollama')) throw AskError(tr("Ollama is not running"));
-    final unit = localUnits[m.port];
-    final systemctl = which('systemctl', environment);
-    if (unit == null || systemctl == null) {
-      final host = m.host.contains(':') ? '[${m.host}]' : m.host;
-      throw AskError(trf("the model server at {0} is not running", ['$host:${m.port}']));
-    }
-    final (code, _) = await runBounded(
-      [systemctl, '--user', 'start', '--no-block', unit],
-      timeout: const Duration(seconds: 10),
-      environment: environment,
-      includeParentEnvironment: false,
-    );
-    if (code == null) throw AskError(trf("could not start {0}", [unit]));
-    final end = DateTime.now().add(wait);
-    while (DateTime.now().isBefore(end)) {
-      if (_cancelled) throw AskError('cancelled');
-      if (await _portOpen(m.host, m.port)) {
-        if (portIsTrusted(m.port) != true) throw AskError(trf("port {0} is not your model server: not used", [m.port]));
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
-    throw AskError(trf("{0} did not answer", [unit]));
+    final host = m.host.contains(':') ? '[${m.host}]' : m.host;
+    throw AskError(trf("the model server at {0} is not running", ['$host:${m.port}']));
   }
 
   Future<String> _runHelper(Helper helper, List<String> extra, String prompt, Duration timeout, {bool web = false}) async {
