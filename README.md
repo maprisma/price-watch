@@ -6,11 +6,32 @@ reads each shop page itself (JSON-LD, microdata, Open Graph) and shows only pric
 The user manual is in [docs/manual](docs/manual) (8 languages; `python3 docs/manual/build.py --all`
 builds the PDFs).
 
-## Build and run
+## Install
+
+As an AppImage (x86_64, no install): download `Maprisma-Price-Watch-<version>-x86_64.AppImage` and its
+`.sha256` from [Releases](https://github.com/maprisma/price-watch/releases), then
 
 ```sh
-tools/install-local            # build and install for this user (no administrator rights)
-tools/install-local --no-build # install the last build again
+sha256sum -c Maprisma-Price-Watch-*-x86_64.AppImage.sha256
+chmod +x Maprisma-Price-Watch-*-x86_64.AppImage
+./Maprisma-Price-Watch-*-x86_64.AppImage
+```
+
+The AppImage is the app window only: the bar icons (COSMIC applet, KDE/Hyprland tray) and the
+background checks (a systemd user timer) come with the installed version. The release also has
+`maprisma-price-watch-<version>-x86_64.tar.gz` (the built bundle with the core CLI and bar icons,
+desktop entries, icons and the systemd unit templates; it installs nothing by itself). Releases are
+built with `tools/build-release.py` and `packaging/build-appimage.py`.
+
+## Build and run
+
+From the source (Flutter, Dart, cargo; no administrator rights needed):
+
+```sh
+git clone https://github.com/maprisma/price-watch.git maprisma-price-watch
+cd maprisma-price-watch
+FLUTTER=/path/to/flutter/bin tools/install-local   # build and install for this user
+tools/install-local --no-build                     # install the last build again
 ```
 
 It installs into `~/.local/lib/maprisma-price-watch` with links in `~/.local/bin`, desktop entries,
