@@ -438,29 +438,35 @@ String visibleText(dom.Document doc) {
 }
 
 final _street = RegExp(
-  r'[A-ZÄÖÜ][\wäöüß.\-]*(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt|chaussee|steig|berg|hof|park)\s*\d+[a-z]?\b'
-  r'|(?:Straße|Strasse|Str\.|Weg|Platz|Allee|Gasse)\s+\d+'
-  r'|\b\d+[a-z]?\s+[A-Z][\w.\-]*(?:\s+[A-Z][\w.\-]*)?\s+(?:Street|St\.|Road|Rd\.|Avenue|Ave\.|Lane|Drive|Way|Place|Square|Boulevard|Blvd\.)'
+  r'(?<![\wäöüß.\-])[A-ZÄÖÜ][\wäöüß.\-]{0,60}(?:straße|strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt|chaussee|steig|berg|hof|park)\s{0,3}\d+[a-z]?\b'
+  r'|(?:Straße|Strasse|Str\.|Weg|Platz|Allee|Gasse)\s{1,3}\d+'
+  r'|\b\d{1,6}[a-z]?\s{1,3}[A-Z][\w.\-]{0,40}(?:\s{1,3}[A-Z][\w.\-]{0,40})?\s{1,3}(?:Street|St\.|Road|Rd\.|Avenue|Ave\.|Lane|Drive|Way|Place|Square|Boulevard|Blvd\.)'
   r'|\b(?:Street|Road|Avenue|Lane)\b[^\n]{0,30}\d+'
-  r'|\b(?:rue|avenue|boulevard|via|calle|avenida|ulica|ul\.|straat|laan|weg)\s+[^\n\d]{2,40}\d+',
+  r'|\b(?:rue|avenue|boulevard|via|calle|avenida|ulica|ul\.|straat|laan|weg)\s{1,3}[^\n\d]{2,40}\d+',
   caseSensitive: true,
 );
 final _postcodeCity = RegExp(
-  r'\b(?:D-|DE-|A-|AT-|CH-)?\d{4,5}\s+[A-ZÄÖÜ][\wäöüß\-.]+'
+  r'\b(?:D-|DE-|A-|AT-|CH-)?\d{4,5}\s{1,3}[A-ZÄÖÜ][\wäöüß\-.]{0,60}'
   r'|\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b'
-  r'|\b\d{2}-\d{3}\s+[A-ZŁŚŻŹ][\wąćęłńóśźż\-]+'
-  r'|\b\d{4}\s?[A-Z]{2}\s+[A-Z][\w\-]+'
+  r'|\b\d{2}-\d{3}\s{1,3}[A-ZŁŚŻŹ][\wąćęłńóśźż\-]{0,60}'
+  r'|\b\d{4}\s?[A-Z]{2}\s{1,3}[A-Z][\w\-]{0,60}'
   r'|\b[AC-FHKNPRTV-Y]\d{2}\s?[AC-FHKNPRTV-Y\d]{4}\b',
 );
-final _email = RegExp(r'[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+|[\w.+\-]+\s*(?:\[at\]|\(at\)|\[ät\])\s*[\w\-]+(?:\s*(?:\.|\[dot\]|\(dot\))\s*[\w\-]+)+', caseSensitive: false);
-final _phone = RegExp(r'(?:Tel(?:efon)?|Phone|Fon|Telephone|Hotline|Téléphone|Teléfono|Telefono)\.?\s*:?\s*\+?[\d][\d\s/().\-]{5,}\d|\+\d{2}[\s\d/().\-]{7,}\d', caseSensitive: false);
+final _email = RegExp(
+  r'(?<![\w.+\-])[\w.+\-]{1,64}@[\w\-]{1,63}(?:\.[\w\-]{1,63}){1,8}'
+  r'|(?<![\w.+\-])[\w.+\-]{1,64}\s{0,3}(?:\[at\]|\(at\)|\[ät\])\s{0,3}[\w\-]{1,63}(?:\s{0,3}(?:\.|\[dot\]|\(dot\))\s{0,3}[\w\-]{1,63}){1,8}',
+  caseSensitive: false,
+);
+final _phone = RegExp(r'(?:Tel(?:efon)?|Phone|Fon|Telephone|Hotline|Téléphone|Teléfono|Telefono)\.?\s{0,3}:?\s{0,3}\+?[\d][\d\s/().\-]{5,30}\d|(?<![\d+])\+\d{2}[\s\d/().\-]{7,30}\d', caseSensitive: false);
 
 /// Whether [document] shows an Impressum: a postal address (street with number and postcode +
 /// town) and an e-mail address or a phone number (also as mailto:/tel: links).
 ImpressumFinding findImpressum(String document) {
   final doc = parsePage(document);
   final links = doc.querySelectorAll('a[href]').map((a) => a.attributes['href'] ?? '').toList();
-  final text = visibleText(doc);
+  // every pattern below is bounded and anchored (no quadratic backtracking); the text is capped too
+  final all = visibleText(doc);
+  final text = all.length > 256 * 1024 ? all.substring(0, 256 * 1024) : all;
   return ImpressumFinding(
     address: _street.hasMatch(text) && _postcodeCity.hasMatch(text),
     email: _email.hasMatch(text) || links.any((h) => h.toLowerCase().startsWith('mailto:')),

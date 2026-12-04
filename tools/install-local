@@ -92,8 +92,10 @@ install -m644 "$root/packaging/com.maprisma.PriceWatch-symbolic.svg" "$icons/sym
 
 # The bar icon: a running program keeps its file mapped, so install next to it and rename over it.
 for f in maprisma-price-watch-tray maprisma-price-watch-applet; do
-  install -m755 "$root/bar/target/release/$f" "$bin/.$f.new"
-  mv -f "$bin/.$f.new" "$bin/$f"
+  staged=$(mktemp "$bin/.$f.XXXXXX")
+  cp "$root/bar/target/release/$f" "$staged"
+  chmod 755 "$staged"
+  mv -f "$staged" "$bin/$f"
 done
 for icon in "$root"/packaging/bar/*.svg; do
   install -m644 "$icon" "$icons/scalable/apps/$(basename "$icon")"

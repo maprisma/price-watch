@@ -1,4 +1,4 @@
-// agy's first and second reviews (0a2f4b2, 22fe0f7): one regression test per finding that has
+// agy's reviews 1–3 (0a2f4b2, 22fe0f7, 3356092): one regression test per finding that has
 // one here.
 import 'dart:io';
 
@@ -114,6 +114,21 @@ void main() {
     Process.runSync('chmod', ['755', paths.config]);
     paths.ensure();
     expect(Directory(paths.config).statSync().modeString(), 'rwx------');
+  });
+
+  test('round 3: a hostile Impressum page is read in linear time', () {
+    final watch = Stopwatch()..start();
+    for (final run in ['A' * 1000000, 'a' * 1000000, '1' * 1000000, '+${'1' * 1000000}']) {
+      final f = findImpressum('<html><body>$run</body></html>');
+      // a "+" and digits looks like a phone number; the point is that it ends quickly
+      if (!run.startsWith('+')) expect(f.address || f.email || f.phone, isFalse, reason: run.substring(0, 3));
+    }
+    expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
+    // a real one is still found
+    final real = findImpressum('<html><body><p>Muster GmbH<br>Hauptstraße 5<br>12345 Berlin</p><p>E-Mail: info@muster.de</p><p>Tel.: +49 30 1234567</p></body></html>');
+    expect([real.address, real.email, real.phone], [true, true, true]);
+    final obfuscated = findImpressum('<html><body>Kontakt: info [at] muster [dot] de</body></html>');
+    expect(obfuscated.email, isTrue);
   });
 }
 

@@ -165,7 +165,13 @@ pub fn resolve(program: &std::path::Path) -> Option<std::path::PathBuf> {
     if program.components().count() > 1 {
         return std::fs::canonicalize(program).ok();
     }
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(program)).find(|p| p.is_file()).and_then(|p| std::fs::canonicalize(p).ok())
+    use std::os::unix::fs::PermissionsExt;
+    // only absolute PATH entries (an empty one would be the current folder), only executables
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(program))
+        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        .and_then(|p| std::fs::canonicalize(p).ok())
 }
 
 impl Policy {
