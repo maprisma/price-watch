@@ -1,7 +1,7 @@
 name: maprisma_price_watch_core
 description: Maprisma Price Watch's core in pure Dart (store, fetcher, extractor, exchange rates, checks, CLI).
 publish_to: none
-version: 0.1.3
+version: 0.1.4
 environment:
   sdk: '>=3.8.0 <4.0.0'
 dependencies:
@@ -10,7 +10,7 @@ dependencies:
   maprisma_core_kit:
     git:
       url: https://github.com/maprisma/maprisma-kit.git
-      ref: 91a693f33680f9c696d10fc5349042059008d56d # v0.3.3
+      ref: fd3212dc6100a3096efedd1e450914cfb49ff0c8 # v0.3.4
       path: packages/maprisma_core_kit
   path: ^1.9.1
   sqlite3: ^2.9.4

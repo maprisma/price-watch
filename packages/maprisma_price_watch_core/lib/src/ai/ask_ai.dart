@@ -933,9 +933,7 @@ final class AskRunner {
     final binary = await findHelperCommand(helper.argv.first, home, environment);
     if (binary == null) throw AskError(tr("not installed"));
     final catalog = helper.catalog;
-    // A catalog helper takes the prompt as one argument (unless its entry says stdin).
-    final promptInArgv = catalog != null && !catalog.stdin;
-    if (promptInArgv && utf8.encode(prompt).length > argvPromptMax) throw AskError(tr("the question is too long for this helper"));
+    // A catalog helper reads the prompt from stdin only, never from argv (which /proc shows).
     // created 0700 at once (mkdtemp), no moment in which another account could enter it
     final work = createPrivateTempDirectory(prefix: 'maprisma-price-watch-ask-').path;
     final answerFile = p.join(work, 'answer.txt');
@@ -943,7 +941,11 @@ final class AskRunner {
     try {
       List<String> argv;
       if (catalog != null) {
-        argv = catalogAskArgv(catalog, binary, prompt);
+        try {
+          argv = catalogAskArgv(catalog, binary);
+        } on ArgumentError {
+          throw AskError('this helper cannot read the question from stdin');
+        }
       } else {
         argv = [binary, ...[for (final a in helper.argv) a == '{answer}' ? answerFile : a].skip(1), ...extra];
         if (web) argv = withWebTools(helper, argv);
@@ -997,7 +999,7 @@ final class AskRunner {
           .catchError((_) {});
       proc.stdin.done.ignore();
       try {
-        if (!promptInArgv) proc.stdin.add(utf8.encode(prompt));
+        proc.stdin.add(catalog != null ? catalogAskStdin(prompt, helper: catalog) : utf8.encode(prompt));
       } on Object {
         // it went away; its exit code says how
       }
@@ -1042,6 +1044,16 @@ final class AskRunner {
         var tail = utf8.decode(errTail, allowMalformed: true).trim();
         if (tail.length > 400) tail = tail.substring(tail.length - 400);
         throw AskError(tail.isEmpty ? trf('exit {0}', [code]) : tail);
+      }
+      if (catalog != null) {
+        // agy answers in stream-json: only its final result event's response is the answer
+        try {
+          text = catalogAskAnswer(catalog, text);
+        } on StateError catch (e) {
+          throw AskError(e.message);
+        } on FormatException {
+          throw AskError('no answer');
+        }
       }
       return text;
     } on ProcessException catch (e) {
