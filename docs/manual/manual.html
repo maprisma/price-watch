@@ -112,7 +112,7 @@
     <li>It buys nothing and needs no account. It never logs in to a shop.</li>
     <li>It reads only public shop pages over <code>https</code>, one request per shop at a time, and follows
       each shop's <code>robots.txt</code> for everything it does by itself, the search's pages included.</li>
-    <li>Your watches and prices stay on this computer. The appendix lists exactly what leaves it.</li>
+    <li>Your watches and prices are kept in Price Watch's own database. The appendix lists everything Price Watch sends, and to whom.</li>
     <li>It never calls a shop a fake or a fraud by itself, and the AI never decides about a shop.</li>
   </ul>
 </section>
@@ -160,7 +160,7 @@
   </table>
   <p>Numbers count only with their words: in “12 string guitar” there is no parameter. Everything you do not
   say comes from your default parameter set (chapter 9).</p>
-  <div class="note"><p><b>Note</b> Price Watch reads these words itself, on this computer, without the AI.
+  <div class="note"><p><b>Note</b> Price Watch reads these words itself, without the AI.
   If the words name two countries, it asks you to name one and search again.</p></div>
 
   <h2 id="results">The results</h2>
@@ -412,7 +412,7 @@
       warning lists itself.</li>
     <li><b>Attach a warning…</b> records what a source says: the source, its address, the date, and whether it is a
       <b>Fake-shop or fraud warning</b> or <b>Problem reports</b>. The shop then shows <b>Source warning</b>.</li>
-    <li><b>Your notes</b> are private: they stay on this computer and never count for the level.</li>
+    <li><b>Your notes</b> are for you: Price Watch never sends them, and they never count for the level.</li>
     <li><b>Check again</b> looks at once.</li>
   </ul>
   <div class="note"><p><b>Note</b> Evidence, never a verdict: Price Watch shows what it found and where. It never calls
@@ -427,13 +427,13 @@
 
   <h2 id="helper">The AI helper and web search</h2>
   <p>Price Watch has no AI of its own. It uses the helper chosen in Maprisma Settings › AI, which every Maprisma
-  app shares — for example Claude Code, Codex or a local model. There, too, web search is switched on or off.
+  app shares — for example Claude Code, Codex or a llama.cpp model. There, too, web search is switched on or off.
   Settings › <b>AI</b> › <b>AI helper</b> › <b>Open</b> leads there.</p>
   <ul>
     <li><b>Web search on:</b> the helper looks for product pages; Price Watch reads each one.</li>
     <li><b>Web search off:</b> the helper only suggests models and search terms. You search for them in the browser
       and paste the product pages.</li>
-    <li><b>Which helper:</b> if the helper chosen there is not ready (or its settings can’t be read), Ask AI says so and sends nothing — it never uses another one. Automatic takes a local model server first (llama.cpp, LM Studio), then Ollama, AI agents last. Ollama does not count as local: it can forward a question to a cloud model, so Maprisma Price Watch does not promise that a request to it stays on this PC. An AI agent such as pi or Hermes never counts as local, whatever model it runs.</li>
+    <li><b>Which helper:</b> if the helper chosen there is not ready (or its settings can’t be read), Ask AI says so and sends nothing — it never uses another one. Automatic prefers a llama.cpp or LM Studio model, then Ollama, AI agents last. Before you search, Ask AI names where the request goes (the helper, and for a model server its address) and always shows that the helper may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this, not even for a model server at 127.0.0.1.</li>
   </ul>
 
   <h2 id="ask-page">The Ask AI page</h2>
@@ -685,14 +685,14 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Size and time limits on every page; one request per shop at a time, with a pause between them;
       <code>robots.txt</code> honoured for everything Price Watch does by itself. A page you paste is read as you asked.</li>
     <li>Web page content is only data: shown as plain text, never run, never taken as instructions.</li>
-    <li>What leaves this computer: the page requests to the shops, your search words to the search engines you switched on
+    <li>What Price Watch sends: the page requests to the shops, your search words to the search engines you switched on
       (DuckDuckGo; only with your keys Brave Search and Google; your SearXNG server — each key goes only to its own
       service), the European Central Bank's daily rates, a shop's
       domain to its registry, and — only with a key — the shops' addresses to Google Safe Browsing. Search results
       are not kept.</li>
     <li>Ask AI sends your request, the area, how it was read and your preferred shops' domains to the helper chosen
-      in Maprisma Settings — nothing else. Web search only when it is switched on there.</li>
-    <li>Your notes and attached warnings stay on this computer.</li>
+      in Maprisma Settings — nothing else. Web search only when it is switched on there. The helper may pass it on to other services (for example a cloud model); Price Watch cannot check this.</li>
+    <li>Your notes and attached warnings are never sent.</li>
   </ul>
 </section>
 </body>

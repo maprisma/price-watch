@@ -471,11 +471,12 @@ void main() {
       final paths = PricePaths(home: dir.path, config: '${dir.path}/config/maprisma-price-watch', state: '${dir.path}/state/maprisma-price-watch');
       Future<(int, Map<String, dynamic>)> run(List<String> argv) async {
         final out = File('${dir.path}/out.json');
-        final sink = out.openWrite();
+        final sink = out.openWrite(), errSink = File('${dir.path}/err.txt').openWrite(mode: FileMode.append);
         final code = await runCli(
           argv,
           paths: paths,
           out: sink,
+          err: errSink,
           fetcher: Fetcher(transport: w.transport, resolver: fakeResolver(), cache: MemoryFetchCache(), gap: Duration.zero),
           environment: {'HOME': w.dir.path, 'XDG_CONFIG_HOME': '${w.dir.path}/config'},
           askOverride: (id, prompt, web) async => webAnswer,
@@ -483,6 +484,7 @@ void main() {
           clock: () => w.now,
         );
         await sink.close();
+        await errSink.close();
         final text = out.readAsStringSync();
         return (code, text.trimLeft().startsWith('{') ? jsonDecode(text) as Map<String, dynamic> : {'text': text});
       }
@@ -492,6 +494,12 @@ void main() {
       final session = j['session'] as Map;
       expect([session['status'], session['mode'], (session['constraints'] as Map)['budget_minor']], ['done', 'web', 100000]);
       expect(((session['products'] as List).first as Map)['model'], 'C40II');
+      // the destination and the forwarding warning go to stderr before the request is sent
+      expect(
+        File('${dir.path}/err.txt').readAsStringSync(),
+        'Sent to Claude Code. Claude Code may pass your request on to other services (for example a cloud model); '
+        'Maprisma Price Watch cannot check this.\n',
+      );
       final (_, list) = await run(['sessions', 'list']);
       expect((list['sessions'] as List).single['checked'], 2);
       final (_, shown) = await run(['sessions', 'show', '${session['id']}']);

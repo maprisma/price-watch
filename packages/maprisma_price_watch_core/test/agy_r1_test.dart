@@ -1,5 +1,6 @@
 // agy's reviews 1–3 (0a2f4b2, 22fe0f7, 3356092): one regression test per finding that has
 // one here.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:maprisma_core_kit/ai.dart' show isLocalServerHelperId;
@@ -139,6 +140,88 @@ void main() {
     expect([real.address, real.email, real.phone], [true, true, true]);
     final obfuscated = findImpressum('<html><body>Kontakt: info [at] muster [dot] de</body></html>');
     expect(obfuscated.email, isTrue);
+  });
+
+  group('every send names its destination, with the forwarding warning', () {
+    late World w;
+    setUp(() => w = World());
+    tearDown(() => w.close());
+
+    test('sendNote: the helper, a model server with its address, the warning; no locality claim', () async {
+      final s = searchWith(w, [ready('claude', 'Claude Code')], {'helper': 'auto', 'web_search': true});
+      final h = await s.helper();
+      const warning = 'may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this.';
+      expect(s.sendNote(h), 'Sent to Claude Code. Claude Code $warning');
+      expect(s.sendNote(null), 'The AI helper $warning', reason: 'shown before a helper is known');
+      // pi on a model of a loopback server: the server's address is named too
+      File('${w.dir.path}/.pi/agent/models.json')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({
+          'providers': {
+            'llama-local': {
+              'baseUrl': 'http://127.0.0.1:8080/v1',
+              'models': [
+                {'id': 'gemma'},
+              ],
+            },
+          },
+        }));
+      final pi = (id: 'pi:llama-local/gemma', name: 'pi · gemma', web: false, webAllowed: false, webCapable: false);
+      expect(s.destinationOf(pi), 'pi · gemma, with the model server at 127.0.0.1:8080');
+      for (final text in [s.sendNote(h), s.sendNote(null), s.sendNote(pi)]) {
+        expect(text, isNot(matches(RegExp('this PC|this computer|private|offline|local', caseSensitive: false))));
+      }
+    });
+
+    test('a helper other than the one named on the page is not asked; onSend hears the note first', () async {
+      final notes = <String>[];
+      var asked = 0;
+      final s = PriceSearch(
+        store: w.store,
+        core: w.core,
+        home: w.dir.path,
+        environment: {'HOME': w.dir.path},
+        sharedSettingsFile: w.shared,
+        stateDir: '${w.dir.path}/state',
+        statesOverride: () async => [ready('codex', 'Codex')],
+        askOverride: (id, prompt, web) async {
+          asked++;
+          expect(notes, hasLength(1), reason: 'named before the send');
+          return '{"products": []}';
+        },
+        onSend: notes.add,
+      );
+      File(w.shared).writeAsStringSync(jsonEncode({'helper': 'auto', 'web_search': false}));
+      final c = SearchConstraints(category: 'guitar', areaId: w.store.areas().first.id);
+      await expectLater(
+        s.search('guitar', c, expectedHelper: 'claude'),
+        throwsA(isA<SearchUnavailable>().having((e) => e.message, 'message', contains('now Codex'))),
+      );
+      expect(asked, 0);
+      expect(notes, isEmpty);
+      await s.search('guitar', c, expectedHelper: 'codex');
+      expect(asked, 1);
+      expect(notes.single, startsWith('Sent to Codex. Codex may pass your request on'));
+    });
+  });
+
+  test('Ollama on another port (by its provider name) is never started either', () async {
+    final dir = Directory.systemTemp.createTempSync('price-watch-ollama-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final calls = File('${dir.path}/calls');
+    final systemctl = File('${dir.path}/systemctl')..writeAsStringSync('#!/bin/sh\necho "\$@" >> "${calls.path}"\n');
+    Process.runSync('/bin/chmod', ['700', systemctl.path]);
+    final runner = AskRunner(home: dir.path, environment: {'HOME': dir.path, 'PATH': dir.path});
+    // port 1 is never open
+    await expectLater(
+      runner.ensureLocalServer((provider: 'ollama-local', model: 'qwen3:8b', host: '127.0.0.1', port: 1), wait: Duration.zero),
+      throwsA(isA<AskError>().having((e) => '$e', 'message', 'Ollama is not running')),
+    );
+    await expectLater(
+      runner.ensureLocalServer((provider: 'other', model: 'x', host: '127.0.0.1', port: 1), wait: Duration.zero),
+      throwsA(isA<AskError>().having((e) => '$e', 'message', 'the model server at 127.0.0.1:1 is not running')),
+    );
+    expect(calls.existsSync(), isFalse);
   });
 
   test('Ollama that is not running is never started for a question ("Ollama is not running")', () async {

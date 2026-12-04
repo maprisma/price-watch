@@ -112,7 +112,7 @@
     <li>Hij koopt niets en heeft geen account nodig. Hij meldt zich nooit aan bij een winkel.</li>
     <li>Hij leest alleen openbare winkelpagina's via <code>https</code>, één verzoek per winkel tegelijk, en volgt
       de <code>robots.txt</code> van elke winkel bij alles wat hij uit zichzelf doet, de pagina's van de zoekopdracht inbegrepen.</li>
-    <li>Je bewakingen en prijzen blijven op deze computer. De bijlage somt precies op wat hem verlaat.</li>
+    <li>Je bewakingen en prijzen staan in de eigen database van Price Watch. De bijlage somt alles op wat Price Watch verstuurt, en aan wie.</li>
     <li>Hij noemt een winkel nooit uit zichzelf nep of fraude, en de AI beslist nooit over een winkel.</li>
   </ul>
 </section>
@@ -160,7 +160,7 @@
   </table>
   <p>Getallen tellen alleen met hun woorden: in „12-snarige gitaar” zit geen parameter. Alles wat je niet
   zegt, komt uit je standaardparameterset (hoofdstuk 9).</p>
-  <div class="note"><p><b>Opmerking</b> Price Watch leest deze woorden zelf, op deze computer, zonder de AI.
+  <div class="note"><p><b>Opmerking</b> Price Watch leest deze woorden zelf, zonder de AI.
   Noemen de woorden twee landen, dan vraagt hij je er één te noemen en opnieuw te zoeken.</p></div>
 
   <h2 id="results">De resultaten</h2>
@@ -412,7 +412,7 @@
       waarschuwingslijsten niet zelf.</li>
     <li><b>Waarschuwing toevoegen…</b> legt vast wat een bron zegt: de bron, haar adres, de datum, en of het een
       <b>Waarschuwing nepwinkel of fraude</b> of <b>Probleemmeldingen</b> is. De winkel toont dan <b>Waarschuwing van een bron</b>.</li>
-    <li><b>Je notities</b> zijn privé: ze blijven op deze computer en tellen nooit mee voor het niveau.</li>
+    <li><b>Je notities</b> zijn voor jou: Price Watch verstuurt ze nooit en ze tellen nooit mee voor het niveau.</li>
     <li><b>Opnieuw controleren</b> kijkt meteen.</li>
   </ul>
   <div class="note"><p><b>Opmerking</b> Bewijs, nooit een oordeel: Price Watch toont wat hij vond en waar. Hij noemt een winkel
@@ -427,13 +427,13 @@
 
   <h2 id="helper">De AI-hulp en zoeken op het web</h2>
   <p>Price Watch heeft geen eigen AI. Hij gebruikt de hulp die gekozen is in Maprisma Settings › AI, die alle Maprisma-apps
-  delen — bijvoorbeeld Claude Code, Codex of een lokaal model. Daar wordt ook zoeken op het web aan- of uitgezet.
+  delen — bijvoorbeeld Claude Code, Codex of een model van llama.cpp. Daar wordt ook zoeken op het web aan- of uitgezet.
   Instellingen › <b>AI</b> › <b>AI-hulp</b> › <b>Openen</b> leidt daarheen.</p>
   <ul>
     <li><b>Zoeken op het web staat aan:</b> de hulp zoekt productpagina's; Price Watch leest ze allemaal.</li>
     <li><b>Zoeken op het web staat uit:</b> de hulp stelt alleen modellen en zoektermen voor. Jij zoekt ze in de browser
       en plakt de productpagina's.</li>
-    <li><b>Welke hulp:</b> is de daar gekozen hulp niet klaar (of zijn de instellingen niet leesbaar), dan zegt AI vragen dat en verstuurt niets — het neemt nooit een andere. Automatisch neemt eerst een lokale modelserver (llama.cpp, LM Studio), dan Ollama, AI-agents als laatste. Ollama telt niet als lokaal: het kan een vraag doorsturen naar een cloudmodel, dus Maprisma Price Watch belooft niet dat een verzoek eraan op deze pc blijft. Een AI-agent zoals pi of Hermes telt nooit als lokaal, welk model hij ook gebruikt.</li>
+    <li><b>Welke hulp:</b> is de daar gekozen hulp niet klaar (of zijn de instellingen niet leesbaar), dan zegt AI vragen dat en verstuurt niets — het neemt nooit een andere. Automatisch kiest bij voorkeur een model van llama.cpp of LM Studio, dan Ollama, AI-agents als laatste. Voor het zoeken noemt AI vragen waar het verzoek heen gaat (de hulp en bij een modelserver zijn adres) en toont altijd dat de hulp je verzoek kan doorgeven aan andere diensten (bijvoorbeeld een cloudmodel); Maprisma Price Watch kan dat niet controleren, ook niet bij een modelserver op 127.0.0.1.</li>
   </ul>
 
   <h2 id="ask-page">De pagina AI vragen</h2>
@@ -685,14 +685,14 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Grootte- en tijdslimieten op elke pagina; één verzoek per winkel tegelijk, met een pauze ertussen;
       <code>robots.txt</code> gerespecteerd bij alles wat Price Watch uit zichzelf doet. Een pagina die je plakt, wordt gelezen zoals je vroeg.</li>
     <li>De inhoud van webpagina's is alleen gegevens: getoond als platte tekst, nooit uitgevoerd, nooit als instructies opgevat.</li>
-    <li>Wat deze computer verlaat: de paginaverzoeken aan de winkels, je zoekwoorden aan de zoekmachines die je aanzette
+    <li>Wat Price Watch verstuurt: de paginaverzoeken aan de winkels, je zoekwoorden aan de zoekmachines die je aanzette
       (DuckDuckGo; alleen met je sleutels Brave Search en Google; je SearXNG-server — elke sleutel gaat alleen naar zijn eigen
       dienst), de dagkoersen van de Europese Centrale Bank, het
       domein van een winkel aan zijn register, en — alleen met een sleutel — de adressen van de winkels aan Google Safe Browsing. Zoekresultaten
       worden niet bewaard.</li>
     <li>AI vragen stuurt je verzoek, het gebied, hoe het begrepen is en de domeinen van je voorkeurswinkels naar de hulp die
-      in Maprisma Settings gekozen is — verder niets. Zoeken op het web alleen als dat daar aanstaat.</li>
-    <li>Je notities en toegevoegde waarschuwingen blijven op deze computer.</li>
+      in Maprisma Settings gekozen is — verder niets. Zoeken op het web alleen als dat daar aanstaat. De hulp kan het doorgeven aan andere diensten (bijvoorbeeld een cloudmodel); Price Watch kan dat niet controleren.</li>
+    <li>Je notities en toegevoegde waarschuwingen worden nooit verstuurd.</li>
   </ul>
 </section>
 </body>

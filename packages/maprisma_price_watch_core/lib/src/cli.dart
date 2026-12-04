@@ -218,12 +218,14 @@ Map<String, Object?> _watchOut(PriceStore store, Watch w) => {
   },
 };
 
-/// Runs one command; returns the exit code. [out] gets one JSON document.
+/// Runs one command; returns the exit code. [out] gets one JSON document; [err] (stderr) the
+/// note `ask` and `watch` print before a request goes to the AI helper.
 Future<int> runCli(
   List<String> argv, {
   PricePaths? paths,
   Fetcher? fetcher,
   IOSink? out,
+  IOSink? err,
   Notifier? notifier,
   BackgroundControl? background,
   DateTime Function()? clock,
@@ -284,6 +286,8 @@ Future<int> runCli(
       askOverride: askOverride,
       statesOverride: helperStates,
       clock: clock,
+      // `ask` and `watch` name where the request goes, with the warning, before it is sent
+      onSend: (note) => (err ?? stderr).writeln(note),
     );
     final ctx = _Context(
       where,

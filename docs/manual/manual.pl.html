@@ -112,7 +112,7 @@
     <li>Niczego nie kupuje i nie potrzebuje konta. Nigdy nie loguje się do sklepu.</li>
     <li>Odczytuje tylko publiczne strony sklepów przez <code>https</code>, po jednym żądaniu na sklep naraz, i przestrzega
       pliku <code>robots.txt</code> każdego sklepu we wszystkim, co robi samodzielnie, także przy stronach z wyszukiwania.</li>
-    <li>Twoje obserwacje i ceny zostają na tym komputerze. Dodatek wymienia dokładnie, co go opuszcza.</li>
+    <li>Twoje obserwacje i ceny są przechowywane we własnej bazie danych Price Watch. Dodatek wymienia wszystko, co Price Watch wysyła, i do kogo.</li>
     <li>Nigdy sam nie nazywa sklepu fałszywym ani oszukańczym, a AI nigdy nie decyduje o sklepie.</li>
   </ul>
 </section>
@@ -160,7 +160,7 @@
   </table>
   <p>Liczby liczą się tylko ze swoimi słowami: w „gitara 12-strunowa” nie ma żadnego parametru. Wszystko, czego nie
   podasz, pochodzi z twojego domyślnego zestawu parametrów (rozdział 9).</p>
-  <div class="note"><p><b>Uwaga</b> Price Watch sam odczytuje te słowa, na tym komputerze, bez AI.
+  <div class="note"><p><b>Uwaga</b> Price Watch sam odczytuje te słowa, bez AI.
   Jeśli słowa wymieniają dwa kraje, prosi cię, abyś podał jeden i wyszukał ponownie.</p></div>
 
   <h2 id="results">Wyniki</h2>
@@ -412,7 +412,7 @@
       list ostrzeżeń.</li>
     <li><b>Dołącz ostrzeżenie…</b> zapisuje, co mówi źródło: źródło, jego adres, datę oraz czy jest to
       <b>Ostrzeżenie: fałszywy sklep lub oszustwo</b> czy <b>Zgłoszenia problemów</b>. Sklep pokazuje wtedy <b>Ostrzeżenie ze źródła</b>.</li>
-    <li><b>Twoje notatki</b> są prywatne: zostają na tym komputerze i nigdy nie wpływają na poziom.</li>
+    <li><b>Twoje notatki</b> są dla ciebie: Price Watch nigdy ich nie wysyła i nigdy nie wpływają na poziom.</li>
     <li><b>Sprawdź ponownie</b> sprawdza od razu.</li>
   </ul>
   <div class="note"><p><b>Uwaga</b> Dowody, nigdy werdykt: Price Watch pokazuje, co znalazł i gdzie. Nigdy sam nie nazywa
@@ -427,13 +427,13 @@
 
   <h2 id="helper">Asystent AI i wyszukiwanie w sieci</h2>
   <p>Price Watch nie ma własnej AI. Korzysta z asystenta wybranego w Maprisma Settings › AI, wspólnego dla wszystkich aplikacji
-  Maprisma — na przykład Claude Code, Codex lub lokalnego modelu. Tam też włącza się lub wyłącza wyszukiwanie w sieci.
+  Maprisma — na przykład Claude Code, Codex lub modelu llama.cpp. Tam też włącza się lub wyłącza wyszukiwanie w sieci.
   Ustawienia › <b>AI</b> › <b>Asystent AI</b> › <b>Otwórz</b> prowadzi tam.</p>
   <ul>
     <li><b>Wyszukiwanie w sieci włączone:</b> asystent szuka stron produktów; Price Watch odczytuje każdą z nich.</li>
     <li><b>Wyszukiwanie w sieci wyłączone:</b> asystent proponuje tylko modele i hasła. Szukasz ich sam w przeglądarce
       i wklejasz strony produktów.</li>
-    <li><b>Który asystent:</b> jeśli wybrany tam asystent nie jest gotowy (albo jego ustawień nie da się odczytać), Zapytaj AI to mówi i nic nie wysyła — nigdy nie używa innego. Automatycznie wybiera najpierw lokalny serwer modeli (llama.cpp, LM Studio), potem Ollamę, a agentów AI na końcu. Ollama nie liczy się jako lokalna: może przekazać pytanie do modelu w chmurze, więc Maprisma Price Watch nie obiecuje, że skierowane do niej zapytanie zostanie na tym komputerze. Agent AI, taki jak pi czy Hermes, nigdy nie liczy się jako lokalny, niezależnie od modelu.</li>
+    <li><b>Który asystent:</b> jeśli wybrany tam asystent nie jest gotowy (albo jego ustawień nie da się odczytać), Zapytaj AI to mówi i nic nie wysyła — nigdy nie używa innego. Automatycznie wybiera najchętniej model llama.cpp lub LM Studio, potem Ollamę, a agentów AI na końcu. Przed wyszukiwaniem Zapytaj AI podaje, dokąd trafi prośba (asystenta, a dla serwera modeli jego adres), i zawsze pokazuje, że asystent może przekazać twoją prośbę innym usługom (na przykład modelowi w chmurze); Maprisma Price Watch nie może tego sprawdzić, nawet dla serwera modeli pod 127.0.0.1.</li>
   </ul>
 
   <h2 id="ask-page">Strona Zapytaj AI</h2>
@@ -685,14 +685,14 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Limity rozmiaru i czasu dla każdej strony; jedno żądanie na sklep naraz, z przerwą między nimi;
       <code>robots.txt</code> przestrzegany we wszystkim, co Price Watch robi samodzielnie. Strona, którą wkleisz, jest odczytywana zgodnie z twoją prośbą.</li>
     <li>Treść stron internetowych to tylko dane: pokazywana jako zwykły tekst, nigdy nie uruchamiana, nigdy nie traktowana jako polecenia.</li>
-    <li>Co opuszcza ten komputer: żądania stron do sklepów, twoje słowa wyszukiwania do włączonych wyszukiwarek
+    <li>Co wysyła Price Watch: żądania stron do sklepów, twoje słowa wyszukiwania do włączonych wyszukiwarek
       (DuckDuckGo; tylko z twoimi kluczami Brave Search i Google; twój serwer SearXNG — każdy klucz trafia tylko do własnej
       usługi), dzienne kursy Europejskiego Banku Centralnego, domena sklepu
       do jej rejestru oraz — tylko z kluczem — adresy sklepów do Google Safe Browsing. Wyniki wyszukiwania
       nie są zapisywane.</li>
     <li>Zapytaj AI wysyła twoją prośbę, obszar, sposób jej odczytania i domeny twoich preferowanych sklepów do asystenta wybranego
-      w Maprisma Settings — nic więcej. Wyszukiwanie w sieci tylko wtedy, gdy jest tam włączone.</li>
-    <li>Twoje notatki i dołączone ostrzeżenia zostają na tym komputerze.</li>
+      w Maprisma Settings — nic więcej. Wyszukiwanie w sieci tylko wtedy, gdy jest tam włączone. Asystent może ją przekazać innym usługom (na przykład modelowi w chmurze); Price Watch nie może tego sprawdzić.</li>
+    <li>Twoje notatki i dołączone ostrzeżenia nigdy nie są wysyłane.</li>
   </ul>
 </section>
 </body>

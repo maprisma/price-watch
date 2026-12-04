@@ -926,10 +926,11 @@ final class AskRunner {
       if (portIsTrusted(m.port) != true) throw AskError(trf("port {0} is not your model server: not used", [m.port]));
       return;
     }
-    if (m.port == ollamaPort) throw AskError(tr("Ollama is not running"));
+    // Ollama by its port or by the provider's name (also on another port): never started
+    if (m.port == ollamaPort || m.provider.toLowerCase().contains('ollama')) throw AskError(tr("Ollama is not running"));
     final unit = localUnits[m.port];
     final systemctl = which('systemctl', environment);
-    if (unit == null || systemctl == null) throw AskError(trf("the local model server ({0}) is not running", [m.provider]));
+    if (unit == null || systemctl == null) throw AskError(trf("the model server at {0} is not running", ['${m.host}:${m.port}']));
     final (code, _) = await runBounded(
       [systemctl, '--user', 'start', '--no-block', unit],
       timeout: const Duration(seconds: 10),

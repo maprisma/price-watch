@@ -112,7 +112,7 @@
     <li>Es kauft nichts und braucht kein Konto. Es meldet sich nie bei einem Shop an.</li>
     <li>Es liest nur öffentliche Shopseiten über <code>https</code>, eine Anfrage pro Shop gleichzeitig, und folgt
       der <code>robots.txt</code> jedes Shops bei allem, was es von selbst tut, die Seiten der Suche eingeschlossen.</li>
-    <li>Deine Beobachtungen und Preise bleiben auf diesem Computer. Der Anhang listet genau, was ihn verlässt.</li>
+    <li>Deine Beobachtungen und Preise liegen in der eigenen Datenbank von Price Watch. Der Anhang listet alles, was Price Watch sendet, und an wen.</li>
     <li>Es nennt einen Shop nie von sich aus einen Fake oder Betrug, und die KI entscheidet nie über einen Shop.</li>
   </ul>
 </section>
@@ -160,7 +160,7 @@
   </table>
   <p>Zahlen zählen nur mit ihren Worten: In „12-saitige Gitarre“ steckt kein Parameter. Alles, was du nicht
   sagst, kommt aus deinem Standard-Parametersatz (Kapitel 9).</p>
-  <div class="note"><p><b>Hinweis</b> Price Watch liest diese Worte selbst, auf diesem Computer, ohne die KI.
+  <div class="note"><p><b>Hinweis</b> Price Watch liest diese Worte selbst, ohne die KI.
   Nennen die Worte zwei Länder, bittet es dich, eines zu nennen und erneut zu suchen.</p></div>
 
   <h2 id="results">Die Ergebnisse</h2>
@@ -413,7 +413,7 @@
       Warnlisten nicht selbst.</li>
     <li><b>Warnung anhängen…</b> hält fest, was eine Quelle sagt: die Quelle, ihre Adresse, das Datum, und ob es eine
       <b>Fakeshop- oder Betrugswarnung</b> oder <b>Problemberichte</b> sind. Der Shop zeigt dann <b>Warnung einer Quelle</b>.</li>
-    <li><b>Deine Notizen</b> sind privat: Sie bleiben auf diesem Computer und zählen nie für die Stufe.</li>
+    <li><b>Deine Notizen</b> sind für dich: Price Watch sendet sie nie, und sie zählen nie für die Stufe.</li>
     <li><b>Erneut prüfen</b> sieht sofort nach.</li>
   </ul>
   <div class="note"><p><b>Hinweis</b> Belege, nie ein Urteil: Price Watch zeigt, was es gefunden hat und wo. Es nennt einen Shop
@@ -428,13 +428,13 @@
 
   <h2 id="helper">Der KI-Helfer und die Websuche</h2>
   <p>Price Watch hat keine eigene KI. Es nutzt den Helfer, der in Maprisma Settings › KI gewählt ist und den alle Maprisma-Apps
-  teilen — zum Beispiel Claude Code, Codex oder ein lokales Modell. Dort wird auch die Websuche ein- oder ausgeschaltet.
+  teilen — zum Beispiel Claude Code, Codex oder ein Modell von llama.cpp. Dort wird auch die Websuche ein- oder ausgeschaltet.
   Einstellungen › <b>KI</b> › <b>KI-Helfer</b> › <b>Öffnen</b> führt dorthin.</p>
   <ul>
     <li><b>Websuche ist an:</b> Der Helfer sucht Produktseiten; Price Watch liest jede davon.</li>
     <li><b>Websuche ist aus:</b> Der Helfer schlägt nur Modelle und Suchbegriffe vor. Du suchst sie im Browser
       und fügst die Produktseiten ein.</li>
-    <li><b>Welcher Helfer:</b> Ist der dort gewählte Helfer nicht bereit (oder sind seine Einstellungen nicht lesbar), sagt KI fragen das und sendet nichts — es nimmt nie einen anderen. Automatisch nimmt zuerst einen lokalen Modellserver (llama.cpp, LM Studio), dann Ollama, KI-Agenten zuletzt. Ollama zählt nicht als lokal: Es kann eine Frage an ein Cloud-Modell weiterleiten, daher verspricht Maprisma Price Watch nicht, dass eine Anfrage daran auf diesem PC bleibt. Ein KI-Agent wie pi oder Hermes zählt nie als lokal, egal welches Modell er nutzt.</li>
+    <li><b>Welcher Helfer:</b> Ist der dort gewählte Helfer nicht bereit (oder sind seine Einstellungen nicht lesbar), sagt KI fragen das und sendet nichts — es nimmt nie einen anderen. Automatisch nimmt bevorzugt ein Modell von llama.cpp oder LM Studio, dann Ollama, KI-Agenten zuletzt. Vor der Suche nennt KI fragen, wohin die Anfrage geht (den Helfer und bei einem Modellserver seine Adresse), und zeigt immer, dass der Helfer deine Anfrage an andere Dienste weitergeben kann (zum Beispiel an ein Cloud-Modell); Maprisma Price Watch kann das nicht prüfen, auch nicht bei einem Modellserver unter 127.0.0.1.</li>
   </ul>
 
   <h2 id="ask-page">Die Seite KI fragen</h2>
@@ -686,14 +686,14 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Größen- und Zeitgrenzen für jede Seite; eine Anfrage pro Shop gleichzeitig, mit einer Pause dazwischen;
       <code>robots.txt</code> wird bei allem beachtet, was Price Watch von selbst tut. Eine Seite, die du einfügst, wird gelesen, wie du es verlangt hast.</li>
     <li>Inhalte von Webseiten sind nur Daten: als reiner Text gezeigt, nie ausgeführt, nie als Anweisung genommen.</li>
-    <li>Was diesen Computer verlässt: die Seitenanfragen an die Shops, deine Suchworte an die Suchmaschinen, die du eingeschaltet hast
+    <li>Was Price Watch sendet: die Seitenanfragen an die Shops, deine Suchworte an die Suchmaschinen, die du eingeschaltet hast
       (DuckDuckGo; nur mit deinen Schlüsseln Brave Search und Google; dein SearXNG-Server — jeder Schlüssel geht nur an seinen eigenen
       Dienst), die Tageskurse der Europäischen Zentralbank, die
       Domain eines Shops an ihre Registry und — nur mit Schlüssel — die Adressen der Shops an Google Safe Browsing. Suchergebnisse
       werden nicht gespeichert.</li>
     <li>KI fragen sendet deine Anfrage, das Gebiet, wie sie verstanden wurde, und die Domains deiner bevorzugten Shops an den in
-      Maprisma Settings gewählten Helfer — sonst nichts. Websuche nur, wenn sie dort eingeschaltet ist.</li>
-    <li>Deine Notizen und angehängten Warnungen bleiben auf diesem Computer.</li>
+      Maprisma Settings gewählten Helfer — sonst nichts. Websuche nur, wenn sie dort eingeschaltet ist. Der Helfer kann sie an andere Dienste weitergeben (zum Beispiel an ein Cloud-Modell); Price Watch kann das nicht prüfen.</li>
+    <li>Deine Notizen und angehängten Warnungen werden nie gesendet.</li>
   </ul>
 </section>
 </body>

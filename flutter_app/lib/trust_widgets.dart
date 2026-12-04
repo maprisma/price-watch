@@ -356,7 +356,7 @@ class _ShopNotesState extends State<ShopNotes> {
   @override
   Widget build(BuildContext context) => SettingsSection(
     title: tr('Your notes'),
-    note: tr('Private: they stay on this PC and never count for the level.'),
+    note: tr('For you only: Price Watch never sends them, and they never count for the level.'),
     children: [
       Padding(
         padding: const EdgeInsets.all(AppSpace.md),

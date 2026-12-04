@@ -72,6 +72,9 @@ class AskPageState extends State<AskPage> {
   /// Why the shared helper can't be used now (null: it can, or not known yet).
   String? helperIssue;
 
+  /// The helper a search would use now, named before Search (null: not known, or none).
+  SearchHelper? helperNow;
+
   @override
   void initState() {
     super.initState();
@@ -83,10 +86,20 @@ class AskPageState extends State<AskPage> {
     final s = search;
     if (s == null) return;
     try {
-      await s.helper();
-      if (mounted) setState(() => helperIssue = null);
+      final h = await s.helper();
+      if (mounted) {
+        setState(() {
+          helperIssue = null;
+          helperNow = h;
+        });
+      }
     } on SearchUnavailable catch (e) {
-      if (mounted) setState(() => helperIssue = e.message);
+      if (mounted) {
+        setState(() {
+          helperIssue = e.message;
+          helperNow = null;
+        });
+      }
     }
   }
 
@@ -110,7 +123,11 @@ class AskPageState extends State<AskPage> {
     super.dispose();
   }
 
-  void _typed() => setState(() {});
+  void _typed() {
+    setState(() {});
+    // the helper named above Search follows Maprisma Settings (its states are cached a minute)
+    unawaited(_checkHelper());
+  }
 
   Area get _defaultArea =>
       model.area(model.defaultSet.areaId) ?? model.areas.first;
@@ -157,6 +174,8 @@ class AskPageState extends State<AskPage> {
         onSession: (id) {
           if (mounted) widget.onSession(id);
         },
+        // only the helper named on the page: one that changed since is not asked
+        expectedHelper: helperNow?.id,
       );
     } on SearchUnavailable catch (e) {
       if (!mounted) return;
@@ -283,8 +302,9 @@ class AskPageState extends State<AskPage> {
               }),
             ),
             SettingsItem(
+              key: const ValueKey('ask-destination'),
               title: _helperLine(),
-              description: _webLine(),
+              description: '${_webLine()}\n${forwardingWarning(helperNow?.name)}',
               trailing: FilledButton.icon(
                 key: const ValueKey('ask-search'),
                 onPressed:
@@ -376,6 +396,8 @@ class AskPageState extends State<AskPage> {
     if (j != null && j.helperName.isNotEmpty) {
       return trf('Asking {0}…', [j.helperName]);
     }
+    final h = helperNow, s = search;
+    if (h != null && s != null) return trf('Sent to {0}.', [s.destinationOf(h)]);
     return tr('The AI helper of Maprisma Settings › AI');
   }
 
@@ -437,6 +459,17 @@ class AskPageState extends State<AskPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: AppSpace.sm),
+            // Search again: where it goes, with the warning, before the click
+            if (search != null) ...[
+              Text(
+                search!.sendNote(helperNow),
+                key: const ValueKey('session-destination'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpace.sm),
+            ],
             ReadingChips(
               key: const ValueKey('session-reading'),
               model: model,

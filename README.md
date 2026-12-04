@@ -46,18 +46,25 @@ Tests: `dart test` in `packages/maprisma_price_watch_core`, `flutter test` in `f
 | Background checks | `background.dart` → `BackgroundControl` (`systemctl --user enable/disable --now maprisma-price-watch.timer`) | only when you switch them on in Settings › Background checks | your user's systemd; the timer runs `maprisma-price-watch-core` every minute, each watch at its own interval |
 | Notifications | `notify.dart` → `Notifier.send` (`gdbus call` to the bar icon, else `org.freedesktop.Notifications`); `bar/src/relay.rs` | when a watched price drops | session bus; title and shop name are plain text (markup characters replaced, length capped) |
 | AI helper (Ask AI) | `ai/ask_ai.dart` → `AskRunner.run`; `search_service.dart` → `PriceSearch.helper` | only when you start an Ask AI search | the helper chosen in Maprisma Settings › AI (Claude Code, Codex in bubblewrap, pi, Hermes, catalog CLIs from `/usr/lib/maprisma/data/helpers.json`), no tools, a private 0700 work folder, time and size limits |
-| Local model servers | `ai/ask_ai.dart` → `ensureLocalServer` (`systemctl --user start --no-block llama-server.service`; Ollama is never started: "Ollama is not running") | when the model pi or Hermes runs on is on this PC and its llama-server is not running | your user's services on loopback, only ports owned by you or a system service |
+| Model servers at 127.0.0.1 | `ai/ask_ai.dart` → `ensureLocalServer` (`systemctl --user start --no-block llama-server.service`; Ollama, by its port or provider name, is never started: "Ollama is not running") | when pi or Hermes runs a model of a loopback llama-server that is not running | your user's services on loopback, only ports owned by you or a system service |
 | Dictation | `maprisma-voice` | when you press the microphone | through Maprisma's voice helper |
 | Links, manual, AI settings | `xdg-open` (`flutter_app/lib/services.dart`); `maprisma-settings --page ai` | when you open a shop page, the manual (the PDF that comes with the app, a local `file://` address) or Settings › AI › Open | your browser or PDF viewer; Maprisma Settings |
 
 The AI helper is never chosen silently: a helper chosen in Maprisma Settings › AI that is not ready
-(or settings that can't be read) means Ask AI says so and sends nothing; Automatic takes a local
-model server first (llama.cpp, LM Studio), then Ollama, AI agents last (maprisma-kit's order). Ollama
-does not count as local: it can forward a question to a cloud model, so Maprisma Price Watch does not
-promise that a request to it stays on this PC. An AI agent such as pi or Hermes never counts as local,
-whatever model it runs.
+(or settings that can't be read) means Ask AI says so and sends nothing; Automatic prefers a
+llama.cpp or LM Studio model, then Ollama, AI agents last (maprisma-kit's order).
 
-## What leaves this PC
+**Every send names its destination first.** Ask AI shows, above Search and on a session's Search
+again, where the request goes: the helper, and when it runs a model of a model server, that server's
+address (e.g. "pi · gemma, with the model server at 127.0.0.1:8080"). Beside it, always: "<helper>
+may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot
+check this." That holds for a model server at 127.0.0.1 too (Ollama may run a cloud model, and any
+server there could be a proxy), so Price Watch makes no promise about where a request ends up. A
+helper that changed in Maprisma Settings after the page named it is not asked: the search says so.
+The command line's `ask` and `watch` (a product name, unless `--no-ai`) print the same note on
+stderr before the request is sent.
+
+## What Price Watch sends
 
 - Page requests to the shops you watch (https only, public addresses only, robots.txt honoured,
   politely spaced) and their product pictures.
@@ -66,10 +73,11 @@ whatever model it runs.
 - The European Central Bank's daily exchange rates; a shop's domain to its registry (IANA/RDAP);
   with a Safe Browsing key, the shops' addresses to Google.
 - With Ask AI: your request, the area, how it was read and your preferred shops' domains to the
-  chosen AI helper — nothing else.
+  chosen AI helper — nothing else. The helper may pass them on to other services (for example a
+  cloud model); Price Watch cannot check this.
 
-Your watches, prices and notes stay in `~/.local/state/maprisma-price-watch/watch.db`, settings in
-`~/.config/maprisma-price-watch`.
+Your watches, prices and notes are kept in `~/.local/state/maprisma-price-watch/watch.db`, settings
+in `~/.config/maprisma-price-watch`; Price Watch never sends your notes.
 
 ## Licence
 

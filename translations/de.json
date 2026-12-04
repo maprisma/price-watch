@@ -415,7 +415,7 @@
   "Price: no offer of this shop read yet.": "Preis: noch kein Angebot dieses Shops gelesen.",
   "Price: too few other shops with the same product to compare.": "Preis: zu wenige andere Shops mit demselben Produkt zum Vergleich.",
   "Price: what was found is older and no longer current.": "Preis: Das Gefundene ist älter und nicht mehr aktuell.",
-  "Private: they stay on this PC and never count for the level.": "Privat: Die Notizen bleiben auf diesem PC und zählen nie für die Stufe.",
+  "For you only: Price Watch never sends them, and they never count for the level.": "Nur für dich: Price Watch sendet sie nie, und sie zählen nie für die Stufe.",
   "Probably an accessory": "Wahrscheinlich Zubehör",
   "Problem reports": "Problemberichte",
   "Product": "Produkt",
@@ -587,7 +587,7 @@
   "Watch selected": "Ausgewählte beobachten",
   "Watch {0} selected pages": "{0} ausgewählte Seiten beobachten",
   "Watches": "Beobachtungen",
-  "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What leaves this PC: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings. Search results are not kept.": "Beobachtungen und Preise: ~/.local/state/maprisma-price-watch/watch.db; Einstellungen: ~/.config/maprisma-price-watch. Was diesen PC verlässt: die Seitenabrufe bei den Shops; deine Suchwörter an die Suchmaschinen, die du eingeschaltet hast (DuckDuckGo; mit deinen Schlüsseln Brave Search und Google; deinen SearXNG-Server); die Domains der Shops an ihre Registrierungsstellen; mit einem Safe-Browsing-Schlüssel ihre Adressen an Google; und mit Ask AI deine Anfrage an den KI-Helfer, den du in Maprisma Settings gewählt hast. Suchergebnisse werden nicht gespeichert.",
+  "Watches and prices: ~/.local/state/maprisma-price-watch/watch.db; settings: ~/.config/maprisma-price-watch. What Price Watch sends: the page requests to the shops; your search words to the search engines you switched on (DuckDuckGo; with your keys Brave Search and Google; your SearXNG server); the shops’ domains to their registries; with a Safe Browsing key, their addresses to Google; and with Ask AI, your request to the AI helper you chose in Maprisma Settings, which may pass it on to other services (for example a cloud model). Search results are not kept.": "Beobachtungen und Preise: ~/.local/state/maprisma-price-watch/watch.db; Einstellungen: ~/.config/maprisma-price-watch. Was Price Watch sendet: die Seitenabrufe bei den Shops; deine Suchwörter an die Suchmaschinen, die du eingeschaltet hast (DuckDuckGo; mit deinen Schlüsseln Brave Search und Google; deinen SearXNG-Server); die Domains der Shops an ihre Registrierungsstellen; mit einem Safe-Browsing-Schlüssel ihre Adressen an Google; und mit Ask AI deine Anfrage an den KI-Helfer, den du in Maprisma Settings gewählt hast und der sie an andere Dienste weitergeben kann (zum Beispiel an ein Cloud-Modell). Suchergebnisse werden nicht gespeichert.",
   "Watches made from it keep their parameters.": "Beobachtungen, die daraus entstanden sind, behalten ihre Parameter.",
   "Watches product prices in an area for a while, in the Maprisma family.": "Beobachtet Produktpreise in einem Gebiet für eine Weile, Teil der Maprisma-Familie.",
   "Watches that use this area keep it; it can only go when none does.": "Beobachtungen mit diesem Gebiet behalten es; es kann erst weg, wenn keine es mehr nutzt.",
@@ -682,7 +682,6 @@
   "systemd can’t be asked: {0}": "systemd kann nicht gefragt werden: {0}",
   "the answer file is not a regular file within the size limit": "Antwortdatei ist keine reguläre Datei innerhalb der Größenbegrenzung",
   "the answer is too long": "Antwort zu lang",
-  "the local model server ({0}) is not running": "Lokaler Modellserver ({0}) läuft nicht",
   "the other shops of the same watches": "die anderen Shops derselben Beobachtungen",
   "the question is too long for this helper": "die Frage ist zu lang für diesen Helfer",
   "the shop’s product pages": "die Produktseiten des Shops",
@@ -735,5 +734,11 @@
   "{0}, the AI helper chosen in Maprisma Settings › AI, is not available.": "{0}, der in den Maprisma-Einstellungen › KI gewählte KI-Helfer, ist nicht verfügbar.",
   "The AI settings of Maprisma Settings can’t be read (~/.config/maprisma-ai/settings.json): nothing is sent to an AI until they can.": "Die KI-Einstellungen von Maprisma-Einstellungen sind nicht lesbar (~/.config/maprisma-ai/settings.json): Bis sie es sind, wird nichts an eine KI gesendet.",
   "The AI helper chosen in Maprisma Settings › AI is not one Maprisma Price Watch knows: choose it again there.": "Den in den Maprisma-Einstellungen › KI gewählten KI-Helfer kennt Maprisma Price Watch nicht: Wähle ihn dort noch einmal.",
-  "Ollama is not running": "Ollama läuft nicht"
+  "Ollama is not running": "Ollama läuft nicht",
+  "The AI helper may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this.": "Der KI-Helfer kann deine Anfrage an andere Dienste weitergeben (zum Beispiel an ein Cloud-Modell); Maprisma Price Watch kann das nicht prüfen.",
+  "{0} may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this.": "{0} kann deine Anfrage an andere Dienste weitergeben (zum Beispiel an ein Cloud-Modell); Maprisma Price Watch kann das nicht prüfen.",
+  "{0}, with the model server at {1}": "{0}, mit dem Modellserver unter {1}",
+  "Sent to {0}.": "Geht an {0}.",
+  "The AI helper is now {0}: check where the request goes, then search again.": "Der KI-Helfer ist jetzt {0}: Prüfe, wohin die Anfrage geht, und suche dann erneut.",
+  "the model server at {0} is not running": "Der Modellserver unter {0} läuft nicht"
 }

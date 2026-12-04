@@ -112,7 +112,7 @@
     <li>Il n'achète rien et n'a besoin d'aucun compte. Il ne se connecte jamais à une boutique.</li>
     <li>Il ne lit que des pages publiques de boutiques via <code>https</code>, une requête par boutique à la fois, et respecte
       le <code>robots.txt</code> de chaque boutique pour tout ce qu'il fait de lui-même, y compris les pages de la recherche.</li>
-    <li>Tes surveillances et tes prix restent sur cet ordinateur. L'annexe liste exactement ce qui en sort.</li>
+    <li>Tes surveillances et tes prix sont gardés dans la base de données de Price Watch. L'annexe liste tout ce que Price Watch envoie, et à qui.</li>
     <li>Il ne traite jamais de lui-même une boutique de faux site ou de fraude, et l'IA ne décide jamais d'une boutique.</li>
   </ul>
 </section>
@@ -160,7 +160,7 @@
   </table>
   <p>Les nombres ne comptent qu'avec leurs mots : dans « guitare 12 cordes » il n'y a aucun paramètre. Tout ce que tu ne
   dis pas vient de ton jeu de paramètres par défaut (chapitre 9).</p>
-  <div class="note"><p><b>Note</b> Price Watch lit ces mots lui-même, sur cet ordinateur, sans l'IA.
+  <div class="note"><p><b>Note</b> Price Watch lit ces mots lui-même, sans l'IA.
   Si les mots nomment deux pays, il te demande d'en nommer un et de chercher à nouveau.</p></div>
 
   <h2 id="results">Les résultats</h2>
@@ -413,7 +413,7 @@
       lui-même dans des listes d'alerte.</li>
     <li><b>Joindre un avertissement…</b> enregistre ce que dit une source : la source, son adresse, la date, et s'il s'agit d'une
       <b>Alerte faux site ou fraude</b> ou de <b>Signalements de problèmes</b>. La boutique affiche alors <b>Alerte d’une source</b>.</li>
-    <li><b>Tes notes</b> sont privées : elles restent sur cet ordinateur et ne comptent jamais pour le niveau.</li>
+    <li><b>Tes notes</b> sont pour toi : Price Watch ne les envoie jamais, et elles ne comptent jamais pour le niveau.</li>
     <li><b>Vérifier à nouveau</b> vérifie aussitôt.</li>
   </ul>
   <div class="note"><p><b>Note</b> Des éléments, jamais un verdict : Price Watch montre ce qu'il a trouvé et où. Il ne déclare jamais
@@ -428,13 +428,13 @@
 
   <h2 id="helper">L'assistant IA et la recherche web</h2>
   <p>Price Watch n'a pas d'IA à lui. Il utilise l'assistant choisi dans Maprisma Settings › IA, commun à toutes les applis
-  Maprisma — par exemple Claude Code, Codex ou un modèle local. C'est là aussi que la recherche web est activée ou désactivée.
+  Maprisma — par exemple Claude Code, Codex ou un modèle de llama.cpp. C'est là aussi que la recherche web est activée ou désactivée.
   Réglages › <b>IA</b> › <b>Assistant IA</b> › <b>Ouvrir</b> y mène.</p>
   <ul>
     <li><b>Recherche web activée :</b> l'assistant cherche des pages produit ; Price Watch lit chacune d'elles.</li>
     <li><b>Recherche web désactivée :</b> l'assistant ne propose que des modèles et des termes de recherche. Tu les cherches dans le navigateur
       et tu colles les pages produit.</li>
-    <li><b>Quel assistant :</b> si l’assistant choisi là-bas n’est pas prêt (ou si ses réglages sont illisibles), Demander à l'IA le dit et n’envoie rien — il n’en utilise jamais un autre. Automatique prend d’abord un serveur de modèle local (llama.cpp, LM Studio), puis Ollama, les agents IA en dernier. Ollama ne compte pas comme local : il peut transmettre une question à un modèle dans le cloud, Maprisma Price Watch ne promet donc pas qu’une requête qui lui est adressée reste sur ce PC. Un agent IA comme pi ou Hermes ne compte jamais comme local, quel que soit son modèle.</li>
+    <li><b>Quel assistant :</b> si l’assistant choisi là-bas n’est pas prêt (ou si ses réglages sont illisibles), Demander à l'IA le dit et n’envoie rien — il n’en utilise jamais un autre. Automatique préfère un modèle de llama.cpp ou LM Studio, puis Ollama, les agents IA en dernier. Avant la recherche, Demander à l'IA indique où va la demande (l’assistant et, pour un serveur de modèles, son adresse) et affiche toujours que l’assistant peut transmettre ta demande à d’autres services (par exemple un modèle dans le cloud) ; Maprisma Price Watch ne peut pas le vérifier, pas même pour un serveur de modèles à 127.0.0.1.</li>
   </ul>
 
   <h2 id="ask-page">La page Demander à l'IA</h2>
@@ -687,14 +687,14 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Des limites de taille et de temps sur chaque page ; une requête par boutique à la fois, avec une pause entre elles ;
       <code>robots.txt</code> respecté pour tout ce que Price Watch fait de lui-même. Une page que tu colles est lue comme tu l'as demandé.</li>
     <li>Le contenu des pages web n'est que des données : affiché en texte brut, jamais exécuté, jamais pris pour des instructions.</li>
-    <li>Ce qui quitte cet ordinateur : les requêtes de pages aux boutiques, tes mots de recherche aux moteurs que tu as activés
+    <li>Ce que Price Watch envoie : les requêtes de pages aux boutiques, tes mots de recherche aux moteurs que tu as activés
       (DuckDuckGo ; seulement avec tes clés Brave Search et Google ; ton serveur SearXNG — chaque clé ne va qu'à son propre
       service), les taux quotidiens de la Banque centrale européenne, le domaine d'une
       boutique à son registre, et — seulement avec une clé — les adresses des boutiques à Google Safe Browsing. Les résultats
       de recherche ne sont pas gardés.</li>
     <li>Demander à l'IA envoie ta demande, la zone, la façon dont elle a été comprise et les domaines de tes boutiques préférées à l'assistant choisi
-      dans Maprisma Settings — rien d'autre. La recherche web seulement si elle y est activée.</li>
-    <li>Tes notes et les avertissements joints restent sur cet ordinateur.</li>
+      dans Maprisma Settings — rien d'autre. La recherche web seulement si elle y est activée. L’assistant peut la transmettre à d’autres services (par exemple un modèle dans le cloud) ; Price Watch ne peut pas le vérifier.</li>
+    <li>Tes notes et les avertissements joints ne sont jamais envoyés.</li>
   </ul>
 </section>
 </body>

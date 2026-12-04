@@ -39,6 +39,14 @@ bool readSharedWebSearch(String path) => readSharedObject(path)?['web_search'] =
 /// The helper a search uses, and whether it searches the web.
 typedef SearchHelper = ({String id, String name, bool web, bool webAllowed, bool webCapable});
 
+/// The warning shown with every send to an AI helper, always (never folded away or switched
+/// off): the helper (named, or "the AI helper" before one is known) may pass the request on.
+/// Price Watch makes no promise about where a request ends up, not even for a model server at
+/// 127.0.0.1 (a local proxy, or Ollama with a cloud model, could forward it).
+String forwardingWarning([String? helperName]) => helperName == null || helperName.isEmpty
+    ? tr('The AI helper may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this.')
+    : trf('{0} may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this.', [helperName]);
+
 /// Why a search can't run (shown as it is).
 final class SearchUnavailable implements Exception {
   SearchUnavailable(this.message, {this.settings = false});
@@ -99,6 +107,7 @@ final class PriceSearch {
     this.statesOverride,
     DateTime Function()? clock,
     this.onChange,
+    this.onSend,
     this.workers = 4,
   }) : runner = runner ?? AskRunner(home: home, environment: environment),
        _clock = clock ?? DateTime.now;
@@ -120,6 +129,24 @@ final class PriceSearch {
 
   /// Something changed (the window redraws; the CLI ignores it).
   void Function()? onChange;
+
+  /// Told right before a request goes to the helper, with [sendNote] (the command line writes it
+  /// to stderr; the window names the helper before Search already).
+  final void Function(String note)? onSend;
+
+  /// Where a request to [h] goes, as Price Watch names it before it is sent: the helper, and when
+  /// it runs a model of a model server (pi or Hermes on a loopback server), that server's address.
+  String destinationOf(SearchHelper h) {
+    final m = localModelOf(h.id, home);
+    if (m == null) return h.name;
+    final host = m.host.contains(':') ? '[${m.host}]' : m.host;
+    return trf('{0}, with the model server at {1}', [h.name, '$host:${m.port}']);
+  }
+
+  /// `Sent to <destination>.` and the [forwardingWarning]; only the warning while no helper is
+  /// known.
+  String sendNote(SearchHelper? h) =>
+      h == null ? forwardingWarning() : '${trf('Sent to {0}.', [destinationOf(h)])} ${forwardingWarning(h.name)}';
 
   /// Pages read at once (each shop still one request at a time, politely spaced).
   final int workers;
@@ -261,7 +288,15 @@ final class PriceSearch {
   /// proposed page read, then the shops' evidence in the background. [onSession] gets the new
   /// session's id at once (the window shows it while it runs). Throws [SearchUnavailable] before
   /// a session exists; afterwards every failure is recorded in the session.
-  Future<SearchSession> search(String query, SearchConstraints constraints, {void Function(int sessionId)? onSession}) async {
+  ///
+  /// [expectedHelper]: the helper id the window named before Search; when the helper resolves to
+  /// another one now (Maprisma Settings changed meanwhile), nothing is sent and the search says so.
+  Future<SearchSession> search(
+    String query,
+    SearchConstraints constraints, {
+    void Function(int sessionId)? onSession,
+    String? expectedHelper,
+  }) async {
     if (_job != null) throw SearchUnavailable(tr('Another search is still running.'));
     final q = clipLine(query, 600);
     if (q.isEmpty) throw SearchUnavailable(tr('Type what you are looking for.'));
@@ -274,6 +309,10 @@ final class PriceSearch {
       if (identical(_job, reserved)) _job = null;
     }
     if (reserved.cancelled) throw SearchUnavailable(tr('Cancelled.'));
+    if (expectedHelper != null && h.id != expectedHelper) {
+      throw SearchUnavailable(trf('The AI helper is now {0}: check where the request goes, then search again.', [h.name]));
+    }
+    onSend?.call(sendNote(h));
     final mode = h.web ? 'web' : 'suggest';
     final id = store.createSession(q, constraints, mode: mode, helper: h.id, helperName: h.name, now: _clock());
     final j = _begin(id, h.name);

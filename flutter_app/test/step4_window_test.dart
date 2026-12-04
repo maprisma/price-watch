@@ -43,11 +43,18 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('chip-category')), matching: find.text('nylon string guitar')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('chip-budget')), matching: find.text('≈ €1,000.00 ± 15 %')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const ValueKey('chip-area')), matching: find.text('Germany · EUR')), findsOneWidget);
+    // where it goes, named before Search, with the warning that is always shown
+    const warning = 'may pass your request on to other services (for example a cloud model); Maprisma Price Watch cannot check this.';
+    final destination = find.byKey(const ValueKey('ask-destination'));
+    expect(find.descendant(of: destination, matching: find.text('Sent to Claude Code.')), findsOneWidget);
+    expect(find.descendant(of: destination, matching: find.textContaining('Claude Code $warning')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ask-search')));
     await tester.pump();
     await searchDone(tester, w);
     final s = w.store.searchSessions().single;
     expect(find.byKey(ValueKey('ask-session-${s.id}')), findsOneWidget);
+    // Search again names it too
+    expect(find.text('Sent to Claude Code. Claude Code $warning'), findsOneWidget);
     expect(w.asked.single.$3, isTrue);
     expect(w.asked.single.$2, contains('nylon string guitar for around 1000 euro'));
     final yamaha = product(w, s.id, 'C40II'), cordoba = product(w, s.id, 'C10'), alhambra = product(w, s.id, '4P');

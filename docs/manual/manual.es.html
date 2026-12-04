@@ -112,7 +112,7 @@
     <li>No compra nada y no necesita ninguna cuenta. Nunca inicia sesión en una tienda.</li>
     <li>Solo lee páginas públicas de tiendas por <code>https</code>, una petición por tienda a la vez, y respeta
       el <code>robots.txt</code> de cada tienda en todo lo que hace por su cuenta, incluidas las páginas de la búsqueda.</li>
-    <li>Tus seguimientos y precios se quedan en este ordenador. El apéndice enumera exactamente lo que sale de él.</li>
+    <li>Tus seguimientos y precios se guardan en la base de datos propia de Price Watch. El apéndice enumera todo lo que Price Watch envía y a quién.</li>
     <li>Nunca llama a una tienda falsa o fraudulenta por su cuenta, y la IA nunca decide sobre una tienda.</li>
   </ul>
 </section>
@@ -160,7 +160,7 @@
   </table>
   <p>Los números solo cuentan con sus palabras: en «guitarra de 12 cuerdas» no hay ningún parámetro. Todo lo que no
   digas sale de tu conjunto de parámetros predeterminado (capítulo 9).</p>
-  <div class="note"><p><b>Nota</b> Price Watch lee estas palabras por sí mismo, en este ordenador, sin la IA.
+  <div class="note"><p><b>Nota</b> Price Watch lee estas palabras por sí mismo, sin la IA.
   Si las palabras nombran dos países, te pide que nombres uno y vuelvas a buscar.</p></div>
 
   <h2 id="results">Los resultados</h2>
@@ -411,7 +411,7 @@
       en listas de advertencias por sí mismo.</li>
     <li><b>Adjuntar una advertencia…</b> registra lo que dice una fuente: la fuente, su dirección, la fecha y si es un
       <b>Aviso de tienda falsa o fraude</b> o <b>Informes de problemas</b>. La tienda muestra entonces <b>Advertencia de una fuente</b>.</li>
-    <li><b>Tus notas</b> son privadas: se quedan en este ordenador y nunca cuentan para el nivel.</li>
+    <li><b>Tus notas</b> son para ti: Price Watch nunca las envía y nunca cuentan para el nivel.</li>
     <li><b>Comprobar de nuevo</b> vuelve a mirar enseguida.</li>
   </ul>
   <div class="note"><p><b>Nota</b> Pruebas, nunca un veredicto: Price Watch muestra lo que encontró y dónde. Nunca califica
@@ -426,13 +426,13 @@
 
   <h2 id="helper">El asistente de IA y la búsqueda web</h2>
   <p>Price Watch no tiene IA propia. Usa el asistente elegido en Maprisma Settings › IA, común a todas las apps
-  de Maprisma: por ejemplo Claude Code, Codex o un modelo local. Allí también se activa o desactiva la búsqueda web.
+  de Maprisma: por ejemplo Claude Code, Codex o un modelo de llama.cpp. Allí también se activa o desactiva la búsqueda web.
   Ajustes › <b>IA</b> › <b>Asistente de IA</b> › <b>Abrir</b> lleva allí.</p>
   <ul>
     <li><b>Búsqueda web activada:</b> el asistente busca páginas de producto; Price Watch lee cada una.</li>
     <li><b>Búsqueda web desactivada:</b> el asistente solo sugiere modelos y términos de búsqueda. Tú los buscas en el navegador
       y pegas las páginas de producto.</li>
-    <li><b>Qué asistente:</b> si el asistente elegido allí no está listo (o sus ajustes no se pueden leer), Preguntar a la IA lo dice y no envía nada; nunca usa otro. Automático toma primero un servidor de modelos local (llama.cpp, LM Studio), luego Ollama y los agentes de IA al final. Ollama no cuenta como local: puede reenviar una pregunta a un modelo en la nube, así que Maprisma Price Watch no promete que una solicitud a él se quede en este PC. Un agente de IA como pi o Hermes nunca cuenta como local, sea cual sea su modelo.</li>
+    <li><b>Qué asistente:</b> si el asistente elegido allí no está listo (o sus ajustes no se pueden leer), Preguntar a la IA lo dice y no envía nada; nunca usa otro. Automático prefiere un modelo de llama.cpp o LM Studio, luego Ollama y los agentes de IA al final. Antes de buscar, Preguntar a la IA indica adónde va la petición (el asistente y, para un servidor de modelos, su dirección) y muestra siempre que el asistente puede pasar tu petición a otros servicios (por ejemplo, un modelo en la nube); Maprisma Price Watch no puede comprobarlo, ni siquiera con un servidor de modelos en 127.0.0.1.</li>
   </ul>
 
   <h2 id="ask-page">La página Preguntar a la IA</h2>
@@ -684,14 +684,14 @@ maprisma-price-watch-core background on | off | status</pre>
     <li>Límites de tamaño y de tiempo en cada página; una petición por tienda a la vez, con una pausa entre ellas;
       <code>robots.txt</code> respetado en todo lo que Price Watch hace por su cuenta. Una página que pegas se lee porque tú lo pediste.</li>
     <li>El contenido de las páginas web son solo datos: se muestra como texto plano, nunca se ejecuta, nunca se toma como instrucciones.</li>
-    <li>Lo que sale de este ordenador: las peticiones de páginas a las tiendas, tus palabras de búsqueda a los buscadores que activaste
+    <li>Lo que Price Watch envía: las peticiones de páginas a las tiendas, tus palabras de búsqueda a los buscadores que activaste
       (DuckDuckGo; solo con tus claves Brave Search y Google; tu servidor SearXNG; cada clave solo va a su propio
       servicio), los tipos diarios del Banco Central Europeo, el
       dominio de una tienda a su registro y, solo con una clave, las direcciones de las tiendas a Google Safe Browsing. Los resultados
       de búsqueda no se guardan.</li>
     <li>Preguntar a la IA envía tu petición, la zona, cómo se entendió y los dominios de tus tiendas preferidas al asistente elegido
-      en Maprisma Settings; nada más. La búsqueda web solo cuando está activada allí.</li>
-    <li>Tus notas y las advertencias adjuntas se quedan en este ordenador.</li>
+      en Maprisma Settings; nada más. La búsqueda web solo cuando está activada allí. El asistente puede pasarla a otros servicios (por ejemplo, un modelo en la nube); Price Watch no puede comprobarlo.</li>
+    <li>Tus notas y las advertencias adjuntas nunca se envían.</li>
   </ul>
 </section>
 </body>
