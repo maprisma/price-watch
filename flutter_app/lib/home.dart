@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/update.dart';
 
 import 'app_look.dart';
 import 'areas_page.dart';
@@ -27,10 +28,11 @@ enum Section { ask, watches, runs, vendorLists, shops, areas, params, settings }
 /// Ctrl+N a new watch (all parameters), Ctrl+K or `/` the field "What would you like to watch?", F5 checks the selected watch, Ctrl+, the settings, ] hides
 /// or shows the vendor column.
 class PriceHome extends StatefulWidget {
-  const PriceHome({super.key, required this.model, required this.settings, required this.onSetting});
+  const PriceHome({super.key, required this.model, required this.settings, required this.onSetting, this.updater});
   final PriceModel model;
   final Map<String, dynamic> settings;
   final void Function(String key, Object? value) onSetting;
+  final Updater? updater;
   @override
   State<PriceHome> createState() => PriceHomeState();
 }
@@ -250,6 +252,7 @@ class PriceHomeState extends State<PriceHome> {
       settings: widget.settings,
       onSetting: widget.onSetting,
       onOpenParams: () => open(Section.params),
+      updater: widget.updater,
     ),
   };
 
@@ -282,6 +285,7 @@ class PriceHomeState extends State<PriceHome> {
                 onNewList: newList,
                 onAppearance: (v) => widget.onSetting('appearance', v),
                 onAsk: focusPrompt,
+                updater: widget.updater,
               ),
               Expanded(child: _page()),
             ],
@@ -355,8 +359,10 @@ class PriceSidebar extends StatelessWidget {
     required this.onNewList,
     required this.onAppearance,
     required this.onAsk,
+    this.updater,
   });
   final PriceModel model;
+  final Updater? updater;
 
   /// The sidebar's Ask AI: the field "What would you like to watch?" (Ask AI's earlier searches
   /// are in its clock menu).
@@ -473,6 +479,20 @@ class PriceSidebar extends StatelessWidget {
               ),
             ),
             divider,
+            if (updater case final u?)
+              Align(
+                alignment: collapsed ? Alignment.center : Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: collapsed ? Alignment.center : Alignment.centerLeft,
+                  child: UpdateHeaderButton(
+                    updater: u,
+                    onOpenSettings: () => onOpen(Section.settings),
+                    language: currentLanguage,
+                    compact: collapsed,
+                  ),
+                ),
+              ),
             entry(
               'appearance-toggle',
               dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,

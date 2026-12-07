@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_ui/settings.dart';
+import 'package:maprisma_ui/update.dart';
 
 import 'labels.dart';
 import 'runs_page.dart' show batchLine;
@@ -25,11 +26,12 @@ String timerText(TimerStatus? t) => switch (t?.state) {
 /// check, Pause all, the bar icon), the default parameter sets, AI (a link to Maprisma
 /// Settings) and About.
 class PriceSettingsPage extends StatefulWidget {
-  const PriceSettingsPage({super.key, required this.model, required this.settings, required this.onSetting, required this.onOpenParams});
+  const PriceSettingsPage({super.key, required this.model, required this.settings, required this.onSetting, required this.onOpenParams, this.updater});
   final PriceModel model;
   final Map<String, dynamic> settings;
   final void Function(String key, Object? value) onSetting;
   final VoidCallback onOpenParams;
+  final Updater? updater;
 
   @override
   State<PriceSettingsPage> createState() => _PriceSettingsPageState();
@@ -174,6 +176,11 @@ class _PriceSettingsPageState extends State<PriceSettingsPage> {
             ),
           ],
         ),
+        if (widget.updater case final updater?)
+          UpdateSettingsSection(
+            updater: updater,
+            language: currentLanguage,
+          ),
         SettingsSection(
           title: tr('About'),
           children: [

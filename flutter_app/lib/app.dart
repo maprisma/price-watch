@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/update.dart';
 import 'package:maprisma_ui/window.dart';
 import 'package:maprisma_ui/window_style.dart';
 
@@ -24,8 +25,9 @@ final windowShot = GlobalKey(debugLabel: 'window');
 /// Maprisma Price Watch's window in the desktop's colours and corners (re-read while it runs),
 /// with the family's Esc, F12, Language, Corners, Appearance and remembered size.
 class PriceWatchApp extends StatefulWidget {
-  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const []});
+  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const [], this.updater});
   final PriceServices services;
+  final Updater? updater;
 
   /// The start's words (`--show-watch 3`, `--page settings`); a second start's come through
   /// the runner's "open".
@@ -45,6 +47,8 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   late Map<String, dynamic> settings = widget.services.settings.read();
   late Map<String, dynamic> look = widget.look;
   late final PriceModel model = PriceModel(widget.services);
+  late final Updater _updater;
+  late final bool _ownsUpdater;
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final home = GlobalKey<PriceHomeState>();
@@ -82,6 +86,20 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   void initState() {
     super.initState();
     configureLanguage(settings['language'] as String?);
+    _ownsUpdater = widget.updater == null;
+    _updater = widget.updater ??
+        Updater(
+          UpdateApp(
+            id: 'pricewatch',
+            repo: 'maprisma/price-watch',
+            assetPrefix: 'Maprisma-Price-Watch',
+            version: '0.1.6',
+          ),
+          language: currentLanguage,
+        );
+    if (_ownsUpdater && widget.relook != null && !Platform.environment.containsKey('FLUTTER_TEST')) {
+      unawaited(_updater.start());
+    }
     WidgetsBinding.instance.addObserver(this);
     esc.attach();
     AppWindow.listen(onOpen: openWords, onCloseRequest: () async {
@@ -110,6 +128,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     HardwareKeyboard.instance.removeHandler(_f12);
     model.removeListener(_modelChanged);
     model.dispose();
+    if (_ownsUpdater) _updater.dispose();
     _windowSize.dispose();
     _windowPlace.dispose();
     _relook?.cancel();
@@ -293,6 +312,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
         model: model,
         settings: settings,
         onSetting: setSetting,
+        updater: _updater,
       ),
     );
   }
