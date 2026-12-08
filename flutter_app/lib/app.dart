@@ -93,7 +93,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
             id: 'pricewatch',
             repo: 'maprisma/price-watch',
             assetPrefix: 'Maprisma-Price-Watch',
-            version: '0.1.6',
+            version: '0.1.7',
           ),
           language: currentLanguage,
         );
