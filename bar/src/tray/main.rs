@@ -9,6 +9,7 @@ use price_watch_bar::paths::Paths;
 use price_watch_bar::programs::Programs;
 use price_watch_bar::state::{self, Look, Poller, Status};
 use price_watch_bar::{SNI_ID, TRAY_NAME, relay};
+mod watcher;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, mpsc};
 use zbus::{
@@ -294,6 +295,18 @@ async fn refresh(state: &Shared, connection: &Connection, status: Status) -> zbu
     Ok(())
 }
 
+/// Starts a command in the background (stdin closed); a task on the tray's one thread reaps it.
+fn start(c: price_watch_bar::programs::Command) {
+    match tokio::process::Command::new(&c.program).args(&c.args).stdin(std::process::Stdio::null()).spawn() {
+        Ok(mut child) => {
+            tokio::spawn(async move {
+                let _ = child.wait().await;
+            });
+        }
+        Err(e) => eprintln!("maprisma-price-watch: could not start {}: {e}", c.program.display()),
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let paths = Paths::session();
@@ -318,41 +331,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (relay_connection, relay_programs) = (connection.clone(), programs.clone());
         tokio::spawn(async move {
             loop {
-                let _ = relay::listen(&relay_connection, shown.clone(), relay_programs.clone(), relay::spawn_logged).await;
+                let _ = relay::listen(&relay_connection, shown.clone(), relay_programs.clone(), start).await;
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         });
     }
-    // Register with the watcher, again whenever it changes (Plasma or the shell restarted).
-    let watcher_connection = connection.clone();
-    tokio::spawn(async move {
-        let mut registered = String::new();
-        loop {
-            let owner = match zbus::fdo::DBusProxy::new(&watcher_connection).await {
-                Ok(p) => p.get_name_owner("org.kde.StatusNotifierWatcher".try_into().unwrap()).await.map(|s| s.to_string()).unwrap_or_default(),
-                Err(_) => String::new(),
-            };
-            if owner.is_empty() {
-                registered.clear();
-            } else if owner != registered {
-                if let Ok(proxy) = zbus::Proxy::new(&watcher_connection, owner.as_str(), "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher").await {
-                    if proxy.call::<_, _, ()>("RegisterStatusNotifierItem", &(TRAY_NAME,)).await.is_ok() {
-                        registered = owner;
-                    }
-                }
-            }
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-    });
+    // Register with the watcher now and whenever one (re)appears (Plasma or the shell restarted).
+    tokio::spawn(watcher::keep_registered(connection.clone(), TRAY_NAME.into()));
     // The state: the lock every 3 s, the core's status when its files changed (or each minute).
     let mut poller = Poller::new(paths.clone());
     let mut tick = tokio::time::interval(Duration::from_secs(3));
     let mut known = Status::default();
     let mut delivered = None;
+    let mut settings = price_watch_bar::stamp::Watch::default();
+    settings.changed(&paths.settings()); // read above
     loop {
         tokio::select! {
             _ = tick.tick() => {
-                price_watch_bar::i18n::set_language(&paths.language());
+                if settings.changed(&paths.settings()) {
+                    price_watch_bar::i18n::set_language(&paths.language());
+                }
                 if poller.due(std::time::Instant::now()) {
                     known = state::read_status(&programs).await.unwrap_or_default();
                 }
@@ -361,7 +359,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // drops a run couldn't deliver: retried from here (the core waits between tries)
                 if state::should_deliver(&status, delivered, std::time::Instant::now()) {
                     delivered = Some(std::time::Instant::now());
-                    relay::spawn_logged(programs.deliver());
+                    start(programs.deliver());
                 }
                 refresh(&state, &connection, status).await?;
             }
@@ -375,7 +373,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Action::Settings => programs.settings(),
                     Action::Quit => return Ok(()),
                 };
-                relay::spawn_logged(command);
+                start(command);
             }
         }
     }

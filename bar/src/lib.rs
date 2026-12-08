@@ -12,6 +12,7 @@ pub mod lock;
 pub mod paths;
 pub mod programs;
 pub mod relay;
+pub mod stamp;
 pub mod state;
 
 /// The applet's id (its desktop entry and icon names), as every Maprisma panel applet.

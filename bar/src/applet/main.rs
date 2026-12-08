@@ -61,8 +61,13 @@ fn watch() -> Subscription<Message> {
             let mut poller = Poller::new(paths.clone());
             let mut known = Status::default();
             let mut delivered = None;
+            let mut settings = price_watch_bar::stamp::Watch::default();
+            let mut last: Option<Status> = None;
             loop {
-                price_watch_bar::i18n::set_language(&paths.language());
+                let language_changed = settings.changed(&paths.settings());
+                if language_changed {
+                    price_watch_bar::i18n::set_language(&paths.language());
+                }
                 if poller.due(std::time::Instant::now()) {
                     known = state::read_status(&programs).await.unwrap_or_default();
                 }
@@ -72,7 +77,10 @@ fn watch() -> Subscription<Message> {
                     delivered = Some(std::time::Instant::now());
                     relay::spawn_logged(programs.deliver());
                 }
-                let _ = output.try_send(Message::Status(status));
+                // sent on only when it changed (or the language did)
+                if (language_changed || last.as_ref() != Some(&status)) && output.try_send(Message::Status(status.clone())).is_ok() {
+                    last = Some(status);
+                }
                 tokio::time::sleep(Duration::from_secs(3)).await;
             }
         })

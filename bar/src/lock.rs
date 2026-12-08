@@ -11,9 +11,14 @@ pub fn flock_held_by(proc_locks: &str, pid: i64) -> bool {
     })
 }
 
+/// The pid the lock file names (empty when released).
+pub fn pid(lock: &Path) -> Option<i64> {
+    std::fs::read_to_string(lock).ok()?.trim().parse().ok()
+}
+
 /// The pid holding the lock at [lock], if any; [proc_locks]: /proc/locks' text (tests).
 pub fn holder(lock: &Path, proc_locks: Option<&str>) -> Option<i64> {
-    let pid: i64 = std::fs::read_to_string(lock).ok()?.trim().parse().ok()?;
+    let pid = pid(lock)?;
     let held = match proc_locks {
         Some(text) => flock_held_by(text, pid),
         None => flock_held_by(&std::fs::read_to_string("/proc/locks").ok()?, pid),

@@ -147,11 +147,13 @@ pub struct Poller {
     seen: Vec<Option<(SystemTime, u64)>>,
     asked: Option<Instant>,
     pub every: Duration,
+    /// The runner lock's pid, read again only when the file changed.
+    lock_pid: crate::stamp::Cached<Option<i64>>,
 }
 
 impl Poller {
     pub fn new(paths: Paths) -> Self {
-        Poller { paths, seen: vec![], asked: None, every: Duration::from_secs(60) }
+        Poller { paths, seen: vec![], asked: None, every: Duration::from_secs(60), lock_pid: Default::default() }
     }
 
     fn stamps(&self) -> Vec<Option<(SystemTime, u64)>> {
@@ -171,9 +173,12 @@ impl Poller {
         false
     }
 
-    /// Whether a run is going on right now (the runner lock).
-    pub fn running(&self) -> bool {
-        crate::lock::holder(&self.paths.lock(), None).is_some()
+    /// Whether a run is going on right now (the runner lock): the lock file is read again only
+    /// when it changed, /proc/locks only while it names a pid.
+    pub fn running(&mut self) -> bool {
+        let lock = self.paths.lock();
+        let pid = *self.lock_pid.get(&lock, crate::lock::pid);
+        pid.is_some_and(|pid| std::fs::read_to_string("/proc/locks").is_ok_and(|t| crate::lock::flock_held_by(&t, pid)))
     }
 }
 
@@ -275,6 +280,22 @@ mod tests {
         assert!(p.due(t + Duration::from_secs(12)));
         assert!(p.due(t + Duration::from_secs(80)), "a minute later");
         assert!(!p.running());
+        // a run: the lock file names a pid that holds its flock (another process, flock(1), so
+        // lock.rs' own test of this process' locks is not disturbed)
+        std::fs::write(paths.lock(), "").unwrap();
+        let mut holder = std::process::Command::new("flock").arg(paths.lock()).args(["sleep", "5"]).spawn().unwrap();
+        let locks = || std::fs::read_to_string("/proc/locks").unwrap_or_default();
+        let until = Instant::now() + Duration::from_secs(3);
+        while !crate::lock::flock_held_by(&locks(), holder.id() as i64) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::write(paths.lock(), holder.id().to_string()).unwrap();
+        assert!(p.running(), "the lock file changed: read again");
+        assert!(p.running());
+        std::fs::write(paths.lock(), "").unwrap();
+        assert!(!p.running(), "released");
+        let _ = holder.kill();
+        let _ = holder.wait();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
