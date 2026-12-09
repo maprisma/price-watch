@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
+import 'package:maprisma_ui/errors.dart' show installMaprismaErrorHandlers;
 import 'package:maprisma_ui/voice.dart';
 
 import 'app.dart';
@@ -15,6 +16,7 @@ import 'window.dart';
 /// ~/.local/state/maprisma-price-watch/watch.db, the settings ~/.config/maprisma-price-watch.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  installMaprismaErrorHandlers(appId: 'maprisma-price-watch');
   final paths = PricePaths.fromEnvironment();
   final settings = SettingsStore(paths.settingsFile).read();
   configureLanguage(settings['language'] as String?);
