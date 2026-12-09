@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:maprisma_core_kit/process.dart' as kit show ProcessRunner;
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_ui/screenshot.dart';
 import 'package:maprisma_ui/update.dart';
@@ -22,7 +23,7 @@ final windowShot = GlobalKey(debugLabel: 'window');
 /// Maprisma Price Watch's window in the desktop's colours and corners (re-read while it runs),
 /// with the family's Esc, F12, Language, Corners, Appearance and remembered size.
 class PriceWatchApp extends StatefulWidget {
-  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const [], this.updater, this.startUpdater = false, this.window});
+  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const [], this.updater, this.startUpdater = false, this.window, this.windowEnvironment, this.windowProcessRunner});
   final PriceServices services;
   final Updater? updater;
 
@@ -31,6 +32,12 @@ class PriceWatchApp extends StatefulWidget {
 
   /// The runner's window channel (tests: a FakeWindowChannel); null: [appWindow].
   final WindowChannelApi? window;
+
+  /// The desktop the window's size and place follow (Maprisma Tiling's kwinrc, Hyprland) and
+  /// how hyprctl runs; null: this process's environment and the real hyprctl (tests: a
+  /// private home and a fake).
+  final Map<String, String>? windowEnvironment;
+  final kit.ProcessRunner? windowProcessRunner;
 
   /// The start's words (`--show-watch 3`, `--page settings`); a second start's come through
   /// the runner's "open".
@@ -90,10 +97,17 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     read: (key) => settings[key],
     write: widget.services.settings.set,
     tilingAppId: 'com.maprisma.PriceWatch',
+    environment: widget.windowEnvironment,
+    processRunner: widget.windowProcessRunner,
   );
 
   /// Hyprland: the window's place (window_position), kept and put back each time it shows.
-  late final _windowPlace = WindowPlaceController(read: (key) => settings[key], write: widget.services.settings.set);
+  late final _windowPlace = WindowPlaceController(
+    read: (key) => settings[key],
+    write: widget.services.settings.set,
+    environment: widget.windowEnvironment,
+    processRunner: widget.windowProcessRunner,
+  );
 
   /// The title bar follows the palette (dark or light).
   late final _titlebarSync = TitlebarSync(window: window, theme: (platform) => theme(platform, 12));

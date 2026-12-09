@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'package:maprisma_price_watch/app.dart';
 import 'package:maprisma_price_watch/services.dart';
 import 'package:maprisma_ui/voice.dart';
+import 'package:maprisma_core_kit/process.dart' as kit show ProcessRunner;
+import 'package:maprisma_core_kit/testing.dart' show FakeProcessRunner;
 import 'package:maprisma_ui/window.dart' show WindowChannelApi;
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_price_watch_core/testing.dart';
@@ -214,6 +216,9 @@ Future<TestWindow> openWindow(
   List<Map<String, dynamic>>? helperStates,
   Future<List<Map<String, dynamic>>> Function()? helperStatesOverride,
   WindowChannelApi? window,
+  Map<String, String>? windowEnvironment,
+  kit.ProcessRunner? windowProcessRunner,
+  Future<Map<String, dynamic>> Function()? readLook,
 }) async {
   configureLanguage('en');
   // no real voice service in tests: the mic button stays hidden
@@ -276,7 +281,7 @@ Future<TestWindow> openWindow(
     trust: shopTrust,
     copyText: copied.add,
     settings: settingsStore,
-    readLook: () async => look,
+    readLook: readLook ?? () async => look,
     openUrl: opened.add,
     openAiSettings: () async {
       opened.add('maprisma-settings --page ai');
@@ -285,7 +290,19 @@ Future<TestWindow> openWindow(
     now: () => testNow,
   );
   if (demo) await tester.runAsync(() => addDemo(services, pages));
-  await tester.pumpWidget(PriceWatchApp(key: UniqueKey(), services: services, look: look, relook: null, screenshots: '${dir.path}/shots', window: window));
+  // never the real desktop: a private COSMIC home (no Maprisma Tiling, no Hyprland) and no hyprctl
+  await tester.pumpWidget(
+    PriceWatchApp(
+      key: UniqueKey(),
+      services: services,
+      look: look,
+      relook: null,
+      screenshots: '${dir.path}/shots',
+      window: window,
+      windowEnvironment: windowEnvironment ?? privateDesktop(dir, 'COSMIC'),
+      windowProcessRunner: windowProcessRunner ?? FakeProcessRunner(),
+    ),
+  );
   await settle(tester);
   return TestWindow(services, dir, pages, opened, systemctl, copied, transport, gated, asked);
 }
@@ -317,4 +334,23 @@ Future<void> openAskPage(WidgetTester tester, {int? session}) async {
   await settle(tester);
   await tester.tap(find.byKey(ValueKey(session == null ? 'quick-history-ask-page' : 'quick-history-$session')));
   await settle(tester);
+}
+
+/// A private desktop environment under [dir] (never the real config): [desktop] as
+/// XDG_CURRENT_DESKTOP, its own XDG folders, optionally a kwinrc; FLUTTER_TEST unless [live]
+/// (then a Hyprland place keeper is active).
+Map<String, String> privateDesktop(Directory dir, String desktop, {String? kwinrc, bool live = false}) {
+  final home = '${dir.path}/desktop-$desktop';
+  final env = {
+    'HOME': home,
+    'XDG_CONFIG_HOME': '$home/.config',
+    'XDG_DATA_HOME': '$home/.local/share',
+    'XDG_STATE_HOME': '$home/.local/state',
+    'XDG_CURRENT_DESKTOP': desktop,
+    if (!live) 'FLUTTER_TEST': 'true',
+  };
+  Directory(env['XDG_CONFIG_HOME']!).createSync(recursive: true);
+  Directory(env['XDG_DATA_HOME']!).createSync(recursive: true);
+  if (kwinrc != null) File('${env['XDG_CONFIG_HOME']}/kwinrc').writeAsStringSync(kwinrc);
+  return env;
 }
