@@ -1,7 +1,7 @@
 name: maprisma_price_watch
 description: "Maprisma Price Watch: watch product prices in an area for a while."
 publish_to: 'none'
-version: 0.1.8+9
+version: 0.1.9+10
 
 environment:
   sdk: ^3.13.5
