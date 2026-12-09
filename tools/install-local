@@ -108,6 +108,8 @@ entry() {
   while IFS= read -r line; do
     if [[ $line == Exec=* ]]; then printf 'Exec=%s\n' "$(exec_of "$bin/$program")"; else printf '%s\n' "$line"; fi
   done < "$source" > "$staged"
+  # A tray the user hid (Maprisma Settings › Bar adds Hidden=true) stays hidden.
+  if [[ $target == */autostart/* ]] && grep -qsx Hidden=true "$target"; then echo Hidden=true >> "$staged"; fi
   chmod 644 "$staged"
   mv -f "$staged" "$target"
 }
