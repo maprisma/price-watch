@@ -55,7 +55,9 @@ fn menu(status: &Status) -> Item {
     let mut check = item(2, tr("Check all now"), Some(Action::CheckAll));
     // a run is going on (or the core is missing): asking for another would only be skipped
     check.enabled = status.known && !status.running;
-    let pause = if status.paused { item(3, tr("Resume checks"), Some(Action::Pause(false))) } else { item(3, tr("Pause all checks"), Some(Action::Pause(true))) };
+    // Each id means one action in every state: a click queued against the menu just before the
+    // state flips must never do the opposite.
+    let pause = if status.paused { item(8, tr("Resume checks"), Some(Action::Pause(false))) } else { item(3, tr("Pause all checks"), Some(Action::Pause(true))) };
     let mut root = item(0, String::new(), None);
     root.children = vec![item(1, tr("Open Price Watch"), Some(Action::Open)), item(7, tr("New watch…"), Some(Action::NewWatch)), check, pause, item(4, tr("Settings…"), Some(Action::Settings)), separator, item(6, tr("Quit tray"), Some(Action::Quit))];
     root
@@ -231,7 +233,8 @@ mod tests {
         assert_eq!(m.find(6).unwrap().action, Some(Action::Quit));
         assert!(m.find(99).is_none());
         let paused = menu(&Status { paused: true, ..known() });
-        assert_eq!((paused.find(3).unwrap().label.as_str(), paused.find(3).unwrap().action), ("Resume checks", Some(Action::Pause(false))));
+        assert_eq!((paused.find(8).unwrap().label.as_str(), paused.find(8).unwrap().action), ("Resume checks", Some(Action::Pause(false))));
+        assert!(paused.find(3).is_none());
         assert!(!menu(&Status { running: true, ..known() }).find(2).unwrap().enabled, "no second run while one goes on");
         assert!(!menu(&Status::default()).find(2).unwrap().enabled, "the core is missing");
     }
@@ -263,13 +266,33 @@ mod tests {
         assert_eq!(action_of(Event::Menu(7), &s), Some(Action::NewWatch));
         assert_eq!(action_of(Event::Menu(2), &s), Some(Action::CheckAll));
         assert_eq!(action_of(Event::Menu(3), &s), Some(Action::Pause(true)));
-        assert_eq!(action_of(Event::Menu(3), &Status { paused: true, ..known() }), Some(Action::Pause(false)));
+        assert_eq!(action_of(Event::Menu(8), &Status { paused: true, ..known() }), Some(Action::Pause(false)));
+        // A click on Pause queued just before the state flipped to paused does nothing (never Resume).
+        assert_eq!(action_of(Event::Menu(3), &Status { paused: true, ..known() }), None);
+        assert_eq!(action_of(Event::Menu(8), &s), None);
         assert_eq!(action_of(Event::Menu(4), &s), Some(Action::Settings));
         assert_eq!(action_of(Event::Menu(6), &s), Some(Action::Quit));
         assert_eq!(action_of(Event::Menu(2), &Status { running: true, ..known() }), None, "disabled while a run goes on");
         assert_eq!(action_of(Event::Menu(5), &s), None);
         assert_eq!(action_of(Event::Menu(99), &s), None);
         assert_eq!(action_of(Event::MenuOpened(0), &s), None);
+    }
+
+    #[test]
+    fn each_id_means_one_action_in_every_state() {
+        let _language = language();
+        let mut seen: std::collections::HashMap<i32, Option<Action>> = Default::default();
+        for paused in [false, true] {
+            for running in [false, true] {
+                for k in [false, true] {
+                    let m = menu(&Status { paused, running, known: k, ..known() });
+                    for c in &m.children {
+                        let before = seen.insert(c.id, c.action);
+                        assert!(before.is_none() || before == Some(c.action), "id {} means {:?} and {:?}", c.id, before, c.action);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
