@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -23,9 +22,15 @@ final windowShot = GlobalKey(debugLabel: 'window');
 /// Maprisma Price Watch's window in the desktop's colours and corners (re-read while it runs),
 /// with the family's Esc, F12, Language, Corners, Appearance and remembered size.
 class PriceWatchApp extends StatefulWidget {
-  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const [], this.updater});
+  const PriceWatchApp({super.key, required this.services, this.look = const {}, this.relook = const Duration(seconds: 5), this.screenshots, this.words = const [], this.updater, this.startUpdater = false, this.window});
   final PriceServices services;
   final Updater? updater;
+
+  /// Whether the app's own updater checks for updates (main: true; tests: false).
+  final bool startUpdater;
+
+  /// The runner's window channel (tests: a FakeWindowChannel); null: [appWindow].
+  final WindowChannelApi? window;
 
   /// The start's words (`--show-watch 3`, `--page settings`); a second start's come through
   /// the runner's "open".
@@ -42,76 +47,89 @@ class PriceWatchApp extends StatefulWidget {
 }
 
 class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserver {
+  late final WindowChannelApi window = widget.window ?? appWindow;
   late Map<String, dynamic> settings = widget.services.settings.read();
-  late Map<String, dynamic> look = widget.look;
   late final PriceModel model = PriceModel(widget.services);
-  late final Updater _updater;
-  late final bool _ownsUpdater;
+  late final UpdaterStarter _updates;
+  late final AppWindowEvents _events;
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final home = GlobalKey<PriceHomeState>();
-  Timer? _relook, _lookCooling, _poll;
-  /// Maprisma Settings › App windows: see-through windows for all Maprisma apps (window_style.dart).
-  WindowStyleWatcher? _windowStyle;
+  Timer? _poll;
   bool _busy = false;
+
+  /// The desktop's look (colours, fonts, corners), read again while the app runs, and
+  /// Maprisma Settings › App windows (see-through windows for all Maprisma apps).
+  late final _looks = LookRefresher(
+    read: widget.services.readLook,
+    initial: widget.look,
+    every: widget.relook,
+    onChanged: (_) {
+      if (!mounted) return;
+      setState(() {});
+      _titlebar();
+    },
+  );
+  Map<String, dynamic> get look => _looks.look;
 
   /// Esc that nothing took (rule 5a): leave a field, then Back (a side page to the watches),
   /// then hide the window as `--toggle` does.
   late final esc = EscFallback(
     onClose: () {
       home.currentState?.resetForClose();
-      unawaited(AppWindow.hide());
+      unawaited(window.hide());
     },
     sidePage: () => home.currentState?.hasSidePage ?? false,
     onBack: () => home.currentState?.back(),
   );
 
-  late final _windowSize = WindowSizeKeeper(
-    saved: parseWindowSize(settings['window_size']),
-    geometry: AppWindow.geometry,
-    save: (w, h) async => widget.services.settings.set('window_size', [w, h]),
-    // Maprisma Tiling on KDE sizes the window without GTK knowing (window_size.dart)
-    tiled: () => tiledByMaprismaTiling('com.maprisma.PriceWatch'),
+  /// The window's size (rule 5a) in settings.json's window_size; Maprisma Tiling on KDE sizes
+  /// the window without GTK knowing.
+  late final _windowSize = WindowSizeController(
+    window: window,
+    read: (key) => settings[key],
+    write: widget.services.settings.set,
+    tilingAppId: 'com.maprisma.PriceWatch',
   );
 
-  /// Hyprland: the window's place, kept and put back each time it shows (window_size.dart).
-  late final _windowPlace = WindowPlaceKeeper(
-    saved: parseWindowPosition(settings['window_position']),
-    save: (x, y) async => widget.services.settings.set('window_position', [x, y]),
-  );
+  /// Hyprland: the window's place (window_position), kept and put back each time it shows.
+  late final _windowPlace = WindowPlaceController(read: (key) => settings[key], write: widget.services.settings.set);
+
+  /// The title bar follows the palette (dark or light).
+  late final _titlebarSync = TitlebarSync(window: window, theme: (platform) => theme(platform, 12));
 
   @override
   void initState() {
     super.initState();
     configureLanguage(settings['language'] as String?);
-    _ownsUpdater = widget.updater == null;
-    _updater = widget.updater ??
-        Updater(
-          UpdateApp(
-            id: 'pricewatch',
-            repo: 'maprisma/price-watch',
-            assetPrefix: 'Maprisma-Price-Watch',
-            version: '0.1.10',
-          ),
-          language: currentLanguage,
-        );
-    if (_ownsUpdater && widget.relook != null && !Platform.environment.containsKey('FLUTTER_TEST')) {
-      unawaited(_updater.start());
-    }
+    _updates = UpdaterStarter(
+      given: widget.updater,
+      create: () => Updater(
+        UpdateApp(
+          id: 'pricewatch',
+          repo: 'maprisma/price-watch',
+          assetPrefix: 'Maprisma-Price-Watch',
+          version: '0.1.10',
+        ),
+        language: currentLanguage,
+      ),
+      startUpdater: widget.startUpdater,
+    )..start();
     WidgetsBinding.instance.addObserver(this);
     esc.attach();
-    AppWindow.listen(onOpen: openWords, onCloseRequest: () async {
+    _events = AppWindowEvents(window, onCloseRequest: () async {
       // a resize right before closing is saved first (the process may end)
       await _windowSize.flush();
       home.currentState?.resetForClose();
-      await AppWindow.close();
+      await window.close();
     });
+    _events.open.listen(openWords);
     _shots.attach();
     _windowPlace.start();
+    _windowSize.start();
     model.addListener(_modelChanged);
-    if (widget.relook case final every?) {
-      _relook = Timer.periodic(every, (_) => _reloadLook());
-      _windowStyle = WindowStyleWatcher();
+    _looks.start();
+    if (widget.relook != null) {
       // the timer's runs, the tray's Check all now and the CLI write the database too
       _poll = Timer.periodic(const Duration(seconds: 3), (_) => pollExternal());
     }
@@ -126,13 +144,12 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     _shots.detach();
     model.removeListener(_modelChanged);
     model.dispose();
-    if (_ownsUpdater) _updater.dispose();
+    _updates.dispose();
     _windowSize.dispose();
     _windowPlace.dispose();
-    _relook?.cancel();
+    _looks.dispose();
     _poll?.cancel();
-    _windowStyle?.dispose();
-    _lookCooling?.cancel();
+    _events.dispose();
     super.dispose();
   }
 
@@ -140,36 +157,17 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   void _modelChanged() {
     if (model.busy != _busy) {
       _busy = model.busy;
-      unawaited(AppWindow.busy(_busy));
+      unawaited(window.busy(_busy));
     }
   }
 
-  @override
-  void didChangeMetrics() => _windowSize.resized();
-
-  @override
-  void didChangePlatformBrightness() => _reloadLook();
-
+  // The window's size, place and look follow metrics, lifecycle and brightness themselves
+  // (WindowSizeController, WindowPlaceController, LookRefresher).
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _windowPlace.lifecycle(AppLifecycleStateName.values.byName(state.name));
     // hidden (the close button while a check runs, the bar's --toggle) or gone: a search under
     // the field stops; nothing is fetched for a window nobody sees
     if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.detached) model.closeOffers();
-    if (state == AppLifecycleState.resumed && _lookCooling?.isActive != true) _reloadLook();
-  }
-
-  Future<void> _reloadLook() async {
-    _lookCooling?.cancel();
-    _lookCooling = Timer(const Duration(seconds: 2), () {});
-    try {
-      final fresh = await widget.services.readLook();
-      if (!mounted || jsonEncode(fresh) == jsonEncode(look)) return;
-      setState(() => look = fresh);
-      _titlebar();
-    } on Object {
-      // the old look stays
-    }
   }
 
   ThemeData theme(Brightness platform, double radius) => appearanceTheme(
@@ -181,10 +179,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
     skin: settings[skinKey] as String?,
   );
 
-  void _titlebar() {
-    final platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
-    AppWindow.titlebar(theme(platform, 12).brightness == Brightness.dark);
-  }
+  void _titlebar() => unawaited(_titlebarSync.sync());
 
   /// What other processes changed: the database (the timer's run, the CLI) and settings.json
   /// (the bar's Pause all, the CLI's background on/off): read again, and the timer's state with
@@ -245,7 +240,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
   @override
   Widget build(BuildContext context) {
     final radius = cornerRadius(settings['corners'] as String? ?? 'desktop', look['rounding'] as int?);
-    final style = _windowStyle;
+    final style = _looks.windowStyle;
     if (style == null) return _app(context, radius, 1);
     return ValueListenableBuilder<double>(valueListenable: style, builder: (context, alpha, _) => _app(context, radius, alpha));
   }
@@ -267,7 +262,7 @@ class PriceWatchAppState extends State<PriceWatchApp> with WidgetsBindingObserve
         model: model,
         settings: settings,
         onSetting: setSetting,
-        updater: _updater,
+        updater: _updates.updater,
       ),
     );
   }

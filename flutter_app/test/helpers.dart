@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:maprisma_price_watch/app.dart';
 import 'package:maprisma_price_watch/services.dart';
 import 'package:maprisma_ui/voice.dart';
+import 'package:maprisma_ui/window.dart' show WindowChannelApi;
 import 'package:maprisma_price_watch_core/maprisma_price_watch_core.dart';
 import 'package:maprisma_price_watch_core/testing.dart';
 
@@ -212,6 +213,7 @@ Future<TestWindow> openWindow(
   String helper = 'claude',
   List<Map<String, dynamic>>? helperStates,
   Future<List<Map<String, dynamic>>> Function()? helperStatesOverride,
+  WindowChannelApi? window,
 }) async {
   configureLanguage('en');
   // no real voice service in tests: the mic button stays hidden
@@ -283,7 +285,7 @@ Future<TestWindow> openWindow(
     now: () => testNow,
   );
   if (demo) await tester.runAsync(() => addDemo(services, pages));
-  await tester.pumpWidget(PriceWatchApp(key: UniqueKey(), services: services, look: look, relook: null, screenshots: '${dir.path}/shots'));
+  await tester.pumpWidget(PriceWatchApp(key: UniqueKey(), services: services, look: look, relook: null, screenshots: '${dir.path}/shots', window: window));
   await settle(tester);
   return TestWindow(services, dir, pages, opened, systemctl, copied, transport, gated, asked);
 }

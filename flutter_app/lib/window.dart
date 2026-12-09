@@ -1,48 +1,11 @@
 import 'package:maprisma_ui/window.dart';
 
 /// The native window (linux/runner/my_application.cc, "maprisma-price-watch/window").
-abstract final class AppWindow {
-  static final _channel = WindowChannel('maprisma-price-watch/window');
-
-  /// Calls from the runner: a second start's words ("open") and the close
-  /// button while [guard] is on ("close-request").
-  static void listen({void Function(List<String> words)? onOpen, Future<void> Function()? onCloseRequest}) {
-    _channel.setHandler((call) async {
-      if (call.method == 'open' && call.arguments is List) onOpen?.call([for (final w in call.arguments as List) '$w']);
-      if (call.method == 'close-request') {
-        final handler = onCloseRequest;
-        if (handler == null) {
-          await close();
-        } else {
-          await handler();
-        }
-      }
-      return null;
-    });
-  }
-
-  /// The close button asks Dart first ("close-request") instead of ending the app.
-  static Future<void> guard(bool value) => _channel.guard(value);
-
-  /// Closes the window as its close button would without the guard: hidden while a check runs,
-  /// else the app ends.
-  static Future<void> close() => _channel.close();
-
-  /// Esc on the main page: hidden as by `--toggle` (checks go on).
-  static Future<void> hide() => _channel.hide();
-
-  /// The saved size (rule 5a); the runner keeps it within the screen.
-  static Future<void> resize(int width, int height) => _channel.resize(width, height);
-
-  /// {width, height, free}: GTK's size; free = shown and neither maximized, fullscreen nor tiled.
-  static Future<Object?> geometry() => _channel.geometry();
-
-  /// A check runs: the close button hides instead of quitting.
-  static Future<void> busy(bool value) => _channel.busy(value);
-
-  /// The window title.
-  static Future<void> title(String text) => _channel.title(text);
-
-  /// The title bar follows the palette (dark or light).
-  static Future<void> titlebar(bool dark) => _channel.titlebar(dark);
-}
+///
+/// To the runner: `close` (as the close button without the guard: hidden while a check runs,
+/// else the app ends), `hide` (Esc on the main page, as `--toggle`; checks go on), `size` (the
+/// saved size, rule 5a), `geometry` ({width, height, free}), `busy` (a check runs: the close
+/// button hides instead of quitting), `title` and `titlebar` (dark or light). From the runner
+/// ([AppWindowEvents]): `open` (a second start's words) and `close-request` (the close button
+/// while the guard is on).
+final WindowChannelApi appWindow = WindowChannel('maprisma-price-watch/window');
