@@ -12,9 +12,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zbus::object_server::SignalEmitter;
 
+/// The Notify calls recorded: (app name, summary, body, actions).
+type Calls = Arc<Mutex<Vec<(String, String, String, Vec<String>)>>>;
+
 #[derive(Default, Clone)]
 struct FakeServer {
-    calls: Arc<Mutex<Vec<(String, String, String, Vec<String>)>>>,
+    calls: Calls,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]

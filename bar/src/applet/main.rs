@@ -3,143 +3,281 @@
 //! count, attention, paused) and a click toggles the window (`maprisma-price-watch --toggle`).
 //! Like the tray it owns `com.maprisma.PriceWatch.Tray`, the relay that shows the core's
 //! notifications with the buttons Open and Snooze 1 day and acts on them.
+//!
+//! The applet itself (panel size, click on press, accent, badge, the tooltip below the icon, the
+//! watch loop) is maprisma-kit-applet's; here is what Price Watch shows and its relay.
+use maprisma_kit_applet::bar::{self, Bar, Face, TooltipAt, Watch};
+use maprisma_kit_applet::watch::Language;
 use price_watch_bar::paths::Paths;
 use price_watch_bar::programs::Programs;
+use price_watch_bar::relay;
 use price_watch_bar::state::{self, Look, Poller, Status};
-use price_watch_bar::{APP_ID, relay};
-use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use cosmic::app::{Core, Task};
-use cosmic::applet::cosmic_panel_config::PanelAnchor;
-use cosmic::iced::widget::svg as iced_svg;
-use cosmic::iced::{Alignment, Subscription};
-use cosmic::widget::{Id, autosize, button, icon, row, text};
-use cosmic::{Element, theme};
-
-static AUTOSIZE_ID: LazyLock<Id> = LazyLock::new(|| Id::new("price-watch-autosize"));
-
-fn main() -> cosmic::iced::Result {
-    cosmic::applet::run::<Applet>(())
+fn main() -> maprisma_kit_applet::cosmic::iced::Result {
+    bar::run::<PriceWatch>()
 }
 
-#[derive(Default)]
-struct Applet {
-    core: Core,
-    status: Status,
+struct PriceWatch;
+
+impl Bar for PriceWatch {
+    const APP_ID: &'static str = price_watch_bar::APP_ID;
+    const AUTOSIZE_ID: &'static str = "price-watch-autosize";
+    const TOOLTIP_AT: TooltipAt = TooltipAt::Bottom;
+    type State = Status;
+    type Watch = PwWatch;
+
+    fn face(status: &Status) -> Face {
+        let look = state::look(status);
+        // in the accent while a run goes on, as every Maprisma bar icon that is on; the count of
+        // new drops after the icon
+        Face::symbolic(state::icon(look))
+            .accent(look == Look::Running)
+            .badge((look == Look::Drops).then(|| status.unread.to_string()))
+    }
+
+    fn tooltip(status: &Status) -> Option<String> {
+        Some(state::status_lines(status).join("\n"))
+    }
+
+    fn click(_: &Status) {
+        relay::spawn_logged(Programs::session().toggle());
+    }
 }
 
-#[derive(Debug, Clone)]
-enum Message {
-    Toggle,
-    Status(Status),
+/// A task that is aborted when this is dropped (the relay ends with the watch loop).
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
-/// The state every 3 s (the core asked only when its files changed), and the notification relay
-/// on the session bus for as long as the applet runs.
-fn watch() -> Subscription<Message> {
-    Subscription::run(|| {
-        cosmic::iced::stream::channel(8, |mut output: cosmic::iced::futures::channel::mpsc::Sender<Message>| async move {
-            let paths = Paths::session();
-            let programs = Programs::session();
-            // the relay (kept while the applet runs; retried when the bus went away)
-            let relay_programs = programs.clone();
-            tokio::spawn(async move {
-                loop {
-                    if let Ok(connection) = zbus::Connection::session().await {
-                        let shown = relay::Shown::default();
-                        if let Ok(true) = relay::serve(&connection, shown.clone(), relay::Policy::session(&relay_programs)).await {
-                            let _ = relay::listen(&connection, shown, relay_programs.clone(), relay::spawn_logged).await;
-                        } else {
-                            // another bar process has it: keep the connection, look again later
-                            tokio::time::sleep(Duration::from_secs(60)).await;
-                        }
-                    }
-                    tokio::time::sleep(Duration::from_secs(5)).await;
-                }
-            });
-            let mut poller = Poller::new(paths.clone());
-            let mut known = Status::default();
-            let mut delivered = None;
-            let mut settings = price_watch_bar::stamp::Watch::default();
-            let mut last: Option<Status> = None;
-            loop {
-                let language_changed = settings.changed(&paths.settings());
-                if language_changed {
-                    price_watch_bar::i18n::set_language(&paths.language());
-                }
-                if poller.due(std::time::Instant::now()) {
-                    known = state::read_status(&programs).await.unwrap_or_default();
-                }
-                let mut status = known.clone();
-                status.running = poller.running();
-                if state::should_deliver(&status, delivered, std::time::Instant::now()) {
-                    delivered = Some(std::time::Instant::now());
-                    relay::spawn_logged(programs.deliver());
-                }
-                // sent on only when it changed (or the language did)
-                if (language_changed || last.as_ref() != Some(&status)) && output.try_send(Message::Status(status.clone())).is_ok() {
-                    last = Some(status);
-                }
-                tokio::time::sleep(Duration::from_secs(3)).await;
+/// The notification relay on the session bus for as long as the applet runs: kept while the bus
+/// is there, retried when it went away; another bar process holding it is looked at again later.
+async fn serve_relay(programs: Programs) {
+    loop {
+        if let Ok(connection) = zbus::Connection::session().await {
+            let shown = relay::Shown::default();
+            if let Ok(true) = relay::serve(&connection, shown.clone(), relay::Policy::session(&programs)).await {
+                let _ = relay::listen(&connection, shown, programs.clone(), relay::spawn_logged).await;
+            } else {
+                // another bar process has it: keep the connection, look again later
+                tokio::time::sleep(Duration::from_secs(60)).await;
             }
-        })
-    })
+        }
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
 }
 
-impl cosmic::Application for Applet {
-    type Executor = cosmic::SingleThreadExecutor;
-    type Flags = ();
-    type Message = Message;
-    const APP_ID: &'static str = APP_ID;
+/// The state every 3 s (the core asked only when its files changed, or once a minute), the
+/// queued notifications delivered, and the relay.
+struct PwWatch {
+    paths: Paths,
+    programs: Programs,
+    language: Language,
+    poller: Poller,
+    known: Status,
+    delivered: Option<Instant>,
+    _relay: Option<AbortOnDrop>,
+}
 
-    fn core(&self) -> &Core {
-        &self.core
-    }
-
-    fn core_mut(&mut self) -> &mut Core {
-        &mut self.core
-    }
-
-    fn init(core: Core, _flags: ()) -> (Self, Task<Message>) {
-        (Self { core, ..Default::default() }, Task::none())
-    }
-
-    fn subscription(&self) -> Subscription<Message> {
-        watch()
-    }
-
-    fn update(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::Toggle => relay::spawn_logged(Programs::session().toggle()),
-            Message::Status(status) => self.status = status,
+impl PwWatch {
+    fn new(paths: Paths, programs: Programs, relay: Option<AbortOnDrop>) -> Self {
+        PwWatch {
+            language: Language::new(paths.settings()),
+            poller: Poller::new(paths.clone()),
+            paths,
+            programs,
+            known: Status::default(),
+            delivered: None,
+            _relay: relay,
         }
-        Task::none()
+    }
+}
+
+impl Watch for PwWatch {
+    type State = Status;
+    const PERIOD: Duration = Duration::from_secs(3);
+
+    fn start() -> Option<Self> {
+        let programs = Programs::session();
+        let relay = AbortOnDrop(tokio::spawn(serve_relay(programs.clone())));
+        Some(PwWatch::new(Paths::session(), programs, Some(relay)))
     }
 
-    fn view(&self) -> Element<'_, Message> {
-        let horizontal = matches!(self.core.applet.anchor, PanelAnchor::Top | PanelAnchor::Bottom);
-        let padding = self.core.applet.suggested_padding(true).0;
-        let size = self.core.applet.suggested_size(true).0;
-        let look = state::look(&self.status);
-        let mut bar_icon = icon::from_name(state::icon(look)).size(size).symbolic(true).icon();
-        if look == Look::Running {
-            // in the accent while a run goes on, as every Maprisma bar icon that is on
-            bar_icon = bar_icon.class(theme::Svg::custom(|theme: &cosmic::Theme| iced_svg::Style { color: Some(theme.cosmic().accent_color().into()) }));
+    fn language_changed(&mut self) -> bool {
+        let paths = &self.paths;
+        self.language.check(|_| price_watch_bar::i18n::set_language(&paths.language()))
+    }
+
+    async fn read(&mut self) -> Status {
+        if self.poller.due(Instant::now()) {
+            self.known = state::read_status(&self.programs).await.unwrap_or_default();
         }
-        let content: Element<Message> = if look == Look::Drops {
-            row![bar_icon, text::caption(self.status.unread.to_string())].spacing(2).align_y(Alignment::Center).into()
-        } else {
-            bar_icon.into()
-        };
-        let button = button::custom(content)
-            .padding(if horizontal { [0, padding] } else { [padding, 0] })
-            .on_press_down(Message::Toggle)
-            .class(theme::Button::AppletIcon);
-        autosize::autosize(cosmic::widget::tooltip(button, text::body(state::status_lines(&self.status).join("\n")), cosmic::widget::tooltip::Position::Bottom), AUTOSIZE_ID.clone()).into()
+        let mut status = self.known.clone();
+        status.running = self.poller.running();
+        if state::should_deliver(&status, self.delivered, Instant::now()) {
+            self.delivered = Some(Instant::now());
+            relay::spawn_logged(self.programs.deliver());
+        }
+        status
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// The bar's language is one per process: tests that set it take turns.
+    static LANGUAGE: Mutex<()> = Mutex::new(());
+
+    fn status(f: impl FnOnce(&mut Status)) -> Status {
+        let mut s = Status { known: true, background: true, watches: 3, ..Default::default() };
+        f(&mut s);
+        s
     }
 
-    fn style(&self) -> Option<cosmic::iced::theme::Style> {
-        Some(cosmic::applet::style())
+    #[test]
+    fn ids_and_loop_as_before() {
+        assert_eq!(<PriceWatch as Bar>::APP_ID, "io.github.ubruckhaus.CosmicMaprismaPriceWatch");
+        assert_eq!(PriceWatch::AUTOSIZE_ID, "price-watch-autosize");
+        assert_eq!(PriceWatch::TOOLTIP_AT, TooltipAt::Bottom, "below the icon, as before");
+        const { assert!(!PriceWatch::KEEP_FONTS) };
+        assert_eq!(PwWatch::PERIOD, Duration::from_secs(3));
+        assert_eq!(PriceWatch::init(), Status::default());
+    }
+
+    #[test]
+    fn faces() {
+        let idle = PriceWatch::face(&status(|_| {}));
+        assert_eq!(idle, Face::symbolic("io.github.ubruckhaus.CosmicMaprismaPriceWatch-symbolic"));
+        let running = PriceWatch::face(&status(|s| {
+            s.running = true;
+            s.unread = 4;
+        }));
+        assert_eq!(running.icon, "io.github.ubruckhaus.CosmicMaprismaPriceWatch-running-active-symbolic");
+        assert!(running.accent && running.badge.is_none(), "a run wins; no count while it runs");
+        let drops = PriceWatch::face(&status(|s| s.unread = 4));
+        assert_eq!(drops.icon, "io.github.ubruckhaus.CosmicMaprismaPriceWatch-drops-symbolic");
+        assert!(!drops.accent);
+        assert_eq!(drops.badge.as_deref(), Some("4"));
+        let paused = PriceWatch::face(&status(|s| s.paused = true));
+        assert_eq!(paused, Face::symbolic("io.github.ubruckhaus.CosmicMaprismaPriceWatch-paused-symbolic"));
+        let attention = PriceWatch::face(&status(|s| s.attention = 2));
+        assert_eq!(attention, Face::symbolic("io.github.ubruckhaus.CosmicMaprismaPriceWatch-attention-symbolic"));
+        assert!(PriceWatch::face(&Status::default()).symbolic);
+    }
+
+    #[test]
+    fn tooltips() {
+        let _turn = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        price_watch_bar::i18n::set_language("en");
+        assert_eq!(PriceWatch::tooltip(&Status::default()).as_deref(), Some("Price Watch is not installed"));
+        assert_eq!(PriceWatch::tooltip(&status(|_| {})).as_deref(), Some("Watching 3 products"));
+        let tip = PriceWatch::tooltip(&status(|s| {
+            s.running = true;
+            s.unread = 2;
+            s.background = false;
+        }));
+        assert_eq!(tip.as_deref(), Some("Checking prices…\n2 new drops\nBackground checks are off"));
+    }
+
+    #[test]
+    fn the_relay_ends_with_the_watch() {
+        struct SetOnDrop(Arc<AtomicBool>);
+        impl Drop for SetOnDrop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let ended = Arc::new(AtomicBool::new(false));
+        let flag = ended.clone();
+        rt.block_on(async move {
+            let guard = SetOnDrop(flag);
+            let task = AbortOnDrop(tokio::spawn(async move {
+                let _guard = guard;
+                std::future::pending::<()>().await;
+            }));
+            tokio::task::yield_now().await;
+            let watch = PwWatch::new(Paths::from(|_| None), Programs { window: "w".into(), core: "c".into() }, Some(task));
+            drop(watch);
+            tokio::task::yield_now().await;
+        });
+        assert!(ended.load(Ordering::SeqCst), "the relay task was aborted when the watch went");
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pw-applet-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn paths_in(root: &Path) -> Paths {
+        Paths { home: root.to_path_buf(), config: root.join("config"), state: root.join("state") }
+    }
+
+    #[test]
+    fn the_watch_follows_the_language() {
+        let _turn = LANGUAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let root = temp("lang");
+        let paths = paths_in(&root);
+        std::fs::create_dir_all(&paths.config).unwrap();
+        let mut watch = PwWatch::new(paths.clone(), Programs { window: "w".into(), core: "c".into() }, None);
+        std::fs::write(paths.settings(), r#"{"language": "fr"}"#).unwrap();
+        assert!(watch.language_changed(), "the first look");
+        assert_eq!(price_watch_bar::i18n::current(), "fr");
+        assert!(!watch.language_changed(), "unchanged");
+        std::fs::write(paths.settings(), r#"{"language": "pl", "window_size": [1, 2]}"#).unwrap();
+        assert!(watch.language_changed());
+        assert_eq!(price_watch_bar::i18n::current(), "pl");
+        price_watch_bar::i18n::set_language("en");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A stand-in core: `status` answers `answer`; `deliver` leaves a mark in `root/delivered`.
+    fn fake_core(root: &Path, answer: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let core = root.join("core");
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\n  status) printf '%s' '{answer}' ;;\n  deliver) echo x >> '{}' ;;\nesac\n",
+            root.join("delivered").display()
+        );
+        std::fs::write(&core, script).unwrap();
+        std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+        core
+    }
+
+    #[test]
+    fn the_watch_reads_the_core_and_delivers() {
+        let root = temp("read");
+        let core = fake_core(&root, r#"{"ok": true, "status": {"unread": 2, "watches": 5, "background": true, "pending_notifications": 1}}"#);
+        let mut watch = PwWatch::new(paths_in(&root), Programs { window: "w".into(), core }, None);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let s = rt.block_on(watch.read());
+        assert_eq!((s.known, s.unread, s.watches, s.pending, s.running), (true, 2, 5, 1, false));
+        assert_eq!(PriceWatch::face(&s).badge.as_deref(), Some("2"));
+        // the queued drop is delivered once, not again within the minute
+        let delivered = root.join("delivered");
+        for _ in 0..100 {
+            if delivered.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(delivered.exists(), "deliver ran");
+        fake_core(&root, r#"{"ok": true, "status": {"unread": 9, "watches": 5, "background": true}}"#);
+        let s2 = rt.block_on(watch.read());
+        assert_eq!(s2, s, "the core isn't asked again before a file changed or a minute went by");
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(std::fs::read_to_string(&delivered).unwrap().lines().count(), 1, "delivered once");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

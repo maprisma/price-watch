@@ -1,7 +1,11 @@
 //! Where Price Watch keeps its things (as the core's paths.dart): the settings in
 //! `$XDG_CONFIG_HOME/maprisma-price-watch`, the database and the runner lock in
 //! `$XDG_STATE_HOME/maprisma-price-watch`.
-use std::path::{Path, PathBuf};
+use maprisma_kit_applet::files::{Xdg, language_in};
+use std::path::PathBuf;
+
+/// `settings.json` is read when it changed; anything larger is not ours.
+pub const MAX_SETTINGS_BYTES: u64 = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
@@ -13,15 +17,11 @@ pub struct Paths {
 impl Paths {
     /// From an environment lookup (XDG_*_HOME when absolute, else the defaults under HOME).
     pub fn from(env: impl Fn(&str) -> Option<String>) -> Self {
-        let home = PathBuf::from(env("HOME").unwrap_or_else(|| "/".into()));
-        let root = |key: &str, fallback: &str| match env(key) {
-            Some(v) if Path::new(&v).is_absolute() => PathBuf::from(v),
-            _ => home.join(fallback),
-        };
+        let xdg = Xdg::from(env);
         Paths {
-            config: root("XDG_CONFIG_HOME", ".config").join("maprisma-price-watch"),
-            state: root("XDG_STATE_HOME", ".local/state").join("maprisma-price-watch"),
-            home,
+            config: xdg.config.join("maprisma-price-watch"),
+            state: xdg.state.join("maprisma-price-watch"),
+            home: xdg.home,
         }
     }
 
@@ -44,13 +44,10 @@ impl Paths {
         [self.database(), self.state.join("watch.db-wal"), self.settings()]
     }
 
-    /// The language setting (`auto` when missing or broken).
+    /// The language setting (`auto` when missing or broken; a link, a FIFO or a file over
+    /// [MAX_SETTINGS_BYTES] isn't read).
     pub fn language(&self) -> String {
-        std::fs::read_to_string(self.settings())
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|v| v.get("language").and_then(|l| l.as_str()).map(str::to_string))
-            .unwrap_or_else(|| "auto".into())
+        language_in(&self.settings(), MAX_SETTINGS_BYTES)
     }
 }
 
@@ -81,6 +78,11 @@ mod tests {
         assert_eq!(p.language(), "nl");
         std::fs::write(p.settings(), "{broken").unwrap();
         assert_eq!(p.language(), "auto");
+        let real = dir.join("real.json");
+        std::fs::write(&real, r#"{"language": "nl"}"#).unwrap();
+        std::fs::remove_file(p.settings()).unwrap();
+        std::os::unix::fs::symlink(&real, p.settings()).unwrap();
+        assert_eq!(p.language(), "auto", "a link is not followed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

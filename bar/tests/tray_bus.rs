@@ -27,9 +27,12 @@ impl Watcher {
     }
 }
 
+/// The notifications shown: (summary, actions).
+type Shown = Arc<Mutex<Vec<(String, Vec<String>)>>>;
+
 #[derive(Default, Clone)]
 struct Server {
-    shown: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    shown: Shown,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]

@@ -205,8 +205,12 @@ pub fn action_command(key: &str, pending: &Pending, programs: &Programs) -> Opti
 pub type Shown = Arc<Mutex<HashMap<u32, Pending>>>;
 const KEEP: usize = 64;
 
+/// org.freedesktop.Notifications.Notify's arguments: app name, replaces id, icon, summary, body,
+/// actions, hints, timeout.
+pub type NotifyArgs = (String, u32, String, String, String, Vec<String>, HashMap<&'static str, Value<'static>>, i32);
+
 /// org.freedesktop.Notifications.Notify's arguments for [p].
-pub fn notify_args(p: &Payload) -> (String, u32, String, String, String, Vec<String>, HashMap<&'static str, Value<'static>>, i32) {
+pub fn notify_args(p: &Payload) -> NotifyArgs {
     let actions = p.actions.iter().flat_map(|(k, l)| [k.clone(), l.clone()]).collect();
     let mut hints = HashMap::new();
     hints.insert("desktop-entry", Value::from(p.desktop_entry.clone()));
@@ -336,9 +340,7 @@ pub async fn listen(connection: &Connection, shown: Shown, programs: Programs, s
 
 /// Starts [c], or says why not.
 pub fn spawn_logged(c: Command) {
-    if let Err(e) = c.spawn() {
-        eprintln!("maprisma-price-watch: could not start {}: {e}", c.program.display());
-    }
+    c.spawn_logged("maprisma-price-watch");
 }
 
 #[cfg(test)]
