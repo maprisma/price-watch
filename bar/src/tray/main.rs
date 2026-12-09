@@ -9,18 +9,8 @@ use price_watch_bar::paths::Paths;
 use price_watch_bar::programs::Programs;
 use price_watch_bar::state::{self, Look, Poller, Status};
 use price_watch_bar::{SNI_ID, TRAY_NAME, relay};
-mod watcher;
-use std::{collections::HashMap, sync::Arc, time::Duration};
-use tokio::sync::{Mutex, mpsc};
-use zbus::{
-    Connection,
-    object_server::SignalEmitter,
-    zvariant::{OwnedObjectPath, OwnedValue, Value as Variant},
-};
-
-type Props = HashMap<String, OwnedValue>;
-type Layout = (i32, Props, Vec<OwnedValue>);
-type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
+use maprisma_kit_tray::{Event, MenuItem, Tray};
+use std::{error::Error, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
@@ -36,6 +26,7 @@ enum Action {
     Quit,
 }
 
+/// The app's menu entry, with what it does.
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     id: i32,
@@ -49,6 +40,11 @@ struct Item {
 impl Item {
     fn find(&self, id: i32) -> Option<&Self> {
         if self.id == id { Some(self) } else { self.children.iter().find_map(|c| c.find(id)) }
+    }
+
+    /// What clicking the entry [id] does (nothing while it is disabled).
+    fn activate(&self, id: i32) -> Option<Action> {
+        self.find(id).filter(|i| i.enabled).and_then(|i| i.action)
     }
 }
 
@@ -65,234 +61,58 @@ fn menu(status: &Status) -> Item {
     root
 }
 
-struct State {
-    status: Status,
-    menu: Item,
-    revision: u32,
-}
-type Shared = Arc<Mutex<State>>;
-
-fn owned<T: Into<Variant<'static>>>(value: T) -> OwnedValue {
-    OwnedValue::try_from(value.into()).unwrap()
+/// The app's menu as the shared tray shows it.
+fn menu_of(item: &Item) -> MenuItem {
+    let entry = if item.separator { MenuItem::separator(item.id) } else { MenuItem::item(item.id, item.label.clone()) };
+    entry.enabled(item.enabled).children(item.children.iter().map(menu_of).collect())
 }
 
-fn properties(item: &Item, names: &[String]) -> Props {
-    let mut props = Props::new();
-    props.insert("label".into(), owned(item.label.clone()));
-    props.insert("enabled".into(), owned(item.enabled));
-    props.insert("visible".into(), owned(true));
-    if item.separator {
-        props.insert("type".into(), owned("separator"));
-    }
-    if !names.is_empty() {
-        props.retain(|key, _| names.contains(key));
-    }
-    props
+/// NeedsAttention while there are new drops (Plasma shows the icon even when it hides others).
+fn sni_status(look: Look) -> maprisma_kit_tray::Status {
+    if look == Look::Drops { maprisma_kit_tray::Status::NeedsAttention } else { maprisma_kit_tray::Status::Active }
 }
 
-fn layout(item: &Item, depth: i32, names: &[String]) -> Layout {
-    let children = if depth == 0 {
-        vec![]
-    } else {
-        item.children.iter().map(|c| OwnedValue::try_from(Variant::new(layout(c, if depth < 0 { -1 } else { depth - 1 }, names))).unwrap()).collect()
-    };
-    (item.id, properties(item, names), children)
-}
-
-#[derive(Clone)]
-struct Menu {
-    state: Shared,
-    tx: mpsc::UnboundedSender<Action>,
-}
-
-impl Menu {
-    async fn dispatch(&self, id: i32, event: &str) -> bool {
-        let s = self.state.lock().await;
-        let Some(item) = s.menu.find(id) else { return false };
-        if event == "clicked" && item.enabled {
-            if let Some(action) = item.action {
-                let _ = self.tx.send(action);
-            }
-        }
-        true
+/// Everything the tray shows for [status], in the current language. The title starts with
+/// "Maprisma" in every language: the KDE "Maprisma Icons" widget picks it up.
+fn look(status: &Status) -> maprisma_kit_tray::Look {
+    let now = state::look(status);
+    maprisma_kit_tray::Look {
+        id: SNI_ID.into(),
+        title: tr("Maprisma Price Watch"),
+        status: sni_status(now),
+        icon_name: state::icon(now).into(),
+        attention_icon_name: state::icon(Look::Drops).into(),
+        tooltip_title: tr("Maprisma Price Watch"),
+        tooltip_body: state::status_lines(status).join("\n"),
+        menu: menu_of(&menu(status)),
+        ..Default::default()
     }
 }
 
-#[zbus::interface(name = "com.canonical.dbusmenu")]
-impl Menu {
-    #[zbus(property)]
-    fn version(&self) -> u32 {
-        3
-    }
-    #[zbus(property)]
-    fn text_direction(&self) -> &str {
-        "ltr"
-    }
-    #[zbus(property)]
-    fn status(&self) -> &str {
-        "normal"
-    }
-    #[zbus(property)]
-    fn icon_theme_path(&self) -> Vec<String> {
-        vec![]
-    }
-    async fn get_layout(&self, parent_id: i32, recursion_depth: i32, property_names: Vec<String>) -> zbus::fdo::Result<(u32, Layout)> {
-        let s = self.state.lock().await;
-        let item = s.menu.find(parent_id).ok_or_else(|| zbus::fdo::Error::InvalidArgs("unknown menu id".into()))?;
-        Ok((s.revision, layout(item, recursion_depth, &property_names)))
-    }
-    async fn get_group_properties(&self, ids: Vec<i32>, property_names: Vec<String>) -> Vec<(i32, Props)> {
-        let s = self.state.lock().await;
-        ids.iter().filter_map(|id| s.menu.find(*id).map(|i| (*id, properties(i, &property_names)))).collect()
-    }
-    async fn get_property(&self, id: i32, name: String) -> zbus::fdo::Result<OwnedValue> {
-        let s = self.state.lock().await;
-        s.menu.find(id).and_then(|i| properties(i, &[]).remove(&name)).ok_or_else(|| zbus::fdo::Error::InvalidArgs("unknown menu property".into()))
-    }
-    async fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {
-        self.dispatch(id, &event_id).await;
-    }
-    async fn event_group(&self, events: Vec<(i32, String, OwnedValue, u32)>) -> Vec<i32> {
-        let mut errors = vec![];
-        for (id, event, _, _) in events {
-            if !self.dispatch(id, &event).await {
-                errors.push(id);
-            }
-        }
-        errors
-    }
-    async fn about_to_show(&self, _id: i32) -> bool {
-        false
-    }
-    async fn about_to_show_group(&self, ids: Vec<i32>) -> (Vec<i32>, Vec<i32>) {
-        let s = self.state.lock().await;
-        (vec![], ids.into_iter().filter(|id| s.menu.find(*id).is_none()).collect())
-    }
-    #[zbus(signal)]
-    async fn layout_updated(emitter: &SignalEmitter<'_>, revision: u32, parent: i32) -> zbus::Result<()>;
-}
-
-struct Tray {
-    state: Shared,
-    tx: mpsc::UnboundedSender<Action>,
-}
-
-/// Where the icons are when they aren't in the icon theme's search path (a prefix install).
-fn icon_theme_path() -> String {
-    let exe = std::env::current_exe().ok();
-    let Some(icons) = exe.as_deref().and_then(std::path::Path::parent).and_then(std::path::Path::parent).map(|p| p.join("share/icons")) else { return String::new() };
-    if icons.join(format!("hicolor/scalable/apps/{}.svg", state::icon(Look::Idle))).is_file() { icons.to_string_lossy().into_owned() } else { String::new() }
-}
-
-#[zbus::interface(name = "org.kde.StatusNotifierItem")]
-impl Tray {
-    #[zbus(property)]
-    fn category(&self) -> &str {
-        "ApplicationStatus"
-    }
-    #[zbus(property)]
-    fn id(&self) -> &str {
-        SNI_ID
-    }
-    /// Starts with "Maprisma" in every language: the KDE "Maprisma Icons" widget picks it up.
-    #[zbus(property)]
-    fn title(&self) -> String {
-        tr("Maprisma Price Watch")
-    }
-    /// NeedsAttention while there are new drops (Plasma shows the icon even when it hides others).
-    #[zbus(property)]
-    async fn status(&self) -> &str {
-        if state::look(&self.state.lock().await.status) == Look::Drops { "NeedsAttention" } else { "Active" }
-    }
-    #[zbus(property)]
-    fn window_id(&self) -> u32 {
-        0
-    }
-    #[zbus(property)]
-    async fn icon_name(&self) -> &str {
-        state::icon(state::look(&self.state.lock().await.status))
-    }
-    #[zbus(property)]
-    fn icon_pixmap(&self) -> Pixmaps {
-        vec![]
-    }
-    #[zbus(property)]
-    fn icon_theme_path(&self) -> String {
-        icon_theme_path()
-    }
-    #[zbus(property)]
-    fn overlay_icon_name(&self) -> &str {
-        ""
-    }
-    #[zbus(property)]
-    fn overlay_icon_pixmap(&self) -> Pixmaps {
-        vec![]
-    }
-    #[zbus(property)]
-    fn attention_icon_name(&self) -> &str {
-        state::icon(Look::Drops)
-    }
-    #[zbus(property)]
-    fn attention_icon_pixmap(&self) -> Pixmaps {
-        vec![]
-    }
-    #[zbus(property)]
-    fn attention_movie_name(&self) -> &str {
-        ""
-    }
-    #[zbus(property)]
-    async fn tool_tip(&self) -> (String, Pixmaps, String, String) {
-        let s = self.state.lock().await;
-        (state::icon(state::look(&s.status)).into(), vec![], tr("Maprisma Price Watch"), state::status_lines(&s.status).join("\n"))
-    }
-    #[zbus(property)]
-    fn item_is_menu(&self) -> bool {
-        false
-    }
-    #[zbus(property)]
-    fn menu(&self) -> OwnedObjectPath {
-        OwnedObjectPath::try_from("/MenuBar").unwrap()
-    }
-    fn activate(&self, _x: i32, _y: i32) {
-        let _ = self.tx.send(Action::Toggle);
-    }
-    // Middle click: Check all now.
-    fn secondary_activate(&self, _x: i32, _y: i32) {
-        let _ = self.tx.send(Action::CheckAll);
-    }
-    fn context_menu(&self, _x: i32, _y: i32) {} // The host shows the exported menu.
-    fn scroll(&self, _delta: i32, _orientation: String) {}
-    #[zbus(signal)]
-    async fn new_status(emitter: &SignalEmitter<'_>, status: &str) -> zbus::Result<()>;
-    #[zbus(signal)]
-    async fn new_tool_tip(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
-    #[zbus(signal)]
-    async fn new_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
-}
-
-/// Shows [status] (or the same again in a new language): icon, tooltip, menu.
-async fn refresh(state: &Shared, connection: &Connection, status: Status) -> zbus::Result<()> {
-    let mut s = state.lock().await;
-    let menu = menu(&status);
-    if s.menu != menu {
-        s.menu = menu;
-        s.revision += 1;
-        Menu::layout_updated(&SignalEmitter::new(connection, "/MenuBar")?, s.revision, 0).await?;
-    }
-    let before = state::look(&s.status);
-    let after = state::look(&status);
-    let changed = s.status != status;
-    s.status = status;
-    drop(s);
-    let emitter = SignalEmitter::new(connection, "/StatusNotifierItem")?;
-    if before != after {
-        Tray::new_icon(&emitter).await?;
-        Tray::new_status(&emitter, if after == Look::Drops { "NeedsAttention" } else { "Active" }).await?;
-    }
-    if changed {
-        Tray::new_tool_tip(&emitter).await?;
-    }
+/// Shows [status] (or the same again in a new language): icon, status, title, tooltip, menu.
+async fn refresh(tray: &Tray, status: &Status) -> Result<(), Box<dyn Error>> {
+    let next = look(status);
+    tray.update(|l| {
+        l.status = next.status;
+        l.icon_name = next.icon_name;
+        l.title = next.title;
+        l.tooltip_title = next.tooltip_title;
+        l.tooltip_body = next.tooltip_body;
+        l.menu = next.menu;
+    })
+    .await?;
     Ok(())
+}
+
+/// What a tray event does: left click toggles, middle click is Check all now; [status] is what
+/// the menu showed.
+fn action_of(event: Event, status: &Status) -> Option<Action> {
+    match event {
+        Event::Activate { .. } => Some(Action::Toggle),
+        Event::SecondaryActivate { .. } => Some(Action::CheckAll),
+        Event::Menu(id) => menu(status).activate(id),
+        _ => None, // wheel, menu opened or closed: nothing
+    }
 }
 
 /// Starts a command in the background (stdin closed); a task on the tray's one thread reaps it.
@@ -308,40 +128,37 @@ fn start(c: price_watch_bar::programs::Command) {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Box<dyn Error>> {
     let paths = Paths::session();
     price_watch_bar::i18n::set_language(&paths.language());
     let programs = Programs::session();
-    let state = Arc::new(Mutex::new(State { status: Status::default(), menu: menu(&Status::default()), revision: 1 }));
-    let (tx, mut rx) = mpsc::unbounded_channel();
-    let connection = zbus::connection::Builder::session()?
-        .serve_at("/StatusNotifierItem", Tray { state: state.clone(), tx: tx.clone() })?
-        .serve_at("/MenuBar", Menu { state: state.clone(), tx })?
-        .build()
-        .await?;
-    // One tray per session: a second one ends here (Builder::name would queue the request).
-    match connection.request_name_with_flags(TRAY_NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into()).await {
-        Ok(_) => (),
-        Err(zbus::Error::NameTaken) => return Ok(()),
-        Err(error) => return Err(error.into()),
-    }
+    // One tray per session: a second one ends here. It registers with the watcher now and
+    // whenever one (re)appears (Plasma or the shell restarted).
+    let first = maprisma_kit_tray::Look {
+        // Where the icons are when they aren't in the icon theme's search path (a prefix install).
+        icon_theme_path: maprisma_kit_tray::bundled_icons(state::icon(Look::Idle)),
+        ..look(&Status::default())
+    };
+    let Some((tray, mut events)) = maprisma_kit_tray::start(TRAY_NAME, first).await? else {
+        return Ok(());
+    };
     // The notification relay: shows the core's notifications with buttons and acts on them.
+    let connection = tray.connection().clone();
     let shown = relay::Shown::default();
     if relay::serve(&connection, shown.clone(), relay::Policy::session(&programs)).await? {
-        let (relay_connection, relay_programs) = (connection.clone(), programs.clone());
+        let relay_programs = programs.clone();
         tokio::spawn(async move {
             loop {
-                let _ = relay::listen(&relay_connection, shown.clone(), relay_programs.clone(), start).await;
+                let _ = relay::listen(&connection, shown.clone(), relay_programs.clone(), start).await;
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
         });
     }
-    // Register with the watcher now and whenever one (re)appears (Plasma or the shell restarted).
-    tokio::spawn(watcher::keep_registered(connection.clone(), TRAY_NAME.into()));
     // The state: the lock every 3 s, the core's status when its files changed (or each minute).
     let mut poller = Poller::new(paths.clone());
     let mut tick = tokio::time::interval(Duration::from_secs(3));
     let mut known = Status::default();
+    let mut served = Status::default();
     let mut delivered = None;
     let mut settings = price_watch_bar::stamp::Watch::default();
     settings.changed(&paths.settings()); // read above
@@ -361,17 +178,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     delivered = Some(std::time::Instant::now());
                     start(programs.deliver());
                 }
-                refresh(&state, &connection, status).await?;
+                refresh(&tray, &status).await?;
+                served = status;
             }
-            Some(action) = rx.recv() => {
-                let command = match action {
-                    Action::Toggle => programs.toggle(),
-                    Action::Open => programs.open(),
-                    Action::NewWatch => programs.new_watch(),
-                    Action::CheckAll => programs.check_all(),
-                    Action::Pause(on) => programs.pause_all(on),
-                    Action::Settings => programs.settings(),
-                    Action::Quit => return Ok(()),
+            Some(event) = events.recv() => {
+                let command = match action_of(event, &served) {
+                    Some(Action::Toggle) => programs.toggle(),
+                    Some(Action::Open) => programs.open(),
+                    Some(Action::NewWatch) => programs.new_watch(),
+                    Some(Action::CheckAll) => programs.check_all(),
+                    Some(Action::Pause(on)) => programs.pause_all(on),
+                    Some(Action::Settings) => programs.settings(),
+                    Some(Action::Quit) => return Ok(()),
+                    None => continue,
                 };
                 start(command);
             }
@@ -382,13 +201,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use maprisma_kit_tray::Kind;
 
     fn known() -> Status {
         Status { known: true, background: true, ..Default::default() }
     }
 
+    /// The language is global: tests that switch it or read texts take turns.
+    static LANGUAGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn language() -> std::sync::MutexGuard<'static, ()> {
+        LANGUAGE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn menu_entries() {
+        let _language = language();
         price_watch_bar::i18n::set_language("en");
         let m = menu(&known());
         let labels: Vec<&str> = m.children.iter().map(|c| c.label.as_str()).collect();
@@ -410,29 +237,52 @@ mod tests {
     }
 
     #[test]
-    fn dbus_layout() {
-        let m = menu(&known());
-        assert_eq!(Variant::new(layout(&m, -1, &[])).value_signature().to_string(), "(ia{sv}av)");
-        assert!(layout(&m, 0, &[]).2.is_empty());
-        assert_eq!(layout(&m, 1, &[]).2.len(), 7);
-        assert_eq!(properties(m.find(1).unwrap(), &["label".into()]).len(), 1);
+    fn the_shared_menu_mirrors_the_apps() {
+        let _language = language();
+        for status in [known(), Status { running: true, ..known() }, Status { paused: true, ..known() }, Status::default()] {
+            let ours = menu(&status);
+            let shown = menu_of(&ours);
+            assert_eq!(shown.id, 0);
+            let expected: Vec<(i32, String, bool, Kind)> = ours
+                .children
+                .iter()
+                .map(|c| (c.id, c.label.clone(), c.enabled, if c.separator { Kind::Separator } else { Kind::Normal }))
+                .collect();
+            let entries: Vec<(i32, String, bool, Kind)> = shown.children.iter().map(|c| (c.id, c.label.clone(), c.enabled, c.kind.clone())).collect();
+            assert_eq!(entries, expected);
+        }
+        assert!(!menu_of(&menu(&Status { running: true, ..known() })).find(2).unwrap().enabled, "Check all now greyed out during a run");
     }
 
-    #[tokio::test]
-    async fn menu_events() {
-        let status = Status { running: true, ..known() };
-        let state = Arc::new(Mutex::new(State { status: status.clone(), menu: menu(&status), revision: 1 }));
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let m = Menu { state, tx };
-        m.event(1, "clicked".into(), owned(0i32), 0).await;
-        assert_eq!(rx.try_recv().unwrap(), Action::Open);
-        m.event(7, "clicked".into(), owned(0i32), 0).await;
-        assert_eq!(rx.try_recv().unwrap(), Action::NewWatch);
-        m.event(2, "clicked".into(), owned(0i32), 0).await;
-        assert!(rx.try_recv().is_err(), "disabled while a run goes on");
-        m.event(4, "hovered".into(), owned(0i32), 0).await;
-        assert!(rx.try_recv().is_err());
-        assert_eq!(m.event_group(vec![(99, "clicked".into(), owned(0i32), 0), (3, "clicked".into(), owned(0i32), 0)]).await, vec![99]);
-        assert_eq!(rx.try_recv().unwrap(), Action::Pause(true));
+    #[test]
+    fn clicks_map_to_the_same_actions() {
+        let s = known();
+        assert_eq!(action_of(Event::Activate { x: 0, y: 0 }, &s), Some(Action::Toggle));
+        assert_eq!(action_of(Event::SecondaryActivate { x: 0, y: 0 }, &s), Some(Action::CheckAll));
+        assert_eq!(action_of(Event::Menu(1), &s), Some(Action::Open));
+        assert_eq!(action_of(Event::Menu(7), &s), Some(Action::NewWatch));
+        assert_eq!(action_of(Event::Menu(2), &s), Some(Action::CheckAll));
+        assert_eq!(action_of(Event::Menu(3), &s), Some(Action::Pause(true)));
+        assert_eq!(action_of(Event::Menu(3), &Status { paused: true, ..known() }), Some(Action::Pause(false)));
+        assert_eq!(action_of(Event::Menu(4), &s), Some(Action::Settings));
+        assert_eq!(action_of(Event::Menu(6), &s), Some(Action::Quit));
+        assert_eq!(action_of(Event::Menu(2), &Status { running: true, ..known() }), None, "disabled while a run goes on");
+        assert_eq!(action_of(Event::Menu(5), &s), None);
+        assert_eq!(action_of(Event::Menu(99), &s), None);
+        assert_eq!(action_of(Event::MenuOpened(0), &s), None);
+    }
+
+    #[test]
+    fn the_look_follows_the_status() {
+        let _language = language();
+        let l = look(&Status::default());
+        assert_eq!(l.id, "maprisma-price-watch");
+        assert_eq!((l.title.clone(), l.tooltip_title.clone()), (tr("Maprisma Price Watch"), tr("Maprisma Price Watch")));
+        assert_eq!(l.icon_name, state::icon(state::look(&Status::default())));
+        assert_eq!(l.attention_icon_name, state::icon(Look::Drops));
+        assert!(l.tooltip_icon.is_empty(), "the tooltip shows the item's icon");
+        assert_eq!(l.tooltip_body, state::status_lines(&Status::default()).join("\n"));
+        assert_eq!(sni_status(Look::Drops), maprisma_kit_tray::Status::NeedsAttention);
+        assert_eq!(sni_status(Look::Idle), maprisma_kit_tray::Status::Active);
     }
 }

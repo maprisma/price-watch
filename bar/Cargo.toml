@@ -29,6 +29,8 @@ tokio = { version = "1", features = ["process", "io-util", "time", "macros", "rt
 futures-util = "0.3"
 serde_json = "1"
 libc = "0.2"
+# DEV ONLY until kit v0.4.0 is tagged: becomes git + tag = "v0.4.0" at release.
+maprisma-kit-tray = { path = "../../maprisma-kit-rs/tray" }
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic"
